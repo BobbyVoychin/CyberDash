@@ -5,6 +5,7 @@
 
 use crate::model::{Choice, Section, Settings, Spot, Town};
 use crate::readings::{Clock, ShortDate, Time, utc};
+use crate::win::store;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use windows::Win32::Foundation::*;
@@ -21,12 +22,20 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, s, w};
 
-pub fn settings_path() -> Option<PathBuf> {
+fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let folder = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as _));
-        Some(PathBuf::from(folder?).join("CyberDash").join("settings.txt"))
+        folder.map(PathBuf::from)
+    }
+}
+
+pub fn settings_path() -> Option<PathBuf> {
+    let usual = known_folder(&FOLDERID_RoamingAppData)?.join("CyberDash").join("settings.txt");
+    match store::package() {
+        Some(package) => Some(store::settings_file(usual, package, &known_folder(&FOLDERID_LocalAppData)?)),
+        None => Some(usual),
     }
 }
 
@@ -306,6 +315,9 @@ const APPROVED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explo
 const NAME: PCWSTR = w!("CyberDash");
 
 pub fn starts_with_computer() -> bool {
+    if store::package().is_some() {
+        return store::starts_with_computer();
+    }
     unsafe {
         let mut command = [0u16; 1024];
         let mut size = size_of_val(&command) as u32;
@@ -335,6 +347,14 @@ fn command(exe: &Path, settings: Option<&Path>) -> String {
 
 /// For this user only, so no admin rights are needed. Returns whether it worked.
 pub fn start_with_computer(on: bool) -> bool {
+    if store::package().is_some() {
+        let done = store::start_with_computer(on);
+        if on && !done {
+            // switched off in Task Manager or Windows Settings: only the user can undo that
+            open("ms-settings:startupapps");
+        }
+        return done;
+    }
     unsafe {
         if !on {
             return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND);

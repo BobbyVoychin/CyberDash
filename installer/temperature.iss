@@ -1,5 +1,6 @@
-; The optional CPU temperature, for the whole PC: the signed PawnIO driver and the CyberDash helper.
-; The normal installer carries this one and starts it only if the box is ticked. Built first:
+; The CPU temperature, an optional part for the whole PC: the signed PawnIO driver and the CyberDash helper.
+; An installer and a download of its own, for the CyberDash of the Microsoft Store and for the ordinary one.
+; Never inside another installer: Microsoft's scanner took that for malware (docs/PLAN.md). Built with
 ; installer\fetch.ps1, then iscc installer\temperature.iss
 ;
 ; The helper has higher rights, so it lives in Program Files, where only administrators can change it.
@@ -19,17 +20,25 @@ DefaultDirName={commonpf64}\CyberDash CPU temperature
 UsePreviousAppDir=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DisableWelcomePage=no
+DisableReadyPage=yes
 MinVersion=10.0.22000
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=..\target\parts
-OutputBaseFilename=cyberdash-temperature
+OutputDir=..\target\installer
+OutputBaseFilename=CyberDash-CPU-temperature-{#HelperVersion}
 SetupIconFile=..\assets\logo.ico
 UninstallDisplayIcon={app}\cyberdash-helper.exe
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
+
+[Messages]
+WelcomeLabel1=The CPU temperature for CyberDash
+WelcomeLabel2=Windows gives the temperature of the processor only to a driver. So this installs two things for the whole PC:%n%nPawnIO, a signed driver by namazso. It is powerful: a program that already has admin rights could use it to change processor settings. Some game anti-cheat tools refuse it.%n%nThe CyberDash helper, a small service that reads one number and passes it on.%n%nIf you do not need the temperature, press Cancel: the rest of CyberDash works without it.
+FinishedLabelNoIcons=CyberDash shows the CPU temperature within a minute, if Temperature is ticked under CPU in its menu.
+FinishedLabel=CyberDash shows the CPU temperature within a minute, if Temperature is ticked under CPU in its menu.
 
 [Files]
 Source: "..\target\release\cyberdash-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -50,6 +59,15 @@ const
 
 var
   Failed: Boolean;
+
+procedure CurPageChanged(Page: Integer);
+begin
+  if (Page = wpFinished) and Failed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'The CPU temperature could not be set up';
+    WizardForm.FinishedLabel.Caption := 'The rest of CyberDash works without it. You can restart the PC and run this installer once more, or remove "CyberDash CPU temperature" in Windows Settings, Apps. If it does not help, write to cyberdash@voychin.pro.';
+  end;
+end;
 
 function Sc(Words: String): Integer;
 begin

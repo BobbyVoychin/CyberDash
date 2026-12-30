@@ -1,3 +1,3 @@
-; Raise this only when the helper or the driver changes: a new number asks people for admin rights again.
+; Raise this when the helper, the driver or their installer changes. It has nothing to do with the version of CyberDash.
 #define HelperVersion "1.0.0"
 #define HelperId "CyberDashTemperature"

@@ -10,6 +10,7 @@ mod panel;
 mod reader;
 mod speedtest;
 mod spoken;
+mod store;
 mod surface;
 mod system;
 mod tray;
@@ -97,10 +98,13 @@ fn running() -> Vec<HWND> {
     found
 }
 
-/// Lets the copy that already runs with these settings show itself.
-fn bring_forward(id: u64) {
+/// Lets the copy that already runs with these settings show itself. The one from the Store and an
+/// installed one may each have a file of their own, and still only one of them runs: `any` finds it.
+fn bring_forward(id: u64, any: bool) {
     unsafe {
-        let Some(first) = running().into_iter().find(|w| GetPropW(*w, SETTINGS_ID).0 as u64 == id) else { return };
+        let all = running();
+        let same = all.iter().find(|w| GetPropW(**w, SETTINGS_ID).0 as u64 == id);
+        let Some(&first) = same.or(all.first().filter(|_| any)) else { return };
         let mut process = 0;
         GetWindowThreadProcessId(first, Some(&mut process));
         _ = AllowSetForegroundWindow(process);
@@ -153,7 +157,7 @@ pub fn run() {
         let name = if is_usual { "Local\\CyberDash".into() } else { format!("Local\\CyberDash {id:x}") };
         let only = CreateMutexW(None, false, &HSTRING::from(name));
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            return bring_forward(id);
+            return bring_forward(id, is_usual);
         }
         std::mem::forget(only);
         if !is_usual {

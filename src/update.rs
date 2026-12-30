@@ -19,6 +19,8 @@ pub enum Update {
     Newest,
     Found(Version),
     NoAnswer,
+    /// The Microsoft Store does it, so CyberDash never asks.
+    Store,
 }
 
 /// Only three plain numbers, with or without a "v" before them.

@@ -1,6 +1,6 @@
 # Installs, starts, updates and removes CyberDash without a window, and checks each step.
 # Made for a throwaway GitHub machine: it removes an installed CyberDash.
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Temperature)
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'Only for GitHub: this would remove your own CyberDash.' }
 $app = "$env:LOCALAPPDATA\Programs\CyberDash"
@@ -43,10 +43,11 @@ Check 'the program is gone' (-not (Test-Path $exe))
 Check 'the start-up entry is gone' ($null -eq (Get-ItemProperty $run).CyberDash -and $null -eq (Get-ItemProperty $approved).CyberDash)
 Check 'no driver came with it' (-not (Get-Service CyberDashHelper, PawnIO -ErrorAction SilentlyContinue))
 
-# now with the box for the CPU temperature ticked
+# now the CPU temperature, from its own installer
+Install
 $folder = "$env:ProgramFiles\CyberDash CPU temperature"
-$p = Start-Process $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=temperature' -Wait -PassThru
-Check 'the installer ends well with the CPU temperature' ($p.ExitCode -eq 0)
+$p = Start-Process $Temperature '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+Check 'the installer of the CPU temperature ends well' ($p.ExitCode -eq 0)
 Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO | Format-List Display*, *Uninstall*, Install*
 Check 'the helper runs' ((Get-Service CyberDashHelper).Status -eq 'Running')
 Check 'the driver is there' ($null -ne (Get-CimInstance Win32_SystemDriver -Filter "Name='PawnIO'"))
@@ -64,8 +65,11 @@ $helper = Get-Process cyberdash-helper
 Install
 Check 'an update leaves the helper alone' ((Get-Process cyberdash-helper).Id -eq $helper.Id)
 $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-for ($i = 0; $i -lt 30 -and (Test-Path "$folder\cyberdash-helper.exe"); $i++) { Start-Sleep 1 }
 Check 'the uninstaller ends well' ($p.ExitCode -eq 0)
+Check 'the helper stays when only CyberDash goes' ((Get-Process cyberdash-helper).Id -eq $helper.Id)
+$p = Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+for ($i = 0; $i -lt 30 -and (Test-Path "$folder\cyberdash-helper.exe"); $i++) { Start-Sleep 1 }
+Check 'the uninstaller of the CPU temperature ends well' ($p.ExitCode -eq 0)
 Check 'the helper is gone' (-not (Get-Service CyberDashHelper -ErrorAction SilentlyContinue) -and -not (Test-Path "$folder\cyberdash-helper.exe"))
 Check 'the driver is gone' (-not (Test-Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO))
 Check 'nothing is left in the registry' (-not (Test-Path HKLM:\SOFTWARE\CyberDash))

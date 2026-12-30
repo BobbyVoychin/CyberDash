@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package for the Microsoft Store. store.ps1 fills in what is in curly brackets. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+  <Identity Name="{NAME}" Publisher="{PUBLISHER}" Version="{VERSION}.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>CyberDash</DisplayName>
+    <PublisherDisplayName>Bobby Voychin</PublisherDisplayName>
+    <Logo>Store.png</Logo>
+  </Properties>
+  <Resources><Resource Language="en-GB"/></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
+  <!-- an ordinary desktop program: it runs with the rights of the user, never more -->
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+  <Applications>
+    <Application Id="CyberDash" Executable="CyberDash.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="CyberDash" Description="A small, very light system dashboard for the desktop"
+        BackgroundColor="transparent" Square150x150Logo="Tile.png" Square44x44Logo="Icon.png"/>
+      <Extensions>
+        <!-- off until the user switches on "Start with the computer"; src/win/store.rs knows this name -->
+        <desktop:Extension Category="windows.startupTask" Executable="CyberDash.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="CyberDash" Enabled="false" DisplayName="CyberDash"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

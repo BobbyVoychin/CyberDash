@@ -50,26 +50,33 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" installer\cyberdash.iss
           if ($LASTEXITCODE) { exit 1 }
-          $file = "target\installer\CyberDash-$env:VERSION-windows.exe"
-          "$((Get-FileHash $file).Hash.ToLower())  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ascii
-          # for whoever gets the installer without this page
-          $text = (Get-Content installer\READ-ME.txt -Raw).Replace('{VERSION}', $env:VERSION).Replace('{SHA256}', (Get-FileHash $file).Hash.ToLower())
+          # both files, each with its checksum, for whoever gets them without this page
+          $app = "CyberDash-$env:VERSION-windows.exe"
+          $heat = (Get-ChildItem target\installer\CyberDash-CPU-temperature-*.exe).Name
+          $text = (Get-Content installer\READ-ME.txt -Raw).Replace('{VERSION}', $env:VERSION).Replace('{HEAT}', $heat)
+          foreach ($f in @{ '{SHA256}' = $app; '{HEATSHA256}' = $heat }.GetEnumerator()) {
+            $hash = (Get-FileHash "target\installer\$($f.Value)").Hash.ToLower()
+            "$hash  $($f.Value)" | Set-Content "target\installer\$($f.Value).sha256" -Encoding ascii
+            $text = $text.Replace($f.Key, $hash)
+          }
           if ($text -match '[{}]') { throw 'READ-ME.txt still has an empty place' }
           [IO.File]::WriteAllText("$PWD\target\installer\CyberDash-$env:VERSION-READ-ME.txt", ($text -replace "\r?\n", "`r`n"))
-          Get-Item $file, target\release\cyberdash.exe, target\release\cyberdash-helper.exe | ForEach-Object { "{0}: {1:n0} bytes" -f $_.Name, $_.Length }
+          Get-Item target\installer\*.exe, target\release\cyberdash.exe, target\release\cyberdash-helper.exe | ForEach-Object { "{0}: {1:n0} bytes" -f $_.Name, $_.Length }
+      - name: Package for the Microsoft Store
+        run: installer\store.ps1
       - name: Install, update and remove it
-        run: installer\test.ps1 -Installer "target\installer\CyberDash-$env:VERSION-windows.exe"
+        run: installer\test.ps1 -Installer "target\installer\CyberDash-$env:VERSION-windows.exe" -Temperature (Get-Item target\installer\CyberDash-CPU-temperature-*.exe)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
           path: target/installer/*
           if-no-files-found: error
           retention-days: 14
-      # the part for the CPU temperature alone, for trying it out
+      # not signed: the Store does that
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: temperature
-          path: target/parts/cyberdash-temperature.exe
+          name: store
+          path: target/store/*.msix
           if-no-files-found: error
           retention-days: 14
 

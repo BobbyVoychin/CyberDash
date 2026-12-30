@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.1
+# CyberDash: plan for version 1.6.2
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -173,12 +173,16 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Use the device's own limits instead when it reports sensible ones.
 - GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.
 - Drives: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceTemperatureProperty`. Failed on a PC with the AMD StoreMI/RAID driver. Still to test on a normal NVMe drive.
-- CPU on Windows: nothing in Windows gives this to an ordinary app; it takes a signed driver. The user must never have to install or run another app for it:
-  - The installer has one tick box, "Show CPU temperature", off by default. Ticking it asks for admin rights once.
+- CPU on Windows: nothing in Windows gives this to an ordinary app; it takes a signed driver.
+  - **A separate download** (30 December 2026), `CyberDash-CPU-temperature-<its version>.exe`. It asks for admin rights once. The app itself holds no driver, so it can be in the Microsoft Store.
+  - This replaces two decisions: one installer with a tick box for it, and "the user must never have to install another app for it". The reason is what VirusTotal said on 30 December 2026: the 1.6.1 installer, which held the other one inside, was flagged by 3 of 63 scanners, Microsoft's among them (`Trojan:Win32/Wacatac.B!ml`). Its parts alone: the app 1 of 69, the installer for the temperature 3 of 68, PawnIO's own 0 of 69, and Microsoft's scanner found nothing in any of them. Our reading, not proven: an unsigned installer inside an unsigned installer looks like a trick.
+  - The packaged app wakes the helper and reads its number like any other program: tried on 30 December 2026.
+  - **No link to it in the app.** The Store allows add-ons, "excluding non-Microsoft drivers or NT services" (policy 10.1.5), and no app that depends on one (10.2.4). Without it the temperature is simply not there, so CyberDash does not depend on it. Only the README explains it.
+  - What the README has to say about it: one admin prompt; SmartScreen and Smart App Control, while it is unsigned; a few virus scanners; some anti-cheat tools.
   - It then installs the signed PawnIO driver and a tiny CyberDash helper service. The helper reads the temperature and hands over that number only. It accepts no commands and has no network access.
-  - The main app keeps running without admin rights. Uninstalling removes the helper, and the driver if CyberDash installed it.
+  - The main app keeps running without admin rights. Each part is removed on its own, as the helper may serve the CyberDash of the Store too. Removing an installed 1.6.1 or older still takes the helper along: whoever moves to the Store removes that first and installs the temperature after.
   - Never use WinRing0: Microsoft Defender flags it as a vulnerable driver.
-  - **How it is built** (`src/win/helper.rs`, `installer/temperature.iss`): a second installer inside the normal one, started only by the box. The helper lives in Program Files, because a service in a folder the user can change would give any program admin rights.
+  - **How it is built** (`src/win/helper.rs`, `installer/temperature.iss`): the helper lives in Program Files, because a service in a folder the user can change would give any program admin rights.
   - The app can only wake the helper. The helper then writes one number into memory that others can read and not change. Asked nothing for a minute, it lets go of the driver and sleeps.
   - It keeps two of the system's rights, asks the processor two questions at most, both only reading, and takes turns with other sensor programs.
   - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them.
@@ -220,12 +224,17 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   leaked secrets (secret scanning with push protection).
 - `.github/workflows/scan.yml`: code scanning (CodeQL). On its own, because a release calls the checks and may not hand them more rights than it has.
 - GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
-- `.github/workflows/release.yml`: a tag such as `v1.6.1` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. Its text is in `docs/releases`. It is published by hand.
-- To do before the release: check the installer with several antivirus engines. The README may only mention it once done.
+- `.github/workflows/release.yml`: a tag such as `v1.6.1` runs all checks and prepares a draft release with both installers, their SHA-256 and build attestation (not in a private repository, where GitHub offers none). Its text is in `docs/releases`. It is published by hand.
+- Before a release: the owner checks the files with several antivirus engines. The README does not claim that any of them accepts CyberDash.
 - Actions pinned by commit, minimum permissions, locked library versions, a few days' wait before routine updates.
 - Dependabot proposes library updates. Nothing merges by itself.
 
 ## Installing and updating
+- **Microsoft Store** (30 December 2026): the same program as an MSIX package, made by `installer/store.ps1` from `installer/store.xml`. The Store signs it for free, so there is no SmartScreen warning, and keeps it up to date. Not submitted yet: it needs an account in the owner's name, which gives the final name and publisher of the package, and his yes.
+  - What differs is in `src/win/store.rs` and is found out while running, so there is one program and not two: "Start with the computer" is a task of the package, and "Updates" in About says that the Store does it.
+  - Settings: those of an installed copy are used on and saved in the same place, so nothing is lost and only one of the two runs at a time. A new user gets the file in the folder of the package, because Windows hides anything new a package writes in `%APPDATA%` from other programs, Notepad too.
+  - Switched off in Task Manager, Windows lets no app switch its start back on. CyberDash then opens the page of Windows Settings where the user can.
+- Until the page in the Store is there, the ordinary installer stays the way to get CyberDash. After that: decide whether it stays.
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
   It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up entry and asks whether to delete the settings.
 - `SECURITY.md` says in plain words what is read, where temperatures come from, what goes online, why a warning may appear, and how to check a download. Keep it true with every change.
@@ -282,10 +291,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. Mac is set aside.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.1.
+Not built yet, and nothing here holds up 1.6.2.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

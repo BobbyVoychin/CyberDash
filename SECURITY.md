@@ -15,7 +15,7 @@ This page says exactly what it does, so you can check it.
 | Network: name, speed, private IP, whether a VPN is on | Windows. It never looks at what you send or receive, and sends nothing to test a connection. |
 | Kind and speed of the memory, highest CPU speed | the table your PC's firmware gives to Windows |
 
-It asks Windows directly. It starts no other programs to get a number. It installs a driver and a service only if you tick the box for the CPU temperature.
+It asks Windows directly. It starts no other programs to get a number. CyberDash itself holds no driver and no service: only the separate download for the CPU temperature does.
 
 ## Temperatures
 
@@ -29,13 +29,13 @@ One that cannot be read is left out. CyberDash never guesses.
 
 ### CPU temperature
 
-Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is a separate choice in the installer, **off by default**. Everything else works without it.
-Ticking it installs two things for the whole PC:
+Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is **a separate download**, `CyberDash-CPU-temperature-1.0.0.exe`, that you install only if you want it. Everything else works without it.
+It installs two things for the whole PC:
 
 - **[PawnIO](https://pawnio.eu)**, a signed driver by namazso, also used by other sensor programs. It is installed unchanged, with its own installer. Only administrators and Windows itself can use it.
 - **The CyberDash helper**, a small Windows service that reads one number: the CPU temperature.
 
-**The risk, plainly:** the driver is powerful. A program that already has admin rights could use it to change processor settings. If you do not need the CPU temperature, leave the box empty.
+**The risk, plainly:** the driver is powerful. A program that already has admin rights could use it to change processor settings. If you do not need the CPU temperature, do not install this part.
 
 The helper has higher rights than CyberDash, so it can do very little:
 
@@ -45,10 +45,10 @@ The helper has higher rights than CyberDash, so it can do very little:
 - It sits in Program Files, where only administrators can change it, and keeps two of the many rights a service can have.
 - It starts with Windows and sleeps until CyberDash asks. After a minute without a question it lets go of the driver.
 
-**Admin rights** are asked for when you install this part, when an update brings a newer helper, and when you remove it. CyberDash itself always runs without them.
+**Admin rights** are asked for when you install this part and when you remove it. CyberDash itself always runs without them.
 
 **To remove it:** Windows Settings, Apps, **CyberDash CPU temperature**, Uninstall. If CyberDash brought the driver, it asks whether to remove that too; say Yes unless another program uses it.
-If another program brought the driver, it stays; it is in the same list as **PawnIO**. Removing the whole of CyberDash also removes the helper and asks the same question.
+If another program brought the driver, it stays; it is in the same list as **PawnIO**. Removing CyberDash leaves this part where it is, and the other way round.
 
 ## What goes online
 
@@ -60,7 +60,7 @@ Only these things, all over an encrypted connection. The weather and your public
 | Search for a town | Open-Meteo | the name you typed and the language it is written in; then the rounded places and time zones of the towns it found, to check their time | when you press Enter or click Find. A big city out of Windows' own list needs no search; its name is sent once if you tick its weather. So is a town set before version 1.6.1, to find its time zone. | do not search, or choose a city that shows while you type |
 | Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes; after a failed answer, again a minute later. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. | untick Public IP under Network in the menu |
 | Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again" | do not click it, or type your speed |
-| Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window | do not click it |
+| Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window. The CyberDash of the Microsoft Store never asks: the Store updates it. | do not click it |
 
 No PC knows its own public IP, so it has to be asked for. The request holds nothing else about you.
 In Nightmare your public IP is on your dashboard, so cover it before you share a picture.
@@ -96,7 +96,9 @@ One text file with your settings: `%APPDATA%\CyberDash\settings.txt`. You can op
 It holds the towns of both clocks with their time zones and rounded places, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
 If you choose "Start with the computer", also one start-up entry for your user, which Task Manager shows.
 
-To remove everything: Windows Settings, Apps, CyberDash, Uninstall. It asks whether to delete your settings too.
+The CyberDash of the Microsoft Store uses the settings of an installed one, if there are any. Else its file is in its own folder, `%LOCALAPPDATA%\Packages`, and it starts with the computer through a task of its own instead of the entry. Windows removes both with the app.
+
+To remove everything: Windows Settings, Apps, CyberDash, Uninstall. The installed one asks whether to delete your settings too. Remove **CyberDash CPU temperature** in the same list, if you have it.
 
 ## How it is kept safe
 
@@ -116,7 +118,7 @@ CyberDash is new and not signed: a certificate costs money every year and this a
 | --- | --- | --- | --- |
 | **SmartScreen** | "Windows protected your PC" | [Windows does not know this file yet](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). Without a signature, every new version starts from zero. | If the checksum is right: **More info**, then **Run anyway**. A PC run by a company may not offer that. |
 | **Smart App Control**, on some Windows 11 PCs | The app is blocked, with no button to go on | It allows only apps that are signed or that Microsoft knows. | [There is no way to let one app through](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions), so CyberDash cannot run there for now. Do not switch the protection off for it. |
-| **Your antivirus** | The file is held back, removed or reported | It can be a false alarm: the file is new, unsigned, and carries a driver and a service, even if you do not tick their box. | Leave the file where the antivirus put it. Do not switch the antivirus off or add an exception. Write to cyberdash@voychin.pro with the name of the warning and the checksum you got. |
+| **Your antivirus** | The file is held back, removed or reported | It can be a false alarm: the files are new and unsigned, and the one for the CPU temperature brings a driver and a service. | Leave the file where the antivirus put it. Do not switch the antivirus off or add an exception. Write to cyberdash@voychin.pro with the name of the warning and the checksum you got. |
 | **A game's anti-cheat** | The game does not start, or names PawnIO | Such tools can refuse drivers. FACEIT [refused older versions of PawnIO](https://github.com/namazso/PawnIO.Setup/issues/1); its maker says this is solved since 2.1.0, and CyberDash brings 2.2.0. We have not tested it with games. | [Remove the CPU temperature part](#cpu-temperature). The rest keeps working. |
 
 We have not tested which antivirus programs accept CyberDash, so we make no promise about it.
@@ -126,17 +128,17 @@ We have not tested which antivirus programs accept CyberDash, so we make no prom
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.1-windows.exe
+Get-FileHash .\CyberDash-1.6.2-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.1-READ-ME.txt` beside the installer.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.2-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 With [GitHub's own tool](https://cli.github.com) you can also check that GitHub built the file from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.1-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.2-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 ## Reporting a problem

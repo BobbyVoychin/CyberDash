@@ -3,9 +3,9 @@
 **CyberDash is a free, open source, lightweight system monitor and desktop dashboard for Windows 11.**
 It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in one small window on your desktop.
 
-### [Download CyberDash 1.6.1 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.1/CyberDash-1.6.1-windows.exe)
+### [Download CyberDash 1.6.2 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe)
 
-8 MB, free. [Checksum and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest) · [How to install](#install)
+3 MB, free. [Checksum and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest) · [How to install](#install)
 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
@@ -15,7 +15,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 ## Install
 
-1. Download [`CyberDash-1.6.1-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.1/CyberDash-1.6.1-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [`CyberDash-1.6.2-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
@@ -32,7 +32,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
 | **Time and weather** | time and date of the PC or of a town you choose | weather now and the next 3 days, a second clock for another town with the weather there. Without a second clock the weather moves up beside the time. |
 
-\* For the CPU temperature, tick its box in the installer. Drive temperatures show when the drive shares them.
+\* The CPU temperature needs [a small extra part](#cpu-temperature). Drive temperatures show when the drive shares them.
 
 Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy turns red. Fried sets off an alarm around the whole section: red light, a frame and a flame.
 
@@ -48,6 +48,22 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 ![The four themes: Spectrum, Gold, Matrix and your own colours](docs/pictures/themes.png)
 
 <img src="docs/pictures/menu.png" alt="The right-click menu of CyberDash, with modes, sections, themes and settings" width="320">
+
+## CPU temperature
+
+Everything else works without this. Windows gives the temperature of the processor only to a driver, so it is a separate download:
+
+1. Get `CyberDash-CPU-temperature-1.0.0.exe` from the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest) and [check it](SECURITY.md#checking-your-download).
+2. Open it. It asks for admin rights once, then installs the signed [PawnIO](https://pawnio.eu) driver and a small helper.
+3. The temperature appears within a minute.
+
+Know this first:
+
+- **Windows may warn you**, as the file is not signed. A PC with Smart App Control on does not allow it at all.
+- **A few virus scanners may complain** about it, because it brings a driver.
+- **Some games may refuse the driver.** FACEIT has blocked older versions of it.
+
+[What it does, its risk and how to remove it](SECURITY.md#cpu-temperature). The graphics card and drives need none of this.
 
 ## How light is it?
 
@@ -78,13 +94,12 @@ Covered by another window, it hardly works at all.
 
 **Is it free?** Yes, for everyone, at home and at work. It is open source: you may also change it and share it, under the [terms of the GPL](#licence).
 
-**How do I get the CPU temperature?** Run the installer again and tick **Show the CPU temperature**. Windows gives it only to a driver, so this installs the signed [PawnIO](https://pawnio.eu) driver and a small helper, and asks for admin rights. The graphics card and drives need none of this. [What it does, its risk and how to remove it](SECURITY.md#temperatures).
 
-**Why does Windows, my antivirus or a game complain?** CyberDash is new and unsigned, and the CPU temperature needs a driver, which some game anti-cheat tools have refused. A warning is a reason to check the file, not to ignore it. [What each one means and what to do](SECURITY.md#why-you-may-see-a-warning).
+**Why does Windows, my antivirus or a game complain?** CyberDash is new and unsigned, and the part for the CPU temperature has a driver, which some game anti-cheat tools have refused. A warning is a reason to check the file, not to ignore it. [What each one means and what to do](SECURITY.md#why-you-may-see-a-warning).
 
 **Does it work on Windows 10 or a Mac?** No, it is for Windows 11.
 
-**How do I remove it?** Windows Settings, Apps, CyberDash, Uninstall.
+**How do I remove it?** Windows Settings, Apps, CyberDash, Uninstall. The CPU temperature is in the same list, as **CyberDash CPU temperature**.
 
 ## Help and ideas
 
@@ -104,15 +119,15 @@ cargo build --release
 
 The program is then `target\release\cyberdash.exe`; it runs without installing. `cargo test` runs the tests.
 
-For the installer you also need [Inno Setup 6](https://jrsoftware.org/isdl.php), with its `ISCC.exe` in your path:
+For the installers you also need [Inno Setup 6](https://jrsoftware.org/isdl.php), with its `ISCC.exe` in your path:
 
 ```powershell
 installer\fetch.ps1
 ISCC.exe installer\temperature.iss
-ISCC.exe /DVersion=1.6.1 installer\cyberdash.iss
+ISCC.exe /DVersion=1.6.2 installer\cyberdash.iss
 ```
 
-It is then in `target\installer`. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.
+Both are then in `target\installer`. `installer\store.ps1` makes the package for the Microsoft Store; it needs the Windows SDK, which comes with the C++ build tools. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.
 
 ## Licence
 

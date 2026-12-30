@@ -8,7 +8,7 @@
 use cyberdash::model::*;
 use cyberdash::readings::*;
 use cyberdash::speedtest::Progress;
-use cyberdash::ui::canvas::Art;
+use cyberdash::ui::canvas::{Art, Canvas};
 use cyberdash::ui::menu::Menu;
 use cyberdash::ui::speed::Ask;
 use cyberdash::ui::widgets::Action;
@@ -394,6 +394,26 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
     wrong.draw(art, 1.5).save_png(folder.join("ask-wrong.png")).unwrap();
 }
 
+/// The icons of the package for the Microsoft Store. Windows picks one by its name.
+fn store(art: &mut Art, folder: &std::path::Path) {
+    let mut save = |name: String, size: f32, logo: f32| {
+        let mut c = Canvas::new(art, size, size, 1.0);
+        about::logo(&mut c, (size - logo) / 2.0, (size - logo) / 2.0, logo);
+        c.finish().save_png(folder.join(name)).unwrap();
+    };
+    for scale in [100, 200, 400] {
+        let k = scale as f32 / 100.0;
+        save(format!("Store.scale-{scale}.png"), 50.0 * k, 50.0 * k);
+        save(format!("Icon.scale-{scale}.png"), 44.0 * k, 44.0 * k);
+        save(format!("Tile.scale-{scale}.png"), 150.0 * k, 80.0 * k);
+    }
+    for size in [16, 24, 32, 48, 256] {
+        for plate in ["", "_altform-unplated", "_altform-lightunplated"] {
+            save(format!("Icon.targetsize-{size}{plate}.png"), size as f32, size as f32);
+        }
+    }
+}
+
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     let mut art = Art::new();
@@ -411,6 +431,9 @@ fn main() {
     }
     if std::env::args().nth(2).is_some_and(|a| a == "clocks") {
         return clocks(&mut art, &folder, &base, &calm);
+    }
+    if std::env::args().nth(2).is_some_and(|a| a == "store") {
+        return store(&mut art, &folder);
     }
     questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {

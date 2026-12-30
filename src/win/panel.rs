@@ -5,6 +5,7 @@
 
 use super::speedtest::Test;
 use super::spoken::Wish;
+use super::store;
 use super::*;
 use crate::speedtest::Progress;
 use crate::ui::about;
@@ -236,7 +237,8 @@ impl App {
 
     pub fn open_about(&mut self) {
         let area = desktop::work_area(self.at);
-        let kind = Kind::About { widgets: Vec::new(), hover: None, focus: None, update: Update::NotAsked };
+        let kind =
+            Kind::About { widgets: Vec::new(), hover: None, focus: None, update: if store::package().is_some() { Update::Store } else { Update::NotAsked } };
         let Some(mut p) = Panel::new(kind, (area.left, area.top), w!("About CyberDash"), WINDOW_EX_STYLE(0)) else { return };
         let size = (about::WIDTH * p.scale, about::HEIGHT * p.scale);
         p.at = ((area.left + area.right - size.0 as i32) / 2, (area.top + area.bottom - size.1 as i32) / 2);

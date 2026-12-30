@@ -18,9 +18,9 @@ CyberDash itself is under the GNU GPL, version 3 ([LICENSE](LICENSE), with [addi
 | [log](https://crates.io/crates/log) | 0.4.35 | MIT | used by tiny-skia |
 | [strict-num](https://crates.io/crates/strict-num) | 0.1.1 | MIT | used by tiny-skia |
 
-The installer is made with [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan, under its own licence.
+The installers are made with [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan, under its own licence.
 
-Installed only with the box for the CPU temperature ticked, unchanged and as separate programs and files:
+Only in the separate installer for the CPU temperature, unchanged and as separate programs and files:
 
 | Part | Version | Licence | What it does |
 | --- | --- | --- | --- |

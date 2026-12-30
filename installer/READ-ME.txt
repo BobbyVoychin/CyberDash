@@ -8,11 +8,17 @@ The SHA-256 checksum of CyberDash-{VERSION}-windows.exe is:
 
   {SHA256}
 
+That of {HEAT}, the optional part for
+the CPU temperature, is:
+
+  {HEATSHA256}
+
 To compare: open the folder with the file, right-click an empty place, choose
 "Open in Terminal", and paste this line:
 
   Get-FileHash .\CyberDash-{VERSION}-windows.exe
 
+For the other file, put its name there instead.
 Capital or small letters make no difference. If anything else differs, do not
 open the file. This text came with the file, so if you are not sure who sent
 them, ask for the checksum at the address above.
@@ -34,10 +40,10 @@ Smart App Control blocks it
   Please do not switch this protection off for it.
 
 Your antivirus stops it
-  It can be a false alarm: the file is new, unsigned, and carries a driver and a
-  service for the CPU temperature, even if you do not install them. Leave the
-  file where the antivirus put it, and do not switch the antivirus off or add an
-  exception. Write to us with the name of the warning and the checksum you got.
+  It can be a false alarm: the files are new and unsigned, and the one for the
+  CPU temperature brings a driver and a service. Leave the file where the
+  antivirus put it, and do not switch the antivirus off or add an exception.
+  Write to us with the name of the warning and the checksum you got.
 
 A game or its anti-cheat complains
   Some anti-cheat tools have refused the driver for the CPU temperature. Remove
@@ -49,9 +55,9 @@ TEMPERATURES
 Graphics card and drives: Windows gives these to any program. Nothing extra is
 installed. Some drives, such as those behind a RAID driver, do not share theirs.
 
-CPU: Windows gives this only to a driver, so it is a choice in the installer,
-off by default. Ticking it asks for admin rights and installs two things for the
-whole PC:
+CPU: Windows gives this only to a driver, so it is a separate installer:
+{HEAT}. You need it only if you want this
+number. It asks for admin rights once and installs two things for the whole PC:
 
   PawnIO, a signed driver by namazso (https://pawnio.eu). It is powerful: a
   program that already has admin rights could use it to change processor
