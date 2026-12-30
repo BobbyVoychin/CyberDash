@@ -12,7 +12,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ## Install
 
 1. Download `CyberDash-1.6.0-windows.exe` from the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
-2. Open it. If Windows says it protected your PC, click **More info**, then **Run anyway**. It says that about any new app without a paid certificate; [here is how to check your download](SECURITY.md#checking-your-download).
+2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
 **Right-click the dashboard** to change anything. Drag it where you want it. Its icon by the clock opens the same menu.
@@ -70,9 +70,11 @@ Covered by another window, it hardly works at all.
 
 **Is it free?** Yes, for personal and other non-commercial use. Using it in a business needs a [licence from the author](#help-and-ideas).
 
-**How do I get the CPU temperature?** Run the installer again and tick **Show the CPU temperature**. Windows gives it only to a driver, so this installs the signed [PawnIO](https://pawnio.eu) driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver. If a game complains, remove "CyberDash CPU temperature" and "PawnIO" in Windows Settings, Apps; the rest of CyberDash keeps working.
+**How do I get the CPU temperature?** Run the installer again and tick **Show the CPU temperature**. Windows gives it only to a driver, so this installs the signed [PawnIO](https://pawnio.eu) driver and a small helper, and asks for admin rights. The graphics card and drives need none of this. [What it does, its risk and how to remove it](SECURITY.md#temperatures).
 
-**Does it work on Windows 10 or a Mac?** It is made and tested on Windows 11. A Mac version is planned.
+**Why does Windows, my antivirus or a game complain?** CyberDash is new and unsigned, and the CPU temperature needs a driver, which some game anti-cheat tools have refused. A warning is a reason to check the file, not to ignore it. [What each one means and what to do](SECURITY.md#why-you-may-see-a-warning).
+
+**Does it work on Windows 10 or a Mac?** No, it is for Windows 11.
 
 **How do I remove it?** Windows Settings, Apps, CyberDash, Uninstall.
 

@@ -1,6 +1,8 @@
 # CyberDash: plan for version 1.6.0
 
-A small, very light system dashboard for the Windows and Mac desktop. The first release is 1.6.0.
+A small, very light system dashboard for the Windows desktop. The first release is 1.6.0.
+
+**Mac is set aside** (owner, 30 December 2026), as nothing is built for it. What this plan says about Mac is research, kept for later. Reopen if: the owner wants a Mac version.
 Look: open `docs/mockup/index.html` in a browser. The first design; where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
@@ -114,7 +116,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Rounded corners. Ubuntu font, bundled with its licence.
 
 ## How it is built
-- Rust, one codebase for Windows and Mac, written from scratch. Own window, drawn with tiny-skia. No web view.
+- Rust, written from scratch, for Windows (one codebase with Mac if that comes back). Own window, drawn with tiny-skia. No web view.
 - **Readings come straight from the operating system's own calls**, inside the app. It never starts PowerShell, WMI or any other program to get a number.
 - Tested on Windows 11 without admin rights: RAM type and speed from the firmware table (`GetSystemFirmwareTable`, SMBIOS type 17, read once at start);
   drive read, write and activity from `IOCTL_DISK_PERFORMANCE`, also behind the AMD RAID driver.
@@ -161,10 +163,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The helper has its own version number, so an update of CyberDash asks for admin rights only when the helper itself changed.
   - Works on a Ryzen 7 3700X (30 December 2026): 74 degrees with the PC in use, 79 with twelve more busy programs, the helper at 0.8 MB and without connections. Not compared with another program. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
   - Early Ryzens that report 10 to 27 degrees too much are corrected by name, from the maker's list.
-  - Known side effect: some game anti-cheat tools have blocked PawnIO.
+  - Known side effect: some game anti-cheat tools have blocked PawnIO. FACEIT did because of its old signature; its maker says solved since 2.1.0. Not tested here.
 - Drives behind a RAID driver: left out in 1.6.0. PawnIO has no module for drives, so the helper cannot read them either; they show no temperature. Reopen if: such a module appears.
 - RAM temperature: left out in 1.6.0. Most DDR4 has no sensor, and looking for one uses the same wires as the software of the mainboard. Reopen if: a safe, read-only way turns up on memory that has a sensor.
-- Mac: Stats reads these sensors; follow its method.
+- Mac (set aside): Stats reads these sensors; follow its method.
 - Hide a temperature that cannot be read. Never estimate one.
 
 ## Projects to learn from
@@ -193,7 +195,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 **On GitHub, automatic**
 - `.github/workflows/checks.yml`, on every change and every week: style, tests and build on Windows, installing, updating and removing the app, known holes in libraries (Dependabot and cargo-deny, which reads the same list as cargo-audit), allowed sources and licences (cargo-deny),
-  leaked secrets (secret scanning with push protection). Mac tests join with the Mac app.
+  leaked secrets (secret scanning with push protection).
 - `.github/workflows/scan.yml`: code scanning (CodeQL). On its own, because a release calls the checks and may not hand them more rights than it has.
 - GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
 - `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. The owner publishes it by hand.
@@ -210,13 +212,14 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 ## Installing and updating
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
   It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up entry and asks whether to delete the settings.
-- `SECURITY.md` says in plain words what is read, what goes online, and how to check a download. Keep it true with every change.
+- `SECURITY.md` says in plain words what is read, where temperatures come from, what goes online, why a warning may appear, and how to check a download. Keep it true with every change.
+- **For now the repository and the download stay private** (owner, 30 December 2026): no public release, no store. Whoever gets a copy cannot open the links, so `installer/READ-ME.txt` goes beside the installer, with its checksum filled in by the build. Always pass on both files.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
-- Windows `.exe` and Mac `.dmg` on the Releases page. The README guide is a few plain steps for each, no technical words,
+- Windows `.exe` on the Releases page (Mac `.dmg`: set aside). The README guide is a few plain steps, no technical words,
   including what to click when the system warns about an unknown developer.
 - **Updates: only when the user asks.** "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
-  The app never checks by itself, and never downloads or starts anything. Until the repository is public, the answer is "No answer". Reopen if: many people stay on a version with a security hole.
-- Later: Microsoft Store, which signs the app and updates it. On Mac the app says when a new version is out (off when weather is off).
+  The app never checks by itself, and never downloads or starts anything. Until the repository is public it gets no answer, and says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.
+- Later: Microsoft Store, which signs the app and updates it. On Mac (set aside) the app says when a new version is out (off when weather is off).
 
 ## Licence
 PolyForm Noncommercial 1.0.0, copyright Bobby Voychin. Free for non-commercial use; business use and selling need the owner's agreement.
@@ -253,9 +256,9 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 | CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits
-- Mac: live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.
-- Mac: drive speeds and connection type need checking on a real Mac.
+- Mac (set aside): live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.
+- Mac (set aside): drive speeds and connection type need checking on a real Mac.
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. 5. Weekly patch run. 6. Mac.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. 5. Weekly patch run. Mac is set aside.

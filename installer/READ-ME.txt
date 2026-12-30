@@ -1,0 +1,76 @@
+CyberDash {VERSION} for Windows 11
+by Bobby Voychin, cyberdash@voychin.pro
+
+
+IS THIS THE REAL FILE?
+
+The SHA-256 checksum of CyberDash-{VERSION}-windows.exe is:
+
+  {SHA256}
+
+To compare: open the folder with the file, right-click an empty place, choose
+"Open in Terminal", and paste this line:
+
+  Get-FileHash .\CyberDash-{VERSION}-windows.exe
+
+Capital or small letters make no difference. If anything else differs, do not
+open the file. This text came with the file, so if you are not sure who sent
+them, ask for the checksum at the address above.
+
+
+WHY WINDOWS OR ANOTHER PROGRAM MAY WARN YOU
+
+CyberDash is new and has no paid signature, so Windows does not know who made
+it. A warning is a reason to check the file, not to ignore it. Check it as above
+first.
+
+"Windows protected your PC" (SmartScreen)
+  Windows does not know this file yet. If the checksum is right, click
+  More info, then Run anyway. A PC run by a company may not offer that.
+
+Smart App Control blocks it
+  Some Windows 11 PCs allow only apps that are signed or that Microsoft knows.
+  There is no way to let one app through, so CyberDash cannot run there for now.
+  Please do not switch this protection off for it.
+
+Your antivirus stops it
+  It can be a false alarm: the file is new, unsigned, and carries a driver and a
+  service for the CPU temperature, even if you do not install them. Leave the
+  file where the antivirus put it, and do not switch the antivirus off or add an
+  exception. Write to us with the name of the warning and the checksum you got.
+
+A game or its anti-cheat complains
+  Some anti-cheat tools have refused the driver for the CPU temperature. Remove
+  that part (see below). The rest of CyberDash keeps working.
+
+
+TEMPERATURES
+
+Graphics card and drives: Windows gives these to any program. Nothing extra is
+installed. Some drives, such as those behind a RAID driver, do not share theirs.
+
+CPU: Windows gives this only to a driver, so it is a choice in the installer,
+off by default. Ticking it asks for admin rights and installs two things for the
+whole PC:
+
+  PawnIO, a signed driver by namazso (https://pawnio.eu). It is powerful: a
+  program that already has admin rights could use it to change processor
+  settings.
+
+  The CyberDash helper, a small Windows service. It reads the temperature and
+  passes on that one number. It takes no commands and never uses the network.
+
+To remove them: Windows Settings, Apps, "CyberDash CPU temperature", Uninstall.
+Say Yes when it asks about the PawnIO driver, unless another program uses it.
+If it does not ask, another program brought the driver: "PawnIO" is in the same
+list.
+
+
+GOOD TO KNOW
+
+CyberDash is not on a public page yet. "Check for updates" and the links to
+GitHub therefore get no answer. New versions come from the person who gave you
+this one.
+
+Free for personal and other non-commercial use. The full licence is in
+LICENSE.md, in the folder where CyberDash is installed.

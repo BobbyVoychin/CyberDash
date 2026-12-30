@@ -436,8 +436,8 @@ fn main() {
     (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);
     m.open = Some(Section::Net);
     picture("menu-extras", &mut m, &wide, &many, 2000.0);
-    for (name, hat) in [("about", false), ("about-hat", true)] {
-        about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, Update::NotAsked, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
+    for (name, hat, update) in [("about", false, Update::NotAsked), ("about-hat", true, Update::NotAsked), ("about-no-answer", false, Update::NoAnswer)] {
+        about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, update, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
 
     // how long one picture takes, with --release

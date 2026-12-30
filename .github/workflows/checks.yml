@@ -52,6 +52,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $file = "target\installer\CyberDash-$env:VERSION-windows.exe"
           "$((Get-FileHash $file).Hash.ToLower())  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ascii
+          # for whoever gets the installer without this page
+          $text = (Get-Content installer\READ-ME.txt -Raw).Replace('{VERSION}', $env:VERSION).Replace('{SHA256}', (Get-FileHash $file).Hash.ToLower())
+          if ($text -match '[{}]') { throw 'READ-ME.txt still has an empty place' }
+          [IO.File]::WriteAllText("$PWD\target\installer\CyberDash-$env:VERSION-READ-ME.txt", ($text -replace "\r?\n", "`r`n"))
           Get-Item $file, target\release\cyberdash.exe, target\release\cyberdash-helper.exe | ForEach-Object { "{0}: {1:n0} bytes" -f $_.Name, $_.Length }
       - name: Install, update and remove it
         run: installer\test.ps1 -Installer "target\installer\CyberDash-$env:VERSION-windows.exe"

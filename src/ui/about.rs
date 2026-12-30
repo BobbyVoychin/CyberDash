@@ -57,7 +57,7 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
         Update::Asking => ("Checking...".into(), None),
         Update::Newest => ("You have the newest version".into(), None),
         Update::Found([a, b, c]) => (format!("Get version {a}.{b}.{c}"), Some(Action::GetUpdate)),
-        Update::NoAnswer => ("No answer. Try again".into(), Some(Action::CheckUpdate)),
+        Update::NoAnswer => ("Could not check. Try again or write to us".into(), Some(Action::CheckUpdate)),
     };
     let rows = [
         ("Updates", news.as_str(), press),

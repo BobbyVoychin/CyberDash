@@ -17,21 +17,38 @@ This page says exactly what it does, so you can check it.
 
 It asks Windows directly. It starts no other programs to get a number. It installs a driver and a service only if you tick the box for the CPU temperature.
 
-## CPU temperature
+## Temperatures
 
-Windows gives this only to a driver, so it is a separate choice in the installer, off by default. Ticking it installs two things for the whole PC:
+| Temperature | Where it comes from | Needs an extra driver |
+| --- | --- | --- |
+| Graphics card | the driver it already has, through Windows, the same source as Task Manager | no |
+| Drives | the drive itself, through Windows. Some do not share it, such as drives behind a RAID driver. | no |
+| CPU | a sensor inside the processor | yes, only if you choose it |
 
-- **[PawnIO](https://pawnio.eu)**, a signed driver by namazso, also used by other sensor programs. Only administrators and Windows itself can use it. It is powerful: a program that already has admin rights could use it to change processor settings.
-- **The CyberDash helper**, a small service that reads one number: the CPU temperature.
+One that cannot be read is left out. CyberDash never guesses.
+
+### CPU temperature
+
+Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is a separate choice in the installer, **off by default**. Everything else works without it.
+Ticking it installs two things for the whole PC:
+
+- **[PawnIO](https://pawnio.eu)**, a signed driver by namazso, also used by other sensor programs. It is installed unchanged, with its own installer. Only administrators and Windows itself can use it.
+- **The CyberDash helper**, a small Windows service that reads one number: the CPU temperature.
+
+**The risk, plainly:** the driver is powerful. A program that already has admin rights could use it to change processor settings. If you do not need the CPU temperature, leave the box empty.
 
 The helper has higher rights than CyberDash, so it can do very little:
 
 - It takes no commands. A program can only wake it, and it then writes the temperature where others can read it and not change it.
+- It asks the processor two questions at most, and both only read.
 - It never uses the network and keeps no log.
 - It sits in Program Files, where only administrators can change it, and keeps two of the many rights a service can have.
-- While CyberDash does not ask, it sleeps and lets go of the driver.
+- It starts with Windows and sleeps until CyberDash asks. After a minute without a question it lets go of the driver.
 
-Removing CyberDash removes the helper too, and the driver if CyberDash brought it. You can also remove "CyberDash CPU temperature" and "PawnIO" alone in Windows Settings, Apps.
+**Admin rights** are asked for when you install this part, when an update brings a newer helper, and when you remove it. CyberDash itself always runs without them.
+
+**To remove it:** Windows Settings, Apps, **CyberDash CPU temperature**, Uninstall. If CyberDash brought the driver, it asks whether to remove that too; say Yes unless another program uses it.
+If another program brought the driver, it stays; it is in the same list as **PawnIO**. Removing the whole of CyberDash also removes the helper and asks the same question.
 
 ## What goes online
 
@@ -88,17 +105,34 @@ To remove everything: Windows Settings, Apps, CyberDash, Uninstall. It asks whet
 - Every change is built and tested on GitHub. Libraries are checked for known holes on every change and once a week.
 - System parts are loaded only from the Windows folder, so a planted file beside the program is ignored.
 
+## Why you may see a warning
+
+CyberDash is new and not signed: a certificate costs money every year and this app is free. So Windows does not know who made it, and shows an "unknown publisher".
+**A warning is a reason to check the file, not to ignore it.** [Check it](#checking-your-download) first, then:
+
+| Who warns | What you see | Why | What to do |
+| --- | --- | --- | --- |
+| **SmartScreen** | "Windows protected your PC" | [Windows does not know this file yet](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). Without a signature, every new version starts from zero. | If the checksum is right: **More info**, then **Run anyway**. A PC run by a company may not offer that. |
+| **Smart App Control**, on some Windows 11 PCs | The app is blocked, with no button to go on | It allows only apps that are signed or that Microsoft knows. | [There is no way to let one app through](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions), so CyberDash cannot run there for now. Do not switch the protection off for it. |
+| **Your antivirus** | The file is held back, removed or reported | It can be a false alarm: the file is new, unsigned, and carries a driver and a service, even if you do not tick their box. | Leave the file where the antivirus put it. Do not switch the antivirus off or add an exception. Write to cyberdash@voychin.pro with the name of the warning and the checksum you got. |
+| **A game's anti-cheat** | The game does not start, or names PawnIO | Such tools can refuse drivers. FACEIT [refused older versions of PawnIO](https://github.com/namazso/PawnIO.Setup/issues/1); its maker says this is solved since 2.1.0, and CyberDash brings 2.2.0. We have not tested it with games. | [Remove the CPU temperature part](#cpu-temperature). The rest keeps working. |
+
+We have not tested which antivirus programs accept CyberDash, so we make no promise about it.
+
 ## Checking your download
 
-Windows may warn about an "unknown publisher". That is because the installer is not signed: a certificate costs money every year and this app is free.
-The warning is not about something found in the file. To check that you have the real one, compare its SHA-256 with the `.sha256` file on the
-[release page](https://github.com/BobbyVoychin/CyberDash/releases):
+Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
 Get-FileHash .\CyberDash-1.6.0-windows.exe
 ```
 
-With [GitHub's own tool](https://cli.github.com) you can also check that GitHub built it from this code:
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.0-READ-ME.txt` beside the installer.
+
+**Got it from somebody?** While this project is private, the links to GitHub open for nobody else, and "Check for updates" gets no answer. Use the text file that came with the installer.
+If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
+
+Once the project is public, you can also check with [GitHub's own tool](https://cli.github.com) that GitHub built the file from this code:
 
 ```powershell
 gh attestation verify .\CyberDash-1.6.0-windows.exe --repo BobbyVoychin/CyberDash
@@ -106,5 +140,5 @@ gh attestation verify .\CyberDash-1.6.0-windows.exe --repo BobbyVoychin/CyberDas
 
 ## Reporting a problem
 
-Please [report it privately on GitHub](https://github.com/BobbyVoychin/CyberDash/security/advisories/new), or write to cyberdash@voychin.pro.
+Please write to cyberdash@voychin.pro or, once the project is public, [report it privately on GitHub](https://github.com/BobbyVoychin/CyberDash/security/advisories/new).
 The newest version is the one that gets fixes.
