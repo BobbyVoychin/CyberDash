@@ -4,7 +4,7 @@
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
 use crate::model::{Choice, Section, Settings, Spot, Town};
-use crate::readings::{Clock, Time};
+use crate::readings::{Clock, Time, utc};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
@@ -97,11 +97,6 @@ fn ahead(zone: &DYNAMIC_TIME_ZONE_INFORMATION) -> Option<i32> {
     Some(minutes(&local(Some(zone), &utc)?) - minutes(&utc))
 }
 
-/// "UTC+2", so the same name twice can be told apart.
-pub fn utc(minutes: i32) -> String {
-    format!("UTC{}", crate::readings::hours(minutes).trim_end_matches('h'))
-}
-
 /// Tells the time in the zones of the two clocks. Summer time comes from Windows.
 #[derive(Default)]
 pub struct Clocks([(String, Option<DYNAMIC_TIME_ZONE_INFORMATION>); 2]);
@@ -125,7 +120,6 @@ impl Clocks {
         let utc = unsafe { GetSystemTime() };
         let [first, second] = [0, 1].map(|i| self.0[i].1.as_ref().and_then(|z| local(Some(z), &utc)));
         let now = first.or_else(|| local(None, &utc)).unwrap_or_else(|| unsafe { GetLocalTime() });
-        let ahead = second.map_or(0, |there| minutes(&there) - minutes(&now));
         let from_utc = [Some(now), second].map(|t| t.map_or(0, |t| minutes(&t) - minutes(&utc)));
         let second = second.map(|t| write_time(USER, &t));
         let (date, weekday) = write_date(USER, &now);
@@ -133,7 +127,7 @@ impl Clocks {
         let days = std::array::from_fn(|i| regional(USER, LOCALE_SABBREVDAYNAME1 + (i as u32 + 6) % 7));
         // 1 is the American way of measuring
         let fahrenheit = regional(USER, LOCALE_IMEASURE) == "1";
-        Clock { time: write_time(USER, &now), date, weekday, second, ahead, from_utc, days, fahrenheit }
+        Clock { time: write_time(USER, &now), date, weekday, second, from_utc, days, fahrenheit }
     }
 }
 
@@ -408,15 +402,14 @@ mod tests {
         // with a 12-hour clock the difference can look 12 hours off
         let gap = (minutes(sofia) - minutes(london)).rem_euclid(720);
         assert!((119..=121).contains(&gap), "{gap}");
-        // apart is counted between the two clocks, not from the PC
-        assert_eq!((both.ahead, both.from_utc[1] - both.from_utc[0]), (120, 120));
-        assert_eq!(c.read([Some("Tokyo Standard Time"), Some("India Standard Time")]).ahead, -210);
+        assert_eq!(both.from_utc[1] - both.from_utc[0], 120);
+        assert_eq!(c.read([Some("Tokyo Standard Time"), Some("India Standard Time")]).from_utc, [540, 330]);
         // without a zone, or with one Windows does not know, the first clock is that of the PC
         let utc = unsafe { GetSystemTime() };
         let pc = super::minutes(&local(None, &utc).unwrap()) - super::minutes(&utc);
         for zone in [None, Some(""), Some("no such zone")] {
             let none = c.read([zone, zone]);
-            assert_eq!((none.second, none.ahead, none.from_utc), (None, 0, [pc, 0]));
+            assert_eq!((none.second, none.from_utc), (None, [pc, 0]));
         }
         let gap = |a: &str, b: &str| ahead_of_utc(a).unwrap() - ahead_of_utc(b).unwrap();
         assert_eq!(gap("FLE Standard Time", "GMT Standard Time"), 120);

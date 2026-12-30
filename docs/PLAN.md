@@ -96,11 +96,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
 - **Two clocks, one town each** (30 December 2026). The menu starts with "Clock" and "Second clock". There is no Weather line any more: weather belongs to a clock. This replaces the second time zone under Clock, and the mock-up does not show it yet.
   - One town gives a clock both its time and its weather. The two can never be set apart, so the weather of one place never stands beside the time of another.
-  - Clock has the ticks Time, Date, Weather and Next 3 days. Second clock has Weather and Hours apart. Under them stands the time zone, such as "Time zone of Sofia: UTC+2".
+  - Clock has the ticks Time, Date, Weather and Next 3 days. Second clock has Weather. Under them stands the time zone, such as "Time zone of Sofia: UTC+2".
   - The first clock follows its town, also when the PC travels. Without a town it has the time of the PC and no weather. Its list offers "No town: the time of this PC" to go back.
   - The second clock does not need the first: it has its weather also while the first has none. Its switch asks for a town when there is none yet, and choosing one switches it on.
   - Choosing a town never switches the weather on. On a new install the weather ticks are off.
-  - "Hours apart" is counted between the two clocks.
+  - How far the clocks are apart is not shown (30 December 2026): "+2h" and its tick were built and taken out again, to make room for a bigger second clock.
 - The town button stands in the line of each clock, with a pin and the town, or "Set town". A click turns it into a box in the same line. Big cities are found while typing, in Windows' own list; Enter or "Find" searches for any town. Esc, or a click elsewhere, changes nothing.
   - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them. Each says how far the town is from UTC.
   - Nothing on the dashboard itself can be clicked.
@@ -110,7 +110,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - "Richmond, UK" and "Springfield, Ohio" work. Towns with the same name get their county, then their district, then their rounded place, such as "(55.0°, 34.3°)".
   - The service finds a name only in the language it is asked for. The app picks that from the letters typed; where several languages share them, from the letters only some of them have, then from the languages the PC is used with. So "Лещен", "Αθήνα" and "北京" are found.
   - Not every name is in the service's list. Local names in Latin letters, such as "Firenze", are often missing, and so are some large cities in Japanese and Korean. The menu then says to try the English name. A third request in another language was turned down: two are the limit. Reopen if: people ask for it.
-- On the dashboard the second clock is smaller, at the right edge: its town above its time, with "+2h" beside it, and the weather there. A long name moves to the left. AM and PM are very small on both clocks. Where the degrees do not fit, the icon stands alone.
+- On the dashboard the second clock is smaller, at the right edge: its town above its time, and the weather there beside it. A long name moves to the left. AM and PM are very small on both clocks. Where the degrees do not fit, the icon stands alone.
 - One request to Open-Meteo every 30 minutes for both towns together.
 - A city from Windows' list comes without its place. Only when its weather is ticked is it looked up, once, by its name, and then kept in the settings. It counts only if it is a town, Windows says it is in exactly that time zone, and it is the first answer or has exactly that name. Else there is no weather and the menu says so, never a guess: "Alaska" would have shown Anchorage.
 - Settings from before 1.6.1 are taken over: the town, the second time zone and what was hidden. The old town had no time zone. It is looked up once by its name and rounded place, and until then the clock has the time of the PC. Where the weather was off it stays off.

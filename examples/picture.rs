@@ -40,7 +40,6 @@ fn sample(busy: bool) -> Readings {
             date: "30 December 2026".into(),
             weekday: "Wednesday".into(),
             second: Some(Time::new("02:24", "")),
-            ahead: 120,
             from_utc: [0, 120],
             days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(String::from),
             fahrenheit: false,
@@ -211,12 +210,12 @@ fn typing(art: &mut Art, clock: Section, typed: &str, towns: Vec<Choice>, s: &Se
 
 /// The second clock with short and long names, the lines of both clocks and the search for a town.
 fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
-    for (n, (name, ahead, there, half, celsius)) in [
-        ("Sofia, Bulgaria", 120, "02:24", "2:24 AM", -1.3),
-        ("New York", -300, "19:24", "7:24 PM", 4.0),
-        ("Kathmandu, Bagmati Province, Nepal", 345, "06:09", "6:09 AM", 8.0),
-        ("San Francisco", -480, "16:24", "4:24 PM", 12.0),
-        ("Petropavlovsk-Kamchatsky, Russia", 720, "12:24", "12:24 PM", -14.0),
+    for (n, (name, there, half, celsius)) in [
+        ("Sofia, Bulgaria", "02:24", "2:24 AM", -1.3),
+        ("New York", "19:24", "7:24 PM", 4.0),
+        ("Kathmandu, Bagmati Province, Nepal", "06:09", "6:09 AM", 8.0),
+        ("San Francisco", "16:24", "4:24 PM", 12.0),
+        ("Petropavlovsk-Kamchatsky, Russia", "12:24", "12:24 PM", -14.0),
     ]
     .into_iter()
     .enumerate()
@@ -225,7 +224,6 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         s.second = Some(town(name));
         let mut now = calm.clone();
         now.there.as_mut().unwrap().now = celsius;
-        now.clock.ahead = ahead;
         now.clock.second = Some(Time::new(there, ""));
         dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("a{n}.png"))).unwrap();
         now.clock.time = Time::new("12:24 AM", "AM");
@@ -243,6 +241,9 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
         dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    let mut s = base.clone();
+    s.toggle_detail(Section::Second, part::THERE);
+    dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join("no-weather-there.png")).unwrap();
     let hat = Settings { hat: true, ..base.clone() };
     for (name, open, s) in [
         ("closed", None, base),

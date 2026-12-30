@@ -46,13 +46,12 @@ pub mod part {
     pub const DAYS: u8 = 3;
     // and the second one
     pub const THERE: u8 = 0;
-    pub const APART: u8 = 1;
 }
 
 type Names = &'static [(&'static str, &'static str)];
 
 const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("weather", "Weather"), ("days", "Next 3 days")];
-const SECOND_CLOCK: Names = &[("weather", "Weather"), ("apart", "Hours apart")];
+const SECOND_CLOCK: Names = &[("weather", "Weather")];
 
 macro_rules! details {
     ($a:expr, $b:expr, $c:expr, $d:expr $(, $more:expr)*) => {
@@ -852,7 +851,7 @@ mod tests {
                 // the clocks themselves go on, each in its own town
                 assert!(s.has(clock) && s.town(clock).is_some_and(|t| !t.zone.is_empty()));
             }
-            assert!(!s.wants_public_ip() && s.shows(Section::Clock, part::TIME) && s.shows(Section::Second, part::APART));
+            assert!(!s.wants_public_ip() && s.shows(Section::Clock, part::TIME));
             for net in [Section::Net, Section::Adapter(7)] {
                 assert!(!s.shows(net, part::THIRD) && !s.shows(net, part::FOURTH), "{mode:?}");
             }
@@ -891,7 +890,7 @@ mod tests {
     #[test]
     fn modes_leave_the_second_clock_alone_and_noob_shows_no_next_days() {
         let mut s = two_clocks();
-        s.toggle_detail(Section::Second, part::APART);
+        s.toggle_detail(Section::Second, part::THERE);
         let second = s.section(Section::Second);
         for (mode, days) in [(Mode::Noob, false), (Mode::Player, true), (Mode::Nightmare, true)] {
             s.set_mode(mode, &ALL);
@@ -910,7 +909,6 @@ mod tests {
         assert!(!s.has(Section::Second) && s.second.is_some());
         s.toggle_section(Section::Second);
         // nothing ticked is still a clock
-        s.toggle_detail(Section::Second, part::APART);
         assert!(s.has(Section::Second) && s.count(Section::Second) == 0);
     }
 

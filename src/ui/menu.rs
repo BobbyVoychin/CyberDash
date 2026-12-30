@@ -692,11 +692,7 @@ impl Page<'_, '_> {
         }
         let w = (W - 14.0) / 2.0;
         for (i, detail) in s.listed().enumerate() {
-            let label = match (s, detail, &self.now.clock.second) {
-                (Section::Second, part::APART, Some(_)) => format!("Hours apart ({})", readings::hours(self.now.clock.ahead)),
-                _ => list[detail as usize].1.to_string(),
-            };
-            let label = label.as_str();
+            let label = list[detail as usize].1;
             let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
             let blocked = self.s.is_blocked(s, detail);
@@ -750,7 +746,7 @@ impl Page<'_, '_> {
         let mut lines = vec![if town.zone.is_empty() {
             format!("The time of this PC. Choose {name} again for its own.")
         } else {
-            format!("Time zone of {name}: UTC{}", readings::hours(self.now.clock.from_utc[second]).trim_end_matches('h'))
+            format!("Time zone of {name}: {}", readings::utc(self.now.clock.from_utc[second]))
         }];
         let ticked = (0..s.details().len() as u8).any(|d| s.is_weather(d) && self.s.has_detail(s, d));
         if self.s.hat {

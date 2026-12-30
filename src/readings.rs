@@ -397,9 +397,7 @@ pub struct Clock {
     pub date: String,
     pub weekday: String,
     pub second: Option<Time>,
-    /// How many minutes the second clock is ahead of the first.
-    pub ahead: i32,
-    /// And both of UTC.
+    /// How many minutes both clocks are ahead of UTC.
     pub from_utc: [i32; 2],
     /// Short names of the days in the language of the PC, Sunday first.
     pub days: [String; 7],
@@ -435,17 +433,17 @@ impl Time {
     }
 }
 
-/// "+2h", "-8h" or "+5½h": how far another time zone is ahead.
-pub fn hours(minutes: i32) -> String {
+/// "UTC+2", "UTC-8" or "UTC+5½"
+pub fn utc(minutes: i32) -> String {
     let (whole, sign) = (minutes.abs() / 60, if minutes < 0 { '-' } else { '+' });
     let part = match minutes.abs() % 60 {
         0 => "",
         15 => "¼",
         30 => "½",
         45 => "¾",
-        more => return format!("{sign}{whole}:{more:02}"),
+        more => return format!("UTC{sign}{whole}:{more:02}"),
     };
-    if whole == 0 && !part.is_empty() { format!("{sign}{part}h") } else { format!("{sign}{whole}{part}h") }
+    if whole == 0 && !part.is_empty() { format!("UTC{sign}{part}") } else { format!("UTC{sign}{whole}{part}") }
 }
 
 impl Clock {
@@ -814,6 +812,11 @@ mod tests {
         ] {
             assert_eq!(internet(v), want);
         }
+    }
+
+    #[test]
+    fn time_zones_are_short() {
+        assert_eq!([0, 120, -480, 330, 345, -30, 20].map(utc), ["UTC+0", "UTC+2", "UTC-8", "UTC+5½", "UTC+5¾", "UTC-½", "UTC+0:20"]);
     }
 
     #[test]

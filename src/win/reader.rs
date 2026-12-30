@@ -13,7 +13,7 @@ mod heat;
 mod net;
 mod ram;
 
-use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, utc, zone_of};
+use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, zone_of};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
@@ -159,7 +159,7 @@ pub fn towns(name: &str, language: &str) -> Option<Vec<Choice>> {
     }
     let sure = found.into_iter().zip(hours).filter_map(|(f, h)| {
         let h = h.filter(|h| ahead_of_utc(&f.town.zone) == Some(*h))?;
-        Some((f.town, utc(h)))
+        Some((f.town, crate::readings::utc(h)))
     });
     Some(sure.collect())
 }

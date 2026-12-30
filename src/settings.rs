@@ -253,7 +253,7 @@ impl Old {
         s.shown.insert(Section::Clock, Shown { off, hidden: if off { s.mode.hides(Section::Clock) } else { bits(&clock) } });
         // the second time zone had weather only beside the first
         let there = clock[2..].contains(&true) && shows(&self.clock, "there", true);
-        s.shown.insert(Section::Second, Shown { off: !shows(&self.clock, "zone", more), hidden: bits(&[there, true]) });
+        s.shown.insert(Section::Second, Shown { off: !shows(&self.clock, "zone", more), hidden: bits(&[there]) });
         (s.town, s.second) = (self.town, self.zone);
     }
 }
@@ -278,7 +278,7 @@ mod tests {
         s.town = Some(Town { name: "Stoke-on-Trent, England".into(), zone: "GMT Standard Time".into(), spot: Spot::At(53.0, -2.2) });
         s.second = Some(Town { name: "София, България".into(), zone: "FLE Standard Time".into(), spot: Spot::Nowhere });
         s.toggle_detail(Section::Clock, part::SKY);
-        s.toggle_detail(Section::Second, part::APART);
+        s.toggle_detail(Section::Second, part::THERE);
         s.custom.insert(Section::Drive('D'), Rgb(0x00ff7f));
         s.toggle_detail(Section::Cpu, part::GRAPH);
         s.toggle_section(Section::Drive('C'));
@@ -302,6 +302,9 @@ mod tests {
         assert_eq!(spot("second-clock-place = none"), Spot::Nowhere);
         assert_eq!((spot("second-clock-place = 99, 0"), spot("second-clock-place = x")), (Spot::Unknown, Spot::Unknown));
         assert_eq!(parse("second-clock-place = 42.7, 23.3").second, None);
+        // written by the first copies of 1.6.1, which could show the hours between the clocks
+        let s = parse("second-clock = FLE Standard Time, Sofia\nhide.second-clock = apart");
+        assert!(s.has(Section::Second) && s.has_detail(Section::Second, part::THERE) && !write(&s).contains("apart"));
         // without a zone and without a place there is nothing to go by
         assert_eq!((parse("first-clock = , London").town, parse("second-clock = , Sofia\nsecond-clock-place = 42.7, 23.3").second), (None, None));
     }
