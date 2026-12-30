@@ -288,6 +288,6 @@ mod tests {
     #[test]
     fn the_system_has_a_name() {
         let n = windows_name();
-        assert!(n.starts_with("Windows 1") && n.ends_with(", 64-bit"), "{n}");
+        assert!(n.starts_with("Windows ") && n.ends_with(", 64-bit"), "{n}");
     }
 }

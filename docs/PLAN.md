@@ -92,6 +92,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   Adapters and link speed: `GetAdaptersAddresses` and `GetIfEntry2`. Tested on Wi-Fi; wired still to try. The speed of a VPN link is made up by the VPN, so it is hidden.
 - As few libraries as possible. Each one needs a reason:
   - `tiny-skia` draws the shapes; `ttf-parser` reads the letters from the bundled font; Microsoft's `windows` and `windows-core` call Windows.
+    `ttf-parser` is no longer maintained (RUSTSEC-2026-0192, no known hole). Kept, because it only reads the font inside the app. Move to `skrifa` if a hole is found or it stops building.
   - `winresource` puts the icon and version into the program file. It is used only while building.
   - Written ourselves because they are small: the settings file, reading the replies from the internet (JSON), letter drawing, up and down arrows (the font has none). HTTPS uses WinHTTP, which is part of Windows.
 - Windows build: Microsoft's own compiler tools (`x86_64-pc-windows-msvc`), the usual choice, so what is tested is what ships.

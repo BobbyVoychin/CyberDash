@@ -5,9 +5,14 @@ targets = ["x86_64-pc-windows-msvc"]
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # No longer maintained, no known hole. It only ever reads the font inside the app, never a file from outside.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads only our own bundled font" },
+]
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"]
+# Unicode-3.0 is only for a part used while building
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0"]
 private = { ignore = true }
 
 [bans]
