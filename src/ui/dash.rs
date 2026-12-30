@@ -183,6 +183,9 @@ fn on_line(line: f32, size: f32) -> f32 {
 /// The weather icon of the second clock, and where the degrees start beside it.
 const ICON: f32 = 15.0;
 const DEGREES: f32 = 18.0;
+/// Where the degrees start beside the icon of the weather now, and the size of the next days' degrees.
+const NOW: f32 = 36.0;
+const RANGE: f32 = 13.5;
 
 /// Where the weather of the second clock starts, at the right edge, and whether the degrees, this
 /// wide, fit beside the icon. The time goes before it and must not pass `left`: with a long way of
@@ -317,7 +320,8 @@ impl<'a> Dash<'a> {
     fn clock(&mut self, y: f32, beside: bool) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
         let second = self.s.has(Section::Second);
-        let sky_h = if beside { self.sky_height() } else { 0.0 };
+        // its icon and degrees have some room above them, so it may start a little higher
+        let sky_h = if beside { self.sky_height() - 4.3 } else { 0.0 };
         let time = self.on(Section::Clock, part::TIME);
         let h = f32::max(if time { 36.0 } else { 0.0 }, if second { 31.0 } else { sky_h });
         let now = &self.now.clock;
@@ -338,9 +342,9 @@ impl<'a> Dash<'a> {
                 self.hint(Area::new(LEFT, y + h - 36.0, end - LEFT, 36.0), format!("Time in {}", town.name));
             }
         }
-        if beside && let Some(c) = &self.c {
-            let w = self.sky_width(c);
-            self.sky(RIGHT - w, y + h - sky_h);
+        if beside {
+            let room = RIGHT - end - 12.0;
+            self.sky(RIGHT - self.sky_width(room), y + h - self.sky_height(), room);
         }
         if self.c.is_some()
             && let Some((town, t)) = self.second()
@@ -396,61 +400,64 @@ impl<'a> Dash<'a> {
     }
 
     fn sky_height(&self) -> f32 {
-        if self.on(Section::Clock, part::SKY) { 40.3 } else { 0.0 }
+        if self.on(Section::Clock, part::SKY) { 44.6 } else { 0.0 }
     }
 
     fn degrees(&self) -> String {
         self.now.weather.as_ref().map_or("--".into(), |w| self.now.clock.outside(w.now))
     }
 
-    fn sky_width(&self, c: &Canvas) -> f32 {
-        (34.0 + c.width(&self.degrees(), Medium, 21.0)).max(c.width(&self.town(), Regular, 11.0))
+    fn sky_width(&self, room: f32) -> f32 {
+        let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
+        (NOW + width(&self.degrees(), Medium, 24.0)).max(width(&self.fit(&self.town(), 12.0, room), Regular, 12.0))
     }
 
-    /// Weather now and the town, at its left top corner.
-    fn sky(&mut self, x: f32, mut y: f32) {
+    /// Weather now and the town, at its left top corner. The town gets no more than `room`.
+    fn sky(&mut self, x: f32, mut y: f32, room: f32) {
         let (text, muted) = (self.look.text, self.look.muted);
         let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
         let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
         if let Some(c) = &mut self.c {
-            c.icon(icon, x, y, 26.0, text.alpha(dim));
+            c.icon(icon, x, y, 29.0, text.alpha(dim));
         }
         let t = self.degrees();
-        self.text(&t, x + 34.0, text_top(y + 2.5, 21.0, 21.0), 21.0, Medium, text);
-        y += 26.0;
-        let town = self.fit(&self.town(), 11.0, 100.0);
-        self.text(&town, x, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
+        self.text(&t, x + NOW, text_top(y + 2.5, 24.0, 24.0), 24.0, Medium, text);
+        y += 29.0;
+        let town = self.fit(&self.town(), 12.0, room);
+        self.text(&town, x, text_top(y, 15.6, 12.0), 12.0, Regular, muted);
     }
 
     fn weather(&mut self, y: f32, now: bool, days: bool) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
-        let h = if days { 55.9 } else { self.sky_height() };
+        let h = if days { 61.6 } else { self.sky_height() };
         // with the days beside it, "Now" stands above it as the weekdays do above theirs
         let heading = days && now;
+        let (share, first) = if now { (220.0 / 4.5, LEFT + 220.0 / 3.0 + 4.0) } else { (224.0 / 3.0, LEFT) };
+        let middle = |i: usize| first + share / 2.0 + i as f32 * (share + 4.0);
+        let clock = &self.now.clock;
+        let list: &[r::Day] = self.now.weather.as_ref().map_or(&[], |w| &w.days);
+        let ranges: [String; 3] = std::array::from_fn(|i| list.get(i).map_or("- -".into(), |d| format!("{} {}", clock.outside(d.high), clock.outside(d.low))));
+        // all three as large as the longest allows, such as "-12° -18°"
+        let width = |t: &str| self.c.as_ref().map_or(0.0, |c| c.width(t, Medium, RANGE));
+        let longest = ranges.iter().map(|t| width(t)).fold(share - 4.0, f32::max);
+        let size = RANGE * (share - 4.0) / longest;
         if now {
-            self.sky(LEFT, if heading { y + 15.6 } else { y + h - self.sky_height() });
+            let room = if days { middle(0) - width(&ranges[0]) * size / RANGE / 2.0 - 6.0 } else { RIGHT } - LEFT;
+            self.sky(LEFT, y + h - self.sky_height(), room);
         }
         if heading {
             let degrees = self.degrees();
             if let Some(c) = &mut self.c {
-                let middle = LEFT + (34.0 + c.width(&degrees, Medium, 21.0)) / 2.0;
-                c.text_middle("Now", middle, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
+                let middle = LEFT + (NOW + c.width(&degrees, Medium, 24.0)) / 2.0;
+                c.text_middle("Now", middle, text_top(y, 15.6, 12.0), 12.0, Regular, muted);
             }
         }
-        if days {
-            let (share, first) = if now { (220.0 / 4.5, LEFT + 220.0 / 3.0 + 4.0) } else { (224.0 / 3.0, LEFT) };
-            let list = self.now.weather.as_ref().map(|w| w.days.clone()).unwrap_or_default();
-            for i in 0..3 {
-                let middle = first + share / 2.0 + i as f32 * (share + 4.0);
-                let day = list.get(i);
-                let clock = &self.now.clock;
-                let name = day.map_or("-", |d| clock.day(d.weekday));
-                let range = day.map_or("- -".into(), |d| format!("{} {}", clock.outside(d.high), clock.outside(d.low)));
-                let Some(c) = &mut self.c else { continue };
-                c.text_middle(name, middle, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
-                c.icon(day.map_or(Icon::Cloud, |d| d.sky.icon()), middle - 11.0, y + 16.3, 22.0, text.alpha(if day.is_some() { 1.0 } else { 0.35 }));
-                c.text_middle(&range, middle, y + 41.3, 12.0, Medium, text);
-            }
+        for (i, range) in ranges.iter().enumerate().filter(|_| days) {
+            let day = list.get(i);
+            let Some(c) = &mut self.c else { continue };
+            c.text_middle(day.map_or("-", |d| clock.day(d.weekday)), middle(i), text_top(y, 15.6, 12.0), 12.0, Regular, muted);
+            c.icon(day.map_or(Icon::Cloud, |d| d.sky.icon()), middle(i) - 12.5, y + 17.7, 25.0, text.alpha(if day.is_some() { 1.0 } else { 0.35 }));
+            c.text_middle(range, middle(i), on_line(y + 58.3, size), size, Medium, text);
         }
         y + h
     }

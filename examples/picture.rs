@@ -241,6 +241,39 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
         dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    // the weather row at its widest: cold, hot in Fahrenheit, and a long name
+    for (name, long, days, second, half, fahrenheit, celsius) in [
+        ("w-usual", false, true, true, false, false, 6.0),
+        ("w-cold", false, true, true, true, false, -18.4),
+        ("w-cold-long", true, true, true, false, false, -18.4),
+        ("w-hot-long", true, true, false, true, true, 44.0),
+        ("w-long", true, true, false, false, false, 6.0),
+        ("w-now-long", true, false, true, false, false, -18.4),
+        ("w-beside", false, false, false, false, false, 6.0),
+        ("w-beside-long", true, false, false, true, true, 44.0),
+    ] {
+        let (mut s, mut now) = (base.clone(), calm.clone());
+        if long {
+            s.town = Some(town("Petropavlovsk-Kamchatsky, Russia"));
+        }
+        if !days {
+            s.toggle_detail(Section::Clock, part::DAYS);
+        }
+        if !second {
+            s.toggle_section(Section::Second);
+        }
+        if half {
+            now.clock.time = Time::new("12:24 AM", "AM");
+            now.clock.second = Some(Time::new("12:24 PM", "PM"));
+        }
+        now.clock.fahrenheit = fahrenheit;
+        let w = now.weather.as_mut().unwrap();
+        if celsius != 6.0 {
+            w.now = celsius;
+            w.days.iter_mut().for_each(|d| (d.high, d.low) = (celsius + 6.0, celsius));
+        }
+        dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
     let mut s = base.clone();
     s.toggle_detail(Section::Second, part::THERE);
     dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join("no-weather-there.png")).unwrap();
