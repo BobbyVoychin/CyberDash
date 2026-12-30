@@ -15,7 +15,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 2. Open it. If Windows says it protected your PC, click **More info**, then **Run anyway**. It says that about any new app without a paid certificate; [here is how to check your download](SECURITY.md#checking-your-download).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
-**Right-click the dashboard** to change anything. Drag it where you want it. Its icon by the clock opens the same menu.
+**Right-click the dashboard** to change anything; size, transparency and the like are under **Settings** there. Drag it where you want it. Its icon by the clock opens the same menu.
 
 ## What it shows
 
@@ -43,7 +43,7 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 
 ![The four themes: Spectrum, Gold, Matrix and your own colours](docs/pictures/themes.png)
 
-<img src="docs/pictures/menu.png" alt="The right-click menu of CyberDash, with modes, sections, themes and settings" width="320">
+<img src="docs/pictures/menu.png" alt="The right-click menu of CyberDash, with modes, sections and themes" width="320"> <img src="docs/pictures/settings.png" alt="The second page of the menu, with the settings" width="320">
 
 ## How light is it?
 
@@ -64,7 +64,7 @@ Covered by another window, it hardly works at all.
 
 **How do I update it?** Right-click, **About**, **Check for updates**. It looks only when you click. If there is a new version, download it and install it over the old one; your settings stay.
 
-**Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
+**Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu, under **Settings**: with it on, CyberDash itself sends nothing over the network.
 
 **Is it safe?** It only reads and has no tracking. It needs no admin rights, except once if you want the CPU temperature. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
 

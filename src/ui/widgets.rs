@@ -43,6 +43,9 @@ pub enum Action {
     Hat,
     OnTop,
     StartWithComputer,
+    /// The second page of the menu, and the way back.
+    Settings,
+    Back,
     About,
     Quit,
     // the About window

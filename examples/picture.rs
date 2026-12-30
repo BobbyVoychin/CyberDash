@@ -183,6 +183,10 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
+    m.turn(true);
+    let mut known = base.clone();
+    known.set_internet(1, Internet::new([500, 50]));
+    m.draw(art, &known, calm, 2.0, 2000.0).save_png(folder.join("settings.png")).unwrap();
 }
 
 /// The panel that asks for the internet speed, in all its states.
@@ -407,6 +411,12 @@ fn main() {
     picture("menu-net", &mut m, &hat, &calm, 2000.0);
     hat.hat = true;
     picture("menu-hat", &mut m, &hat, &calm, 2000.0);
+    m.turn(true);
+    picture("menu-settings-hat", &mut m, &hat, &calm, 2000.0);
+    hat.hat = false;
+    picture("menu-settings", &mut m, &hat, &calm, 2000.0);
+    hat.hat = true;
+    m.turn(false);
     m.open = Some(Section::Drive('C'));
     picture("menu-drive", &mut m, &hat, &calm, 2000.0);
     let mut m = Menu::new(true);

@@ -72,10 +72,12 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
   A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
 - Hidden items are not measured, so hiding things also saves work.
-- Right-click menu: our own small window, drawn only while open. From top to bottom:
+- Right-click menu: our own small window, drawn only while open. **Two pages, so it stays short** (owner, 30 December 2026): the main page has what is changed often, the settings page what is set once. Everything is one or two clicks away. Not in the mock-up. The main page, from top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
-  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, weather, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short.
+  - Settings: one line that turns to the second page. It says when the tinfoil hat is on. Under it Help and ideas, About and Quit.
+  - The settings page: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, weather, tinfoil hat, always on top and start with the computer (all three switches off by default). The line at its top goes back, and so does Esc; the main page is found as it was left. Both pages have their top in the same place.
   - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
     - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
     - Weather is hidden and its place given back; town search, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.

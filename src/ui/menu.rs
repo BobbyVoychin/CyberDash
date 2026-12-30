@@ -49,6 +49,11 @@ pub struct Menu {
     pub more_drives: bool,
     pub more_networks: bool,
     pub help: bool,
+    /// The second page: the settings.
+    pub settings: bool,
+    /// Height of the main page as it was left, and how far it was scrolled.
+    pub main: f32,
+    left_at: f32,
 }
 
 /// One press of a key on a slider.
@@ -128,7 +133,24 @@ impl Menu {
             more_drives: false,
             more_networks: false,
             help: false,
+            settings: false,
+            main: 0.0,
+            left_at: 0.0,
         }
+    }
+
+    /// Turns to the settings or back. The main page is found as it was left.
+    pub fn turn(&mut self, settings: bool) {
+        if settings == self.settings {
+            return;
+        }
+        self.settings = settings;
+        if settings {
+            self.left_at = self.scroll;
+        }
+        self.scroll = if settings { 0.0 } else { self.left_at };
+        self.hover = None;
+        self.focus = Some(if settings { Action::Back } else { Action::Settings });
     }
 
     /// `most` is the height that fits on the screen.
@@ -137,6 +159,9 @@ impl Menu {
         let full = measure.all();
         self.full = full;
         self.seen = full.min(most);
+        if !self.settings {
+            self.main = self.seen;
+        }
         self.scroll = self.scroll.clamp(0.0, self.full - self.seen);
 
         let mut c = Canvas::new(art, WIDTH + 2.0 * MARGIN, self.seen + 2.0 * MARGIN, scale);
@@ -258,6 +283,10 @@ impl Menu {
             }
             Action::Help => {
                 self.help = !self.help;
+                return After::Redraw;
+            }
+            Action::Settings | Action::Back => {
+                self.turn(*a == Action::Settings);
                 return After::Redraw;
             }
             Action::GetHelp => return After::Mail { idea: false },
@@ -498,7 +527,12 @@ impl Page<'_, '_> {
         y + 21.6
     }
 
+    /// One of the two pages: what is shown and how it looks, or everything that is set once.
     fn all(&mut self) -> f32 {
+        if self.m.settings {
+            let y = self.back(9.0);
+            return self.options(y + 4.0) + 8.0;
+        }
         let mut y = self.heading("How much to show", 15.0);
         y = self.modes(y);
         y = self.heading("Sections", y + 14.0);
@@ -515,9 +549,24 @@ impl Page<'_, '_> {
         if self.s.theme == Theme::Custom {
             y = self.palette(y + 8.0);
         }
-        y = self.heading("Settings", y + 14.0);
-        y = self.options(y);
-        self.foot(y + 10.0)
+        let note = if self.s.hat { "Tinfoil hat is on" } else { "" };
+        let say = if note.is_empty() { "Settings".into() } else { format!("Settings, {note}") };
+        if let Some(c) = &mut self.c {
+            c.fill(Area::new(X, y + 12.0, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
+        }
+        let area = Area::new(X, y + 20.5, W, 28.0);
+        self.opens(Action::Settings, (Icon::Tune, DIM.alpha(1.0)), ["Settings", note], say, (1.0, false), area);
+        self.foot(y + 56.0)
+    }
+
+    /// The top of the settings page, all of it a way back.
+    fn back(&mut self, y: f32) -> f32 {
+        self.add(Widget::new(Action::Back, Role::Button, "Back to the menu", Area::new(X, y, W, 30.0)), true);
+        if let Some(c) = &mut self.c {
+            c.icon_with(Icon::Chev, X + 6.0, y + 7.5, 15.0, SOFT.alpha(1.0), Some(2.5), 180.0);
+        }
+        self.text("Settings", X + 34.0, y + 7.0, 13.5, Medium, BRIGHT);
+        y + 30.0
     }
 
     fn modes(&mut self, y: f32) -> f32 {
@@ -1098,6 +1147,9 @@ mod tests {
                 _ = m.act(press, &mut s, &now);
                 m.draw(&mut art, &s, &now, 1.0, 5000.0);
                 assert!(m.widgets.len() > 15 && all_differ(&m.widgets), "{press:?}, hat {hat}");
+                m.turn(true);
+                m.draw(&mut art, &s, &now, 1.0, 5000.0);
+                assert!(m.widgets.len() > 9 && all_differ(&m.widgets), "settings, {press:?}, hat {hat}");
             }
         }
     }
@@ -1124,6 +1176,22 @@ mod tests {
         assert!(m.set(&Action::Transparency, 42.0, &mut s, &now) && s.clear == 40);
         assert!(m.set(&Action::Shade, 50.0, &mut s, &now));
         assert!(!m.set(&Action::Quit, 1.0, &mut s, &now));
+    }
+
+    #[test]
+    fn the_menu_is_found_as_it_was_left() {
+        let (mut m, mut s, now, mut art) = (Menu::new(false), Settings::default(), Readings::default(), Art::new());
+        m.draw(&mut art, &s, &now, 1.0, 400.0);
+        m.scroll = 90.0;
+        assert!(m.find(&Action::Settings).is_some() && m.find(&Action::Hat).is_none());
+        assert_eq!(m.act(&Action::Settings, &mut s, &now), After::Redraw);
+        m.draw(&mut art, &s, &now, 1.0, 400.0);
+        // everything there without scrolling, and short enough for the main page's place
+        assert!(m.full <= 400.0 && m.main == 400.0 && m.focus == Some(Action::Back));
+        assert!(m.find(&Action::Hat).is_some() && m.find(&Action::Size).is_some() && m.find(&Action::Settings).is_none());
+        assert_eq!(m.act(&Action::Back, &mut s, &now), After::Redraw);
+        m.draw(&mut art, &s, &now, 1.0, 400.0);
+        assert!(m.scroll == 90.0 && m.focus == Some(Action::Settings));
     }
 
     #[test]

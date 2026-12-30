@@ -245,6 +245,12 @@ static HELP: &[Shape] = &[
     s(Ink::Line(2.0), "M12 17v.1"),
 ];
 
+static TUNE: &[Shape] = &[
+    s(Ink::Line(1.5), "M4 8h7M19 8h1M4 16h1M13 16h7"),
+    s(Ink::Line(1.5), "M12 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
+    s(Ink::Line(1.5), "M6 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
     Cpu,
@@ -292,10 +298,11 @@ pub enum Icon {
     Speed,
     Hat,
     Flame,
+    Tune,
 }
 
 impl Icon {
-    pub const COUNT: usize = 45;
+    pub const COUNT: usize = 46;
 
     #[cfg(test)]
     pub const ALL: [Icon; Self::COUNT] = [
@@ -344,6 +351,7 @@ impl Icon {
         Icon::Speed,
         Icon::Hat,
         Icon::Flame,
+        Icon::Tune,
     ];
 
     pub fn shapes(self) -> &'static [Shape] {
@@ -393,6 +401,7 @@ impl Icon {
             Icon::Speed => SPEED,
             Icon::Hat => HAT,
             Icon::Flame => FLAME,
+            Icon::Tune => TUNE,
         }
     }
 }

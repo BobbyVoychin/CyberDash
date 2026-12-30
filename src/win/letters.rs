@@ -114,13 +114,18 @@ mod tests {
     fn a_long_foreign_name_is_shortened_quickly() {
         let mut fonts = crate::ui::text::Fonts::new();
         fonts.system = Some(SYSTEM);
-        let start = std::time::Instant::now();
-        for letter in ["長", "ع", "ห"] {
-            let short = fonts.fit(&letter.repeat(80), crate::ui::text::Weight::Regular, 11.5, 90.0);
-            let width = fonts.width(&short, crate::ui::text::Weight::Regular, 11.5);
-            assert!(short.ends_with('…') && width <= 90.0 && width > 70.0, "{short} {width}");
-        }
-        assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
+        // the best of a few tries, each with other text: a busy PC can hold up any one of them
+        let took = (0..4).map(|i| {
+            let start = std::time::Instant::now();
+            for letter in ["長", "ع", "ห"] {
+                let short = fonts.fit(&letter.repeat(80 + i), crate::ui::text::Weight::Regular, 11.5, 90.0);
+                let width = fonts.width(&short, crate::ui::text::Weight::Regular, 11.5);
+                assert!(short.ends_with('…') && width <= 90.0 && width > 70.0, "{short} {width}");
+            }
+            start.elapsed().as_millis()
+        });
+        let best = took.min().unwrap();
+        assert!(best < 200, "{best} ms");
     }
 
     #[test]
