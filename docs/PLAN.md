@@ -98,7 +98,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Choosing a second time zone also shows it, and the small x takes it away. The button goes when its section is off, and that of the town under the tinfoil hat.
   - Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
   - Nothing on the dashboard itself can be clicked (30 December 2026).
-- Weather of the second time zone: a small icon beside its time (30 December 2026). Not in the mock-up. Pointing at it says "Sofia now: fog, -1°". Its own tick under Clock, "Weather there", on by default. No weather, no icon and no gap.
+- Weather of the second time zone: a small icon and the degrees beside its time (30 December 2026; the icon came first, the degrees the same day). Not in the mock-up. Pointing at it says "Sofia now: fog, -1°". Where both do not fit, as with AM and PM, the icon stands alone. Its own tick under Clock, "Weather there", on by default. No weather, no icon and no gap.
   - Beside the time and not the city, so a long city name is not cut any shorter.
   - One request to Open-Meteo for both places, so it adds none to the 30 minutes.
   - Only with Weather on and a town chosen: adding a time zone alone never goes online. Nothing is asked with the tinfoil hat on, or while the zone or its tick is off.
@@ -216,7 +216,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - `SECURITY.md` says in plain words what is read, where temperatures come from, what goes online, why a warning may appear, and how to check a download. Keep it true with every change.
 - Somebody may get the installer without this page. So `installer/READ-ME.txt` goes beside it, with its checksum filled in by the build. Always pass on both files.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
-- Windows `.exe` on the Releases page (Mac `.dmg`: set aside). The README guide is a few plain steps, no technical words,
+- Windows `.exe` on the Releases page (Mac `.dmg`: set aside). The README downloads it in one click, at the top and under Install (30 December 2026). Both links hold the version, so change them with every release. The README guide is a few plain steps, no technical words,
   including what to click when the system warns about an unknown developer.
 - **Updates: only when the user asks.** "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
   The app never checks by itself, and never downloads or starts anything. Without an answer it says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.

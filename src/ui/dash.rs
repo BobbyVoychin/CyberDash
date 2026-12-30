@@ -175,6 +175,15 @@ fn text_top(y: f32, line: f32, size: f32) -> f32 {
     y + ((line - h) / 2.0).floor()
 }
 
+/// Where the weather of the second time zone starts, between `left` and its time, and whether the
+/// degrees, this wide, fit beside the icon. Next to a wide time, as with AM or PM, there may be room
+/// for the icon only, or for nothing.
+fn there_place(left: f32, time: f32, degrees: f32) -> Option<(f32, bool)> {
+    let whole = time - 8.0 - degrees - 19.0;
+    let icon = time - 22.0;
+    if whole > left { Some((whole, true)) } else { (icon > left).then_some((icon, false)) }
+}
+
 fn percent(v: f32) -> String {
     format!("{}%", v.round())
 }
@@ -333,11 +342,18 @@ impl<'a> Dash<'a> {
             self.right(&city, RIGHT, text_top(top, 15.6, 12.0), 12.0, Regular, muted);
             if self.s.zone.is_some() {
                 self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 16.0), 16.0, Medium, text);
-                let x = RIGHT - self.c.as_ref().map_or(0.0, |c| c.width(&at, Medium, 16.0)) - 22.0;
-                if let Some(w) = self.there().filter(|_| x > end + 6.0) {
-                    let area = Area::new(x, top + 17.6, 16.0, 16.0);
+                let from = RIGHT - self.c.as_ref().map_or(0.0, |c| c.width(&at, Medium, 16.0));
+                let degrees = self.there().map_or(String::new(), |w| now.outside(w.now));
+                let wide = self.c.as_ref().map_or(0.0, |c| c.width(&degrees, Regular, 13.0));
+                if let Some(w) = self.there()
+                    && let Some((x, whole)) = there_place(end + 6.0, from, wide)
+                {
+                    let area = Area::new(x, top + 17.6, if whole { 19.0 + wide } else { 16.0 }, 16.0);
                     if let Some(c) = &mut self.c {
-                        c.icon(w.sky.icon(), area.x, area.y, area.w, muted);
+                        c.icon(w.sky.icon(), area.x, area.y, 16.0, muted);
+                    }
+                    if whole {
+                        self.text(&degrees, x + 19.0, text_top(top + 15.6, 20.8, 13.0), 13.0, Regular, muted);
                     }
                     let name = self.s.zone.as_ref().map_or("", |z| z.city.as_str());
                     self.hint(area.grow(3.0), format!("{name} now: {}, {}", w.sky.word(), self.now.clock.outside(w.now)));
@@ -894,4 +910,16 @@ fn told(t: &Temperature) -> String {
 
 fn degrees(t: &Temperature) -> String {
     format!("{}°", t.celsius.round())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn degrees_of_the_second_zone_only_where_they_fit() {
+        assert_eq!(there_place(110.0, 206.0, 20.0), Some((159.0, true)));
+        assert_eq!(there_place(150.0, 180.0, 20.0), Some((158.0, false)), "the icon alone");
+        assert_eq!(there_place(170.0, 180.0, 20.0), None, "never over the big time");
+    }
 }

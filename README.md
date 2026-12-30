@@ -3,6 +3,10 @@
 **CyberDash is a free, open source, lightweight system monitor and desktop dashboard for Windows 11.**
 It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in one small window on your desktop.
 
+### [Download CyberDash 1.6.0 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.0/CyberDash-1.6.0-windows.exe)
+
+8 MB, free. [Checksum and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest) · [How to install](#install)
+
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
@@ -11,7 +15,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 ## Install
 
-1. Download `CyberDash-1.6.0-windows.exe` from the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [`CyberDash-1.6.0-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.0/CyberDash-1.6.0-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
@@ -58,7 +62,7 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How do I choose my town or a second time zone?** Right-click CyberDash and click **Set town** beside **Weather**, or **Add time zone** beside **Clock**. Type and press Enter. With both set, the second time zone gets a small icon with the weather there; point at it for the temperature. A region such as "Alaska" gets none, because it is not one place.
+**How do I choose my town or a second time zone?** Right-click CyberDash and click **Set town** beside **Weather**, or **Add time zone** beside **Clock**. Type and press Enter. With both set, the second time zone shows the weather and temperature there. If your PC shows times with AM and PM, there may be room for the icon only: point at it for the temperature. A region such as "Alaska" gets none, because it is not one place.
 
 **How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
 
