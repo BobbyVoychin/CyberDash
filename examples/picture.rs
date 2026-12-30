@@ -195,7 +195,7 @@ fn main() {
     let mut art = Art::new();
     #[cfg(windows)]
     {
-        art.fonts.system = Some(cyberdash::win::letters::draw);
+        art.fonts.system = Some(cyberdash::win::letters::SYSTEM);
     }
     let calm = sample(false);
     let sections = calm.sections();

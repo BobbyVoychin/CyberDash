@@ -424,7 +424,7 @@ impl IRangeValueProvider_Impl for Item_Impl {
 
 impl IValueProvider_Impl for Item_Impl {
     fn SetValue(&self, v: &PCWSTR) -> Result<()> {
-        let text = unsafe { v.to_string() }.unwrap_or_default().chars().take(100).collect();
+        let text = if v.is_null() { String::new() } else { unsafe { v.to_string() }.unwrap_or_default() }.chars().take(100).collect();
         self.s.wish(Wish::Text(self.a.clone(), text));
         Ok(())
     }

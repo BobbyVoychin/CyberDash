@@ -229,7 +229,8 @@ const UNICODE_TEXT: u32 = 13;
 pub fn copy(what: &str) {
     let text: Vec<u16> = what.encode_utf16().chain([0]).collect();
     unsafe {
-        if OpenClipboard(None).is_err() {
+        // Windows wants to know whose text it is
+        if OpenClipboard(Some(super::dash_window())).is_err() {
             return;
         }
         _ = EmptyClipboard();
@@ -238,7 +239,9 @@ pub fn copy(what: &str) {
             if !to.is_null() {
                 std::ptr::copy_nonoverlapping(text.as_ptr(), to, text.len());
                 _ = GlobalUnlock(memory);
-                _ = SetClipboardData(UNICODE_TEXT, Some(HANDLE(memory.0)));
+                if SetClipboardData(UNICODE_TEXT, Some(HANDLE(memory.0))).is_err() {
+                    _ = GlobalFree(Some(memory));
+                }
             }
         }
         _ = CloseClipboard();

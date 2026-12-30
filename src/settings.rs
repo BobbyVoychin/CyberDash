@@ -7,8 +7,8 @@ use std::path::Path;
 
 /// Far more than the app ever writes.
 const MOST_BYTES: u64 = 64 * 1024;
-/// Longest town, city or zone name that is kept.
-const LONGEST_NAME: usize = 80;
+/// No screen is further away than this.
+const FAR: i32 = 100_000;
 
 pub fn load(path: &Path) -> Settings {
     use std::io::Read;
@@ -76,7 +76,7 @@ pub fn parse(text: &str) -> Settings {
             "internet-asked" => s.asked = value == "yes",
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
-            "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))),
+            "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse::<i32>().ok()?.clamp(-FAR, FAR), y.parse::<i32>().ok()?.clamp(-FAR, FAR)))),
             "town" => s.town = town(value),
             "zone" => s.zone = pair(value).map(|(id, city)| Zone { id: name(id), city: name(city) }).filter(|z| !z.id.is_empty() && !z.city.is_empty()),
             _ => {
@@ -151,7 +151,7 @@ fn pair(v: &str) -> Option<(&str, &str)> {
 }
 
 fn name(v: &str) -> String {
-    plain(v).chars().take(LONGEST_NAME).collect::<String>().trim().to_string()
+    plain(v).trim().to_string()
 }
 
 /// "500, 50, 523, 0": download and upload as typed, then the fastest seen.

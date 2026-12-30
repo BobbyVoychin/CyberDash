@@ -374,13 +374,16 @@ impl Internet {
     }
 }
 
+/// Letters in a name from outside: of an app, a drive, a network or a town.
+pub const LONGEST_NAME: usize = 80;
+
 /// Text from outside without the letters that are not seen but change how the rest looks,
-/// such as the ones that turn the direction of writing around.
+/// such as the ones that turn the direction of writing around, and never longer than a line can be.
 pub fn plain(text: &str) -> String {
     let odd = |c: char| {
         c.is_control() || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
-    text.chars().filter(|c| !odd(*c)).collect()
+    text.chars().filter(|c| !odd(*c)).take(LONGEST_NAME).collect()
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -455,6 +458,11 @@ impl Settings {
     /// Section and detail are both visible.
     pub fn shows(&self, s: Section, detail: u8) -> bool {
         self.has(s) && self.has_detail(s, detail) && !self.is_blocked(s, detail)
+    }
+
+    /// A town is only looked for while the weather is on.
+    pub fn shows_town_box(&self) -> bool {
+        !self.hat && self.has(Section::Weather)
     }
 
     pub fn count(&self, s: Section) -> usize {
@@ -611,6 +619,7 @@ mod tests {
     fn hidden_letters_are_taken_out() {
         assert_eq!(plain("Chr\u{202e}exe.\u{2066}om\u{200f}e\r\n\0"), "Chrexe.ome");
         assert_eq!(plain("София 東京 café"), "София 東京 café");
+        assert_eq!(plain(&"長".repeat(30_000)).chars().count(), LONGEST_NAME);
     }
 
     #[test]

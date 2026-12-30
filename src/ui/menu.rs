@@ -289,7 +289,7 @@ impl Menu {
                 self.sync_picker(s, now);
                 return After::Redraw;
             }
-            Action::FindTown if self.town_text.trim().chars().count() > 1 => {
+            Action::FindTown if s.shows_town_box() && self.town_text.trim().chars().count() > 1 => {
                 self.town_note = "Looking...";
                 self.towns.clear();
                 return After::FindTown(self.town_text.trim().to_string());
@@ -618,7 +618,7 @@ impl Page<'_, '_> {
         let rows = list.len().div_ceil(2) as f32;
         let mut h = 10.0 + rows * 24.25 + (rows - 1.0);
         let extra = match s {
-            Section::Weather => 34.0 + self.m.towns.len() as f32 * 25.0 + if self.m.town_note.is_empty() { 0.0 } else { 20.0 },
+            Section::Weather if self.s.has(s) => 34.0 + self.m.towns.len() as f32 * 25.0 + if self.m.town_note.is_empty() { 0.0 } else { 20.0 },
             Section::Clock => 34.0 + self.m.zones.len() as f32 * 25.0,
             _ => 0.0,
         };
@@ -655,7 +655,7 @@ impl Page<'_, '_> {
         }
         let below = y + h - extra + 1.0;
         match s {
-            Section::Weather => self.town(below),
+            Section::Weather if self.s.has(s) => self.town(below),
             Section::Clock => self.zone(below),
             _ => {}
         }

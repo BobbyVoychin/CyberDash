@@ -19,18 +19,21 @@ use panel::Panel;
 use reader::{Reader, Want};
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::time::Instant;
 use surface::Surface;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
-use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows::Win32::System::Threading::{
+    CreateMutexW, GetCurrentProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    WaitForSingleObject,
+};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, PWSTR, w};
 
 /// New numbers are ready.
 const WM_READINGS: u32 = WM_APP + 1;
@@ -60,21 +63,47 @@ const SMALLEST: u16 = 60;
 
 /// The dashboard stays under other windows, except when always on top or when the desktop is shown.
 static FLOATS: AtomicBool = AtomicBool::new(false);
+/// The window of the dashboard, for the few places that cannot ask the app.
+static DASH: AtomicIsize = AtomicIsize::new(0);
+
+fn dash_window() -> HWND {
+    HWND(DASH.load(Relaxed) as _)
+}
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// The installer asks for this before it replaces or removes the program.
-fn quit_the_running_one() {
+/// The installer asks for this before it replaces or removes the program. Ends every copy that
+/// runs from the same file, and no other.
+fn quit_the_running_ones() {
+    let file = |process| {
+        let mut name = [0u16; 1024];
+        let mut n = name.len() as u32;
+        let ok = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut n) }.is_ok();
+        ok.then(|| String::from_utf16_lossy(&name[..n as usize]).to_lowercase())
+    };
     unsafe {
-        let Ok(window) = FindWindowW(CLASS, w!("CyberDash")) else { return };
-        let mut id = 0;
-        GetWindowThreadProcessId(window, Some(&mut id));
-        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) else { return };
-        _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
-        WaitForSingleObject(process, 5000);
-        _ = CloseHandle(process);
+        let mine = file(GetCurrentProcess());
+        let mut found = Vec::new();
+        let mut last = None;
+        while let Ok(window) = FindWindowExW(None, last, CLASS, w!("CyberDash")) {
+            last = Some(window);
+            found.push(window);
+            if found.len() == 50 {
+                break;
+            }
+        }
+        for window in found {
+            let mut id = 0;
+            GetWindowThreadProcessId(window, Some(&mut id));
+            let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, id) else { continue };
+            if mine.is_some() && file(process) == mine {
+                _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+                WaitForSingleObject(process, 5000);
+            }
+            _ = CloseHandle(process);
+        }
     }
 }
 
@@ -85,7 +114,7 @@ pub fn run() {
         if a == "--settings" {
             path = args.next().map(PathBuf::from);
         } else if a == "--quit" {
-            return quit_the_running_one();
+            return quit_the_running_ones();
         }
     }
     unsafe {
@@ -96,7 +125,9 @@ pub fn run() {
             let only = CreateMutexW(None, false, w!("Local\\CyberDash"));
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 if let Ok(first) = FindWindowW(CLASS, w!("CyberDash")) {
-                    _ = AllowSetForegroundWindow(ASFW_ANY);
+                    let mut id = 0;
+                    GetWindowThreadProcessId(first, Some(&mut id));
+                    _ = AllowSetForegroundWindow(id);
                     _ = PostMessageW(Some(first), WM_AGAIN, WPARAM(0), LPARAM(0));
                 }
                 return;
@@ -117,6 +148,7 @@ pub fn run() {
         let settings = settings::load(&path);
         FLOATS.store(settings.on_top, Relaxed);
         let Some(window) = make_window(w!("CyberDash"), WS_EX_NOACTIVATE) else { return };
+        DASH.store(window.0 as isize, Relaxed);
         APP.with(|a| *a.borrow_mut() = Some(App::new(window, settings, path)));
         with_app(|app| app.start());
 
@@ -125,7 +157,10 @@ pub fn run() {
             _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        with_app(|app| app.save());
+        with_app(|app| {
+            app.tray.remove();
+            app.save();
+        });
         APP.with(|a| *a.borrow_mut() = None);
     }
 }
@@ -143,7 +178,12 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if msg == WM_WINDOWPOSCHANGING && !FLOATS.load(Relaxed) {
+    if msg == WM_DESTROY && hwnd == dash_window() {
+        // even when the app is busy with something else at this moment, or it would run on unseen
+        unsafe { PostQuitMessage(0) };
+        return LRESULT(0);
+    }
+    if msg == WM_WINDOWPOSCHANGING && l.0 != 0 && !FLOATS.load(Relaxed) {
         // keep the dashboard on the desktop, whatever is clicked
         let is_dash = with_app(|a| a.dash == hwnd);
         if is_dash == Some(true) {
@@ -200,7 +240,7 @@ impl App {
         App {
             art: {
                 let mut art = Art::new();
-                art.fonts.system = Some(letters::draw);
+                art.fonts.system = Some(letters::SYSTEM);
                 art
             },
             reader: Reader::start(dash),
@@ -424,10 +464,8 @@ impl App {
                 return None;
             }
             WM_ENDSESSION => self.save(),
-            WM_DESTROY => {
-                self.tray.remove();
-                unsafe { PostQuitMessage(0) };
-            }
+            // nothing on the dashboard can be pressed or filled in
+            WM_SPOKEN => drop(self.spoken.wishes()),
             _ if msg == self.tray.restarted => self.tray.add(),
             _ => return None,
         }

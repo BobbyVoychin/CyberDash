@@ -166,13 +166,17 @@ fn ask_slowly(slow: &Arc<Mutex<Slow>>, letter: char) {
     }
     s.busy.push(letter);
     drop(s);
+    let all = slow.clone();
     let slow = slow.clone();
-    in_background(move || {
+    let started = in_background(move || {
         let answer = space(letter).map_or((0, 0, name_of(letter)), |(free, size)| (free, size, name_of(letter)));
         let mut s = open(&slow);
         s.busy.retain(|l| *l != letter);
         s.answers.insert(letter, answer);
     });
+    if !started {
+        open(&all).busy.retain(|l| *l != letter);
+    }
 }
 
 /// Has room for a few sensors; some drives refuse to answer when only one fits.
@@ -293,7 +297,9 @@ impl Drives {
             let before = old.iter().find(|k| k.letter == letter && k.kind == kind);
             if kind.is_extra() && before.is_none() {
                 open(&self.slow).answers.remove(&letter);
-                if !(hat && matches!(kind, Kind::Network | Kind::Virtual)) {
+                // one made by a program has its own name in the menu; a network drive is left alone
+                // until it is shown
+                if !hat && kind != Kind::Network {
                     ask_slowly(&self.slow, letter);
                 }
             }

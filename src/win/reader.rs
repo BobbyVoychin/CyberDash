@@ -122,8 +122,9 @@ impl Reader {
     }
 }
 
-fn in_background(f: impl FnOnce() + Send + 'static) {
-    _ = std::thread::Builder::new().name("web".into()).stack_size(256 * 1024).spawn(f);
+/// False when Windows could not start another thread.
+fn in_background(f: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new().name("web".into()).stack_size(256 * 1024).spawn(f).is_ok()
 }
 
 /// Something from the internet that is asked again now and then.
@@ -163,12 +164,15 @@ impl<T: Clone + Send + 'static> Online<T> {
             // tried again after a minute; a good answer moves this further away
             due.next = Some(now + Duration::from_secs(60));
             let (me, key) = (self.clone(), key.clone());
-            in_background(move || {
+            let started = in_background(move || {
                 if let Some(v) = ask() {
                     *open(&me.answer) = Some((key, v, Instant::now()));
                 }
                 me.busy.store(false, Relaxed);
             });
+            if !started {
+                self.busy.store(false, Relaxed);
+            }
         }
         let answer = open(&self.answer);
         // an old forecast is better than none for a while, for example on a train

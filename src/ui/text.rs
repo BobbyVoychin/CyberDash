@@ -13,9 +13,13 @@ pub enum Weight {
     Medium,
 }
 
-/// Draws a whole text in a font of the system: its width, and its ink from the start of the line.
-/// The size is in pixels.
-pub type System = fn(text: &str, medium: bool, size: f32) -> Option<(f32, Glyph)>;
+/// How to write a whole text in a font of the system. Sizes and widths are in pixels.
+#[derive(Clone, Copy)]
+pub struct System {
+    /// Its width, and its ink from the start of the line.
+    pub draw: fn(text: &str, medium: bool, size: f32) -> Option<(f32, Glyph)>,
+    pub width: fn(text: &str, medium: bool, size: f32) -> Option<f32>,
+}
 
 /// One letter as a small grid of ink, 0 to 255.
 pub struct Glyph {
@@ -39,6 +43,8 @@ pub struct Fonts {
     pub system: Option<System>,
     /// Texts drawn by the system.
     foreign: RefCell<HashMap<(String, bool, u32), Option<Foreign>>>,
+    /// Widths of such texts.
+    lengths: RefCell<HashMap<(String, bool), Option<f32>>>,
 }
 
 type Foreign = (f32, Rc<Glyph>);
@@ -48,6 +54,7 @@ const STEPS: f32 = 4.0;
 /// Enough for every size on screen; cleared when the size of the dashboard changes a lot.
 const MOST_GLYPHS: usize = 1500;
 const MOST_FOREIGN: usize = 200;
+const MOST_LENGTHS: usize = 1000;
 /// Text is measured at this size, so its width does not depend on the screen.
 const MEASURE: f32 = 64.0;
 
@@ -70,6 +77,7 @@ impl Fonts {
             glyphs: HashMap::new(),
             system: None,
             foreign: RefCell::default(),
+            lengths: RefCell::default(),
         }
     }
 
@@ -84,15 +92,26 @@ impl Fonts {
         if all.len() > MOST_FOREIGN {
             all.clear();
         }
-        let draw = || self.system.and_then(|f| f(text, medium, size)).map(|(w, g)| (w, Rc::new(g)));
+        let draw = || self.system.and_then(|s| (s.draw)(text, medium, size)).map(|(w, g)| (w, Rc::new(g)));
         all.entry((text.into(), medium, size.to_bits())).or_insert_with(draw).clone()
+    }
+
+    /// For a font size of 1.
+    fn system_width(&self, text: &str, weight: Weight) -> Option<f32> {
+        let medium = weight == Weight::Medium;
+        let mut all = self.lengths.borrow_mut();
+        if all.len() > MOST_LENGTHS {
+            all.clear();
+        }
+        let measure = || self.system.and_then(|s| (s.width)(text, medium, MEASURE)).map(|w| w / MEASURE);
+        *all.entry((text.into(), medium)).or_insert_with(measure)
     }
 
     pub fn width(&self, text: &str, weight: Weight, size: f32) -> f32 {
         if self.is_foreign(text)
-            && let Some((w, _)) = self.by_system(text, weight, MEASURE)
+            && let Some(w) = self.system_width(text, weight)
         {
-            return w * size / MEASURE;
+            return w * size;
         }
         let mut x = 0.0;
         self.walk(text, weight, |_, _, end| x = end);
@@ -163,14 +182,12 @@ impl Fonts {
         if self.width(text, weight, size) <= room + 0.01 {
             return text.to_string();
         }
-        let mut chars: Vec<char> = text.chars().collect();
-        while chars.pop().is_some() {
-            let short: String = chars.iter().collect::<String>().trim_end().to_string() + "…";
-            if self.width(&short, weight, size) <= room {
-                return short;
-            }
-        }
-        String::new()
+        let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+        let short = |n: usize| text[..ends[n]].trim_end().to_string() + "…";
+        // by halves, so a long name costs a few tries and not one for each letter
+        let fits: Vec<usize> = (0..ends.len()).collect();
+        let n = fits.partition_point(|n| self.width(&short(*n), weight, size) <= room);
+        if n == 0 { String::new() } else { short(n - 1) }
     }
 }
 
@@ -389,7 +406,10 @@ mod tests {
     #[test]
     fn letters_the_font_lacks_come_from_the_system() {
         let mut f = Fonts::new();
-        f.system = Some(|t, _, size| Some((t.chars().count() as f32 * size, Glyph { left: 0, top: 0, width: 1, height: 1, ink: vec![255] })));
+        f.system = Some(System {
+            draw: |t, _, size| Some((t.chars().count() as f32 * size, Glyph { left: 0, top: 0, width: 1, height: 1, ink: vec![255] })),
+            width: |t, _, size| Some(t.chars().count() as f32 * size),
+        });
         assert_eq!(f.width("水曜日", Weight::Regular, 10.0), 30.0);
         assert_eq!(f.fit("水曜日水曜日", Weight::Regular, 10.0, 45.0), "水曜日…");
         let (own, mut out) = (Fonts::new().width("Мадрид, Zürich", Weight::Regular, 10.0), Vec::new());

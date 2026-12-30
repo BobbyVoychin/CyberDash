@@ -1,6 +1,6 @@
 //! Draws text with letters the bundled font does not have. Windows finds a font for every language.
 
-use crate::ui::text::Glyph;
+use crate::ui::text::{Glyph, System};
 use windows::Win32::Foundation::{COLORREF, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::w;
@@ -10,7 +10,22 @@ const MOST: usize = 200;
 /// Drawn this much larger first: some of these fonts have rough letters at small sizes.
 const FINER: usize = 4;
 
+pub const SYSTEM: System = System { draw, width };
+
 pub fn draw(text: &str, medium: bool, size: f32) -> Option<(f32, Glyph)> {
+    with_font(text, medium, size, |dc, wide| unsafe { paint(dc, wide) })
+}
+
+/// The same width as `draw` gives, without drawing.
+fn width(text: &str, medium: bool, size: f32) -> Option<f32> {
+    with_font(text, medium, size, |dc, wide| {
+        let mut room = SIZE::default();
+        let ok = unsafe { GetTextExtentPoint32W(dc, wide, &mut room) }.as_bool();
+        (ok && room.cx > 0).then_some(room.cx as f32 / FINER as f32)
+    })
+}
+
+fn with_font<T>(text: &str, medium: bool, size: f32, f: impl FnOnce(HDC, &[u16]) -> Option<T>) -> Option<T> {
     let wide: Vec<u16> = text.encode_utf16().take(MOST).collect();
     if wide.is_empty() || !(1.0..=400.0).contains(&size) {
         return None;
@@ -36,7 +51,7 @@ pub fn draw(text: &str, medium: bool, size: f32) -> Option<(f32, Glyph)> {
             w!("Segoe UI"),
         );
         let old = SelectObject(dc, font.into());
-        let result = paint(dc, &wide);
+        let result = f(dc, &wide);
         SelectObject(dc, old);
         _ = DeleteObject(font.into());
         _ = DeleteDC(dc);
@@ -96,11 +111,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_long_foreign_name_is_shortened_quickly() {
+        let mut fonts = crate::ui::text::Fonts::new();
+        fonts.system = Some(SYSTEM);
+        let start = std::time::Instant::now();
+        for letter in ["長", "ع", "ห"] {
+            let short = fonts.fit(&letter.repeat(80), crate::ui::text::Weight::Regular, 11.5, 90.0);
+            let width = fonts.width(&short, crate::ui::text::Weight::Regular, 11.5);
+            assert!(short.ends_with('…') && width <= 90.0 && width > 70.0, "{short} {width}");
+        }
+        assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
+    }
+
+    #[test]
     fn every_language_has_letters() {
         for text in ["2026年12月30日", "الأربعاء", "בוקר", "बुधवार", "วันพุธ", "수요일"] {
             let (width, g) = draw(text, false, 26.0).unwrap();
             assert!(width > 20.0 && g.ink.iter().any(|v| *v > 200), "{text}");
             assert_eq!(g.ink.len(), g.width * g.height);
+            assert_eq!(super::width(text, false, 26.0), Some(width));
         }
         assert!(draw("", false, 26.0).is_none() && draw("a", false, 9999.0).is_none());
     }

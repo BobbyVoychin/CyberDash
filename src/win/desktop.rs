@@ -1,12 +1,15 @@
 //! Screens, other windows and the pointer.
 
-use super::{CLASS, TIMER_DESKTOP};
+use super::{TIMER_DESKTOP, dash_window};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, w};
+use windows::core::BOOL;
+
+/// Other programs move their windows while we look at them, so a walk could go round for ever.
+const MOST_WINDOWS: usize = 5000;
 
 pub fn pointer() -> (i32, i32) {
     let mut p = POINT::default();
@@ -74,7 +77,8 @@ pub fn is_shown() -> bool {
         }
         // an open window above the desktop means the desktop was only clicked
         let mut next = GetTopWindow(None).ok();
-        while let Some(hwnd) = next {
+        for _ in 0..MOST_WINDOWS {
+            let Some(hwnd) = next else { break };
             if is_desktop(hwnd) && IsWindowVisible(hwnd).as_bool() {
                 return true;
             }
@@ -124,7 +128,8 @@ pub fn is_covered(ours: HWND) -> bool {
         let left = CreateRectRgnIndirect(&r);
         let mut covered = false;
         let mut next = GetWindow(ours, GW_HWNDPREV).ok();
-        while let Some(hwnd) = next {
+        for _ in 0..MOST_WINDOWS {
+            let Some(hwnd) = next else { break };
             let style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
             let solid = !style.contains(WS_EX_LAYERED) && !style.contains(WS_EX_TRANSPARENT);
             if solid && IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) {
@@ -150,8 +155,8 @@ pub fn watch() {
 extern "system" fn front_changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     // Windows is still moving things around, so look a moment later
     unsafe {
-        if let Ok(dash) = FindWindowExW(None, None, CLASS, w!("CyberDash")) {
-            SetTimer(Some(dash), TIMER_DESKTOP, 120, None);
+        if !dash_window().is_invalid() {
+            SetTimer(Some(dash_window()), TIMER_DESKTOP, 120, None);
         }
     }
 }

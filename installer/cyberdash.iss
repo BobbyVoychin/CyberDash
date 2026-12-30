@@ -49,6 +49,8 @@ Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; RunOnceId: "Quit"
 [Code]
 const
   Run = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  { where Task Manager keeps that the user switched it off }
+  Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -68,7 +70,10 @@ begin
     exit;
   { only our own start-up entry, not that of a copy somewhere else }
   if RegQueryStringValue(HKCU, Run, 'CyberDash', Command) and (Pos(Lowercase(ExpandConstant('{app}')), Lowercase(Command)) > 0) then
+  begin
     RegDeleteValue(HKCU, Run, 'CyberDash');
+    RegDeleteValue(HKCU, Approved, 'CyberDash');
+  end;
   Settings := ExpandConstant('{userappdata}\CyberDash');
   if DirExists(Settings) and (SuppressibleMsgBox('Remove your CyberDash settings too?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
     DelTree(Settings, True, True, True);
