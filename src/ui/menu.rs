@@ -1150,6 +1150,17 @@ mod tests {
             let (top, last) = (m.find(&Action::TownBox).unwrap().area.y, m.find(&Action::Town(4)).unwrap().area);
             assert!(top >= m.scroll && last.y + last.h <= m.scroll + m.seen, "{most}");
         }
+        // the same for the second time zone
+        m.towns.clear();
+        m.zones = (0..5).map(|_| Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }).collect();
+        for (scale, most) in [(1.0, 300.0), (1.0, 450.0), (2.0, 300.0), (2.0, 600.0)] {
+            m.scroll = 0.0;
+            m.draw(&mut art, &s, &now, scale, most);
+            m.show_found();
+            m.draw(&mut art, &s, &now, scale, most);
+            let (top, last) = (m.find(&Action::ZoneBox).unwrap().area.y, m.find(&Action::Zone(4)).unwrap().area);
+            assert!(top >= m.scroll && last.y + last.h <= m.scroll + m.seen, "{scale} {most}");
+        }
         // nothing to type in for what is off
         s.toggle_section(Section::Clock);
         s.hat = true;
