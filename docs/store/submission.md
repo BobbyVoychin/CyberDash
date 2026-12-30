@@ -4,17 +4,19 @@ Drafts, not submitted. They go into Partner Center with the first submission, wh
 
 ## Privacy policy
 
-The Store asks every desktop app for one (policy 10.5.1). The text is [PRIVACY.md](../../PRIVACY.md). While this repository is private its address opens for nobody else, so paste the text itself.
+The Store asks every desktop app for one (policy 10.5.1). The text is [PRIVACY.md](../../PRIVACY.md); once this repository is public, its address will do.
 
 ## Why the app needs runFullTrust
 
-> CyberDash is an ordinary desktop program written in Rust with the Win32 API, packaged as MSIX. It draws its own see-through window on the desktop, puts an icon in the notification area, and reads how busy the processor, memory, graphics card, drives and network are through Win32 calls such as performance counters, DXGI, IP Helper and drive queries. A sandboxed app cannot do these things. It runs with the rights of the user, never asks for admin rights, installs no driver or service, and starts no other program to get a reading.
+At most 500 characters.
+
+> CyberDash is an ordinary desktop program written in Rust with the Win32 API. It draws its own see-through window on the desktop, puts an icon in the notification area, and reads how busy the processor, memory, graphics card, drives and network are through Win32 calls such as performance counters, DXGI, IP Helper and drive queries. A sandboxed app cannot do these things. It runs with the rights of the user, never asks for admin rights and installs no driver or service.
 
 ## Notes for certification
 
 > No account or sign-in is needed. After the first start, right-click the dashboard or click its icon in the notification area to open the menu.
 >
-> The package holds no driver and no service, and works fully without either. If a separately installed Windows service named CyberDashHelper is on the PC, CyberDash also shows the CPU temperature: it signals the service and reads one number from shared memory. That service is optional. The app does not install it, ask for it or link to it; without it the CPU temperature is simply not shown.
+> The package holds no driver and no service, and works fully without either. If a separately installed Windows service named CyberDashHelper is on the PC, CyberDash also shows the CPU temperature: it signals the service and reads one number from shared memory. That service is optional. The app does not install it or ask for it, and has no direct link to it; About opens the project's page on GitHub, which describes it. Without it the CPU temperature is simply not shown.
 >
 > "Start with the computer" is off until the user switches it on, and uses a startup task.
 >

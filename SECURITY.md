@@ -29,7 +29,7 @@ One that cannot be read is left out. CyberDash never guesses.
 
 ### CPU temperature
 
-Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is **a separate download**, `CyberDash-CPU-temperature-1.0.0.exe`, that you install only if you want it. Everything else works without it.
+Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is **a separate download**, `CyberDash-CPU-temperature-1.0.1.exe`, that you install only if you want it. Everything else works without it.
 It installs two things for the whole PC:
 
 - **[PawnIO](https://pawnio.eu)**, a signed driver by namazso, also used by other sensor programs. It is installed unchanged, with its own installer. Only administrators and Windows itself can use it.
@@ -130,18 +130,20 @@ On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the tw
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.2-windows.exe
+Get-FileHash .\CyberDash-1.6.3-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.2-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.3-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
-With [GitHub's own tool](https://cli.github.com) you can also check that GitHub built the file from this code:
+For a file that GitHub built after this repository became public, [GitHub's own tool](https://cli.github.com) can also check that it was built from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.2-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.3-windows.exe --repo BobbyVoychin/CyberDash
 ```
+
+Versions built before that have no such proof, 1.6.1 and 1.6.2 among them. The tool then finds nothing, and the checksum is the way to check.
 
 ## Reporting a problem
 

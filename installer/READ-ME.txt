@@ -74,12 +74,11 @@ list.
 
 GOOD TO KNOW
 
-If "Check for updates" or a link to GitHub gets no answer, the page may not be
-public yet. New versions then come from the person who gave you this one.
+For a new version, right-click CyberDash, then About, Check for updates. It
+looks only when you click.
 
 Copyright (C) 2026 Bobby Voychin. CyberDash is free software under the GNU
 General Public License, version 3, with no warranty. You may use, change and
 share it under those terms. They are in LICENSE.txt and LICENSE-ADDITIONS.txt,
 in the folder where CyberDash is installed. The source code is at
-https://github.com/BobbyVoychin/CyberDash - if that does not open, ask for it
-at the address above.
+https://github.com/BobbyVoychin/CyberDash

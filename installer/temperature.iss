@@ -46,6 +46,9 @@ Source: "..\target\parts\modules\AMDFamily17.bin"; DestDir: "{app}"; Flags: igno
 Source: "..\target\parts\modules\IntelMSR.bin"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\parts\modules\COPYING"; DestDir: "{app}"; DestName: "PawnIO-modules-licence.txt"; Flags: ignoreversion
 Source: "PAWNIO.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\LICENSE-ADDITIONS.md"; DestDir: "{app}"; DestName: "LICENSE-ADDITIONS.txt"; Flags: ignoreversion
+Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\parts\PawnIO-source.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\parts\PawnIO_setup.exe"; Flags: dontcopy
 

@@ -30,7 +30,9 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::time::Instant;
 use surface::Surface;
 use windows::Win32::Foundation::*;
+use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+use windows::Win32::System::Recovery::{RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT, RegisterApplicationRestart};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
     WaitForSingleObject,
@@ -149,6 +151,8 @@ pub fn run() {
     unsafe {
         // a file with the name of a Windows part, put beside the .exe, is never loaded
         _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+        // or Windows may ask for a disc when it is asked about an empty drive
+        SetErrorMode(SEM_FAILCRITICALERRORS);
         let usual = system::settings_path();
         let Some(path) = path.map(|p| system::full_path(&p)).or_else(|| usual.clone()) else { return };
         // one copy for each settings file, so a separate file can be used for trying things out
@@ -160,6 +164,10 @@ pub fn run() {
             return bring_forward(id, is_usual);
         }
         std::mem::forget(only);
+        if is_usual && store::package().is_some() {
+            // the Store closes the app to update it; only then Windows starts it again
+            _ = RegisterApplicationRestart(None, RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT);
+        }
         if !is_usual {
             _ = system::OWN_SETTINGS.set(path.clone());
         }

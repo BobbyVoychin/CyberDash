@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.2
+# CyberDash: plan for version 1.6.3
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -243,8 +243,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The texts for it are in `docs/store/submission.md`: why it needs `runFullTrust`, and the note about the helper. The Store asks for a privacy policy (10.5.1): `PRIVACY.md`, its text approved by the owner on 30 December 2026. Keep it true with every change, like `SECURITY.md`.
   - `installer/store-check.ps1` runs Microsoft's own check, the App Certification Kit. It needs admin rights and a test signature the PC trusts, so it runs only on GitHub's machine, and only on `windows-app`, as it takes some minutes.
     - 1.6.2 passed (30 December 2026). One optional test failed, which the Store does not count: "Blocked executables", because the app can open links and email (`ShellExecuteW`), and because the letters "CSI" are somewhere in the program. It starts no program of that name.
+  - The first Store version is 1.6.3. A test on a clean PC before it was dropped (30 December 2026): the owner tries the version from the Store on another PC once it is live.
+  - When the Store updates CyberDash while it runs, Windows closes it and starts it again (`RegisterApplicationRestart`, 1.6.3). Not after a crash or a restart of the PC, and only for the package. Seen working only once there is a second version in the Store.
+  - Upload the package that GitHub built, not one from the owner's PC: the program holds the folder names of the PC that built it.
   - What differs is in `src/win/store.rs` and is found out while running, so there is one program and not two: "Start with the computer" is a task of the package, and "Updates" in About says that the Store does it.
-  - Settings: those of an installed copy are used on and saved in the same place, so nothing is lost and only one of the two runs at a time. A new user gets the file in the folder of the package, because Windows hides anything new a package writes in `%APPDATA%` from other programs, Notepad too.
+  - Settings: those of an installed copy are used on and saved in the same place (tried with a small package on 30 December 2026: the file is replaced where it is, not in a hidden copy), so nothing is lost and only one of the two runs at a time. A new user gets the file in the folder of the package, because Windows hides anything new a package writes in `%APPDATA%` from other programs, Notepad too.
   - Switched off in Task Manager, Windows lets no app switch its start back on. CyberDash then opens the page of Windows Settings where the user can.
 - Until the page in the Store is there, the ordinary installer stays the way to get CyberDash. After that: decide whether it stays.
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
@@ -298,15 +301,16 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 | CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits
+- An empty disc or card drive: Windows can ask for a disc when a program wants its name. CyberDash switches that off as it starts (`SetErrorMode`, 1.6.3).
 - Mac (set aside): live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.
 - Mac (set aside): drive speeds and connection type need checking on a real Mac.
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.2.
+Not built yet, and nothing here holds up 1.6.3.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

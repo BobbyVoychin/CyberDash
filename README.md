@@ -7,8 +7,8 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 | | Download | Who needs it |
 | --- | --- | --- |
-| **1. CyberDash** | **[CyberDash-1.6.2-windows.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe)** (3 MB) | Everyone. This is the standard installer, with the whole app. |
-| **2. CPU temperature** (optional) | **[CyberDash-CPU-temperature-1.0.0.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-CPU-temperature-1.0.0.exe)** (5.5 MB) | Only if you also want the temperature of your processor. Install CyberDash first. |
+| **1. CyberDash** | **[CyberDash-1.6.3-windows.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.3/CyberDash-1.6.3-windows.exe)** (3 MB) | Everyone. This is the standard installer, with the whole app. |
+| **2. CPU temperature** (optional) | **[CyberDash-CPU-temperature-1.0.1.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.3/CyberDash-CPU-temperature-1.0.1.exe)** (5.5 MB) | Only if you also want the temperature of your processor. Install CyberDash first. |
 
 Both are free. [How to install](#install) · [Checksums and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest)
 
@@ -23,12 +23,12 @@ Both are free. [How to install](#install) · [Checksums and what is new](https:/
 ### Why CyberDash
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md) and the [privacy policy](PRIVACY.md).
+- **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town, or choose Nightmare, which also shows your public IP. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md) and the [privacy policy](PRIVACY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install
 
-1. Download [CyberDash](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [CyberDash](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.3/CyberDash-1.6.3-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
@@ -66,7 +66,7 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 
 This is the optional add-on. Everything else works without it.
 
-1. Download [CPU temperature](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-CPU-temperature-1.0.0.exe) and [check it](SECURITY.md#checking-your-download).
+1. Download [CPU temperature](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.3/CyberDash-CPU-temperature-1.0.1.exe) and [check it](SECURITY.md#checking-your-download).
 2. Open it. It asks for admin rights once, then installs the signed [PawnIO](https://pawnio.eu) driver and a small helper.
 3. The temperature appears within a minute.
 
@@ -137,7 +137,7 @@ For the installers you also need [Inno Setup 6](https://jrsoftware.org/isdl.php)
 ```powershell
 installer\fetch.ps1
 ISCC.exe installer\temperature.iss
-ISCC.exe /DVersion=1.6.2 installer\cyberdash.iss
+ISCC.exe /DVersion=1.6.3 installer\cyberdash.iss
 ```
 
 Both are then in `target\installer`. `installer\store.ps1` makes the package for the Microsoft Store; it needs the Windows SDK, which comes with the C++ build tools. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.
