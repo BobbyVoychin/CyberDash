@@ -1,49 +1,58 @@
 # CyberDash: plan for version 1.6.0
 
 A small, very light system dashboard for the Windows and Mac desktop. The first release is 1.6.0.
-Look: open `docs/mockup/index.html` in a browser. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
+Look: open `docs/mockup/index.html` in a browser. The first design; where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## What it does
-- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (activity, % full) and network.
-- **CPU, RAM, GPU, each drive and network have the same nine details in the same places**, so all six are the same height:
+- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (activity, % full) and network. Always in this order.
+- **Every hardware section is built the same way**, so all are the same height. The first line is what you would act on, the second the runner-up and the technical detail:
 
-| | Main number and bar | Live figure | Graph | First line: state | First line: who or how much | Second line | Second line |
+| | Main number and bar | Beside the name | Graph | First line | | Second line | |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| CPU | use | speed | use | temperature | top app | number of cores | busiest core |
-| RAM | use | used of total | use | free | top app | type and speed | slots used |
-| GPU | use | memory used of total | use | temperature | top app | card name | speed |
-| Drive | activity | read and write speed | read and write | temperature | space used, small bar, red from 90% | free space | total space |
+| CPU | use | speed | use | top app | busiest core | second app | cores and threads |
+| RAM | use | used of total | use | top app | free | second app | type and speed |
+| GPU | use | memory used of total | use | top app | free memory | second app | speed, "0.8 of 1.9 GHz" |
+| Drive | activity | read and write speed | read and write | % full, small bar, red from 90% | free space | response time | total space |
 | Network | share of the link in use | down and up | down and up | network name | link speed | private IP | public IP |
 
+- The temperature of CPU, GPU and drives goes **under the icon**, the number and its word. Without a reading the place stays empty and nothing else moves.
+- Left out on purpose: RAM slots, the name of the graphics card (it shows when pointing at the icon), swap, and top apps for drives and network, which Windows gives only with admin rights.
 - Read and write are spelled out ("read 120 write 45 MB/s"); down and up use arrows. Numbers are bright. The first word or arrow has the colour of the solid graph line, the second the paler colour of the dashed one.
   Speeds are always in MB/s, everywhere: "read 7400 write 45 MB/s", "read 120 write 0.4 MB/s". The unit never changes, so any two speeds compare at a glance. One decimal below 10; anything above zero but under 0.1 is "<0.1", never zero.
   If both speeds of a pair are 10,000 or more, leave the unit out so the line fits.
-- Nine tick boxes each: icon, main number, bar, live figure, graph, and the four in the two lines.
+- Ten tick boxes for CPU, GPU and drives: icon, main number, bar, live figure, graph, temperature, and the four in the two lines. RAM and network have nine, without a temperature.
 - Four ready-made modes, each adding to the one before:
-  - **Noob** (4 of 9): icon, main number, bar and live figure. Time, date and weather now.
-  - **Player** (6 of 9, the default): adds the first line. Second time zone and the next 3 days.
-  - **Tryhard** (7 of 9): adds the history graphs.
-  - **Nightmare** (9 of 9): adds the second line.
+  - **Noob**: icon, main number, bar and live figure. Time, date and weather now.
+  - **Player** (the default): adds the temperature and the first line. Second time zone and the next 3 days.
+  - **Tryhard**: adds the history graphs, and the highest CPU speed ("4.1 of 4.4 GHz").
+  - **Nightmare**: adds the second line.
   - The first start opens in Player. After that the app opens as the user left it.
   - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
   Ticking single details after that is fine; the menu then says "your own mix".
-- Temperatures for CPU, GPU and each drive, with a coloured dot and a word: healthy, warm or too hot. Pointing at it shows the limits.
-- Top app: the app using the most CPU, RAM and GPU, one name and figure for each. GPU per app comes from the `GPU Engine` counters, tested on Windows 11 without admin rights.
+- **Time and date are written the way Windows is set**, never our own way: 12 or 24 hours, AM and PM, the long date and its language, the short day names. No setting of ours for it. When the long date has no day of the week, pointing at the date shows it.
+  The time format is that of the clock on the taskbar. The weather is in Fahrenheit where Windows measures the American way. Temperatures inside the PC stay in Celsius.
+- Letters the bundled font does not have, such as Korean or Arabic, are drawn by Windows, so there are never empty boxes.
+- Top and second app: the two apps using the most CPU, RAM and GPU. GPU per app comes from the `GPU Engine` counters, tested on Windows 11 without admin rights.
   All processes of one app count together (Chrome runs many). Read with one system call every 5 seconds. Names stay on the PC.
 - History graphs for CPU, RAM, GPU, each drive (read and write) and network (download and upload; the dashed line is the second one).
-  - The right-click menu sets how far back they go: 1 minute (default), 30 minutes, 1 hour or 2 hours. One setting for all graphs. The range is written once, beside the last graph; pointing at any graph shows it too.
+  - The right-click menu sets how far back they go: 1 minute (default), 30 minutes, 1 hour or 2 hours. One setting for all graphs. Pointing at a graph shows the range; it is not written on the dashboard.
   - CPU, RAM and GPU graphs run from 0 to 100%. Drive and network graphs scale to the highest speed in the range, written beside the top of the graph ("24 MB/s").
   - Each graph has 60 points: one a second for 1 minute, one every 30, 60 or 120 seconds for the longer ranges. Each point keeps its average and its highest value, so short bursts still count in the peak.
   - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
-- Network: says Wi-Fi or Ethernet, with its icon, the network name, link speed, private IP and public IP. It follows the connection that carries the internet traffic.
+- Network: says Wi-Fi or Ethernet, with its icon, the network name, link speed, private IP and public IP.
+  - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
+  - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
+  - Every other adapter can be added as a section of its own, off by default, with its private IP. Virtual and VPN adapters are marked in the menu.
+  - Windows tells the app when an adapter or address changes, so it hardly ever has to look.
   - Name: from the Windows Network List Manager, which also names wired networks. Tested on Windows 11: gives the Wi-Fi name without admin rights. Do not use the Wi-Fi calls, which can need location permission.
   - Private IP: from the operating system (`GetAdaptersAddresses`), for the same connection.
-  - Public IP: no PC knows its own, so it has to be asked for online. **Off until the user ticks it**, also in Nightmare mode. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
+  - Public IP: no PC knows its own, so it has to be asked for online. On in Nightmare mode, off in all others until the user ticks it. Unticked, nothing is asked; the menu says so. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
     With a VPN on, it shows the VPN's address. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
-- RAM: type, running speed and slots used ("DDR4, 3200 MT/s", "4 of 4 slots").
-- GPU: live speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
-- GPU: card name, memory used and total ("1.3 of 8 GB"). Total comes from DXGI (`DedicatedVideoMemory`), rounded to a whole GB; tested on Windows 11 without admin rights.
+- RAM: type and running speed ("DDR4, 3200 MT/s").
+- CPU: highest speed from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
+- GPU: live and highest speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
+- GPU: memory used and total ("1.3 of 8 GB"). Total comes from DXGI (`DedicatedVideoMemory`), rounded to a whole GB; tested on Windows 11 without admin rights.
   Graphics built into the processor, and Apple chips, share the RAM: show only the amount used there.
 - **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
   A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
@@ -51,11 +60,16 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Right-click menu: our own small window, drawn only while open. From top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
-  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), always on top and start with the computer (both off by default). About and Quit.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter, always on top and start with the computer (both off by default). Help and ideas, About and Quit.
+  - It opens beside the dashboard, never on top of it: the side with more room, then above or below, always whole on the same screen. From the tray icon it opens at the tray.
+  - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme.
 - Town and second time zone: chosen in the menu, a box in the open Weather section and a list in the open Clock section. Not in the mock-up. Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
-- Drives: one section for each built-in drive with a letter, found by itself. Leave out USB sticks, network drives and cloud drives such as Google Drive.
+- Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
+  - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
+  - A drive without a disk behind it shows how full it is instead of its activity.
+  - Slow drives are asked in the background, about once a minute, so they never hold up the dashboard. A sleeping hard disk is not woken.
 - Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
   The menu says so in two places: the Weather line under Settings ("every 30 min, never when off", or "off, no updates"), and a sentence under the Weather section when it is open.
 - Mode icons are small faces: a baby with a dummy (Noob), a gamer with a headset (Player), a sweating one with a headband (Tryhard) and a horned skull (Nightmare).
@@ -64,16 +78,18 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
 - Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
 - Option to start with the computer, off by default, for the current user only (no admin rights).
-- About window: version, date, "Developed by Bobby Voychin", system, links to the website, licence, settings file and weather source, and a Copy details button.
+- About window: version, date, "Developed by Bobby Voychin", system, the support address, links to the website, licence, settings file and weather source, and a Copy details button.
+- Help and ideas: "Get help" and "Suggest a feature" open the user's own email program with a message to `cyberdash@voychin.pro`, holding only the app version, Windows version and mode. The app sends nothing itself. The address can be copied.
 - Rounded corners. Ubuntu font, bundled with its licence.
 
 ## How it is built
 - Rust, one codebase for Windows and Mac, written from scratch. Own window, drawn with tiny-skia. No web view.
 - **Readings come straight from the operating system's own calls**, inside the app. It never starts PowerShell, WMI or any other program to get a number.
-- Tested on Windows 11 without admin rights: RAM type, speed and slots from the firmware table (`GetSystemFirmwareTable`, SMBIOS type 17, read once at start);
+- Tested on Windows 11 without admin rights: RAM type and speed from the firmware table (`GetSystemFirmwareTable`, SMBIOS type 17, read once at start);
   drive read, write and activity from `IOCTL_DISK_PERFORMANCE`, also behind the AMD RAID driver.
   Drive activity is the share of time the drive had something to do: 100% minus its idle time (`IdleTime` over `QueryTime`). Same meaning as "Active time" in Task Manager; matched Windows' own counter within 0.1 in 16 samples, at low load.
-  Connection type and link speed: `GetIfEntry2` on the interface of the default route. Tested from Rust on Wi-Fi; wired still to try. The speed of a VPN link is made up by the VPN, so it is hidden.
+  Drive response time is the time spent reading and writing over the number of reads and writes. The same as Windows' `Avg. Disk sec/Transfer` in 5 samples out of 5.
+  Adapters and link speed: `GetAdaptersAddresses` and `GetIfEntry2`. Tested on Wi-Fi; wired still to try. The speed of a VPN link is made up by the VPN, so it is hidden.
 - As few libraries as possible. Each one needs a reason:
   - `tiny-skia` draws the shapes; `ttf-parser` reads the letters from the bundled font; Microsoft's `windows` and `windows-core` call Windows.
   - `winresource` puts the icon and version into the program file. It is used only while building.
@@ -83,13 +99,15 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Targets, to be measured: under 5 MB on disk, under 30 MB of RAM, close to 0% CPU. One update a second; no drawing when covered.
 
 ## Temperatures
-| | Healthy below | Too hot from |
-| --- | --- | --- |
-| CPU | 80 C | 90 C |
-| GPU | 80 C | 90 C |
-| SSD | 60 C | 70 C |
-| Hard disk | 50 C | 55 C |
+| | Colour | Means | CPU and GPU | SSD | Hard disk |
+| --- | --- | --- | --- | --- | --- |
+| **Chill** | blue | barely working | below 60 C | below 45 C | below 40 C |
+| **Cosy** | green | normal and healthy | from 60 C | from 45 C | from 40 C |
+| **Spicy** | amber | hot, keep an eye on it | from 80 C | from 60 C | from 50 C |
+| **Fried** | red | too hot, do something | from 90 C | from 70 C | from 55 C |
 
+- Pointing at it gives the plain meaning and the limits, so the joke never hides a warning. The colours are the same in every theme.
+- It goes up a level at once, and down only when 2 degrees below it, so the word does not flicker.
 - Use the device's own limits instead when it reports sensible ones.
 - GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.
 - Drives: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceTemperatureProperty`. Failed on a PC with the AMD StoreMI/RAID driver. Still to test on a normal NVMe drive.
@@ -101,7 +119,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Prove it first on a Ryzen and an Intel PC. Check PawnIO's licence terms (GPL-2.0 with an exception) before bundling, and ask its author before selling.
   - Known side effect: some game anti-cheat tools have blocked PawnIO.
 - Drives behind a RAID driver: test whether the helper can read them. If not, hide them.
-- RAM temperature: not shown. Few systems report it and it rarely matters.
+- RAM temperature: wanted, in the same place under the icon, but it needs the same driver. Only with that step, only if it can be read safely and without writing to the memory. Most DDR4 has no sensor. Until then there is no box for it.
 - Mac: Stats reads these sensors; follow its method.
 - Hide a temperature that cannot be read. Never estimate one.
 
@@ -121,7 +139,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Only two things use the internet: weather, and the public IP if the user ticks it. Both off means no network traffic at all.
+- Only two things use the internet: weather, and the public IP if it is shown. Both off means no network traffic at all.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
   town the user typed.
 - Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.
@@ -149,15 +167,19 @@ PolyForm Noncommercial 1.0.0, copyright Bobby Voychin. Free for non-commercial u
 No outside code is accepted without a written agreement, so the owner stays free to sell it.
 
 ## Contact
-- No email address in the app, the README or the commits: public addresses get collected for spam and phishing.
-- Questions go to GitHub Issues. Security reports go through GitHub's private vulnerability reporting.
+- `cyberdash@voychin.pro` for help and ideas: in the app, the README and the issue forms. The only address used anywhere.
+- Bugs and ideas can also go to GitHub Issues. Security reports go through GitHub's private vulnerability reporting.
+- Call it "free", with public code once it is public. Never "open source": the licence is not one.
 
 ## Small choices made while building (30 December 2026)
 - Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing.
 - Starting CyberDash a second time opens the menu of the running one.
 - Drives take turns with the drive colours of the theme. Network turns red at 90% of the link, like everything else.
 - When the two details of a line do not fit, the longer one is shortened. Pointing at it shows all of it.
-- A graphics card that rests below 0.1 GHz shows its speed in MHz ("12 MHz").
+- An app name is shortened before its figure. App lines keep their place while no app is busy.
+- On a very small screen the size may go below 80%, down to 60%, so the whole dashboard fits.
+- A drive that Windows cannot name (eMMC, some RAID sets) counts as a normal one.
+- The program needs nothing else installed: the C++ runtime is built in, and system libraries are only loaded from the Windows folder.
 - Weather that cannot be updated stays for up to 2 more hours, then goes. A failed request is tried again after a minute.
 - Windows' counters for the CPU speed take about 1.5 seconds to load the first time, so the speed appears a moment after the rest.
 - Weather icons for fog, snow, showers and thunder are added in the same style; the mock-up had only the common ones.
@@ -165,18 +187,17 @@ No outside code is accepted without a written agreement, so the owner stays free
 - When a screen is unplugged the dashboard moves to one that is there, and goes back when it returns.
 
 ## Measured
-On Windows 11, 8 cores, 30 December 2026, with the PC about half busy:
+On Windows 11, 8 cores, 30 December 2026, over 20 seconds, with other programs busy:
 | | Target | Measured |
 | --- | --- | --- |
-| Size on disk | under 5 MB | 2.1 MB |
+| Size on disk | under 5 MB | 2.3 MB |
 | Memory (Task Manager) | under 30 MB | 9 MB in Nightmare |
-| CPU, Nightmare, in view | close to 0% | 0.25% of the whole CPU (20 ms a second on one core) |
+| CPU, Nightmare, in view | close to 0% | 0.2% of the whole CPU (14 to 16 ms a second on one core) |
 | CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits
 - Mac: live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.
-- Mac: drive speeds, RAM slots and connection type need checking on a real Mac. Apple chips have no RAM slots, so hide that there.
-- Some laptops with soldered memory report slots oddly. Hide the slots when the numbers make no sense.
+- Mac: drive speeds and connection type need checking on a real Mac.
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order

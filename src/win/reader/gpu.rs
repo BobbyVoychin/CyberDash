@@ -1,7 +1,7 @@
 //! The graphics card: use, memory, temperature and speed. The one with the most work is shown.
 
 use super::Want;
-use super::apps::{Apps, nice_name};
+use super::apps::{Apps, nice_name, two_most};
 use super::counters::Counters;
 use crate::model::{Section, part};
 use crate::readings::{self, Limits, Temperature};
@@ -19,6 +19,8 @@ struct Card {
 #[derive(Default)]
 pub struct Gpu {
     counters: Option<Counters>,
+    /// Tells when a card came or went, or its driver was updated.
+    factory: Option<IDXGIFactory1>,
     cards: Vec<Card>,
     /// Which card is shown, kept until another one is clearly busier.
     shown: usize,
@@ -58,12 +60,18 @@ impl Gpu {
                 self.cards.push(Card { luid: desc.AdapterLuid, name: card_name(&desc.Description), memory: desc.DedicatedVideoMemory });
             }
         }
+        self.factory = Some(factory);
         // the biggest card first
         self.cards.sort_by_key(|c| std::cmp::Reverse(c.memory));
         self.shown = 0;
     }
 
     pub fn read(&mut self, want: &Want, out: &mut readings::Gpu) {
+        if self.factory.as_ref().is_some_and(|f| !unsafe { f.IsCurrent() }.as_bool()) {
+            (self.factory, self.wait) = (None, 0);
+            self.cards.clear();
+            *out = readings::Gpu::default();
+        }
         if self.cards.is_empty() || self.counters.is_none() {
             if self.wait > 0 {
                 self.wait -= 1;
@@ -102,7 +110,7 @@ impl Gpu {
         // below half a GB it is only a small part of the RAM set aside for the card
         let own = card.memory >= 512 << 20;
         let mut memory = 0.0;
-        if want.part(Section::Gpu, part::FIGURE) {
+        if want.part(Section::Gpu, part::FIGURE) || want.part(Section::Gpu, part::SECOND) {
             c.each(if own { 1 } else { 2 }, |name, v| {
                 if parts(name).is_some_and(|p| p.1 == card.luid) {
                     memory += v;
@@ -113,21 +121,18 @@ impl Gpu {
         out.memory_gb = Some(gb(memory));
         out.total_gb = own.then(|| gb(card.memory as f64).round());
         out.name = Some(card.name.clone());
-        if want.part(Section::Gpu, part::FIRST) || want.part(Section::Gpu, part::FOURTH) {
-            let (temperature, hertz) = sensors(card.luid);
-            out.temperature = temperature.map(|celsius| Temperature { celsius, limits: Limits::CHIP });
-            out.ghz = hertz.map(|h| (h as f64 / 1e9) as f32);
+        if want.part(Section::Gpu, part::TEMPERATURE) || want.part(Section::Gpu, part::FOURTH) {
+            let (temperature, speed) = sensors(card.luid);
+            out.temperature = temperature.map(|celsius| Temperature::new(celsius, Limits::CHIP, out.temperature));
+            let ghz = |h: u64| (h as f64 / 1e9) as f32;
+            out.ghz = speed.map(|s| ghz(s.0));
+            out.max_ghz = speed.filter(|s| s.1 >= s.0).map(|s| ghz(s.1));
         }
     }
 
-    pub fn top(&self, apps: &Apps) -> Option<(String, f32)> {
-        let mut by_app: HashMap<String, f32> = HashMap::new();
-        for (id, v) in &self.by_process {
-            if let Some(file) = apps.file(*id) {
-                *by_app.entry(nice_name(file)).or_default() += v;
-            }
-        }
-        by_app.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, v)| (n, v.min(100.0)))
+    pub fn top(&self, apps: &Apps) -> [Option<(String, f32)>; 2] {
+        let used = self.by_process.iter().filter_map(|(id, v)| Some((nice_name(apps.file(*id)?), *v as f64)));
+        two_most(used).map(|a| a.map(|(n, v)| (n, (v as f32).min(100.0))))
     }
 }
 
@@ -140,8 +145,9 @@ fn card_name(wide: &[u16]) -> String {
     short.trim_end_matches(" Graphics").to_string()
 }
 
-/// Temperature and speed from the driver, the same source as Task Manager. No admin rights needed.
-fn sensors(luid: LUID) -> (Option<f32>, Option<u64>) {
+/// Temperature, and speed now and at most, from the driver, the same source as Task Manager.
+/// No admin rights needed.
+fn sensors(luid: LUID) -> (Option<f32>, Option<(u64, u64)>) {
     unsafe {
         let mut open = D3DKMT_OPENADAPTERFROMLUID { AdapterLuid: luid, hAdapter: 0 };
         if D3DKMTOpenAdapterFromLuid(&mut open).is_err() {
@@ -157,7 +163,7 @@ fn sensors(luid: LUID) -> (Option<f32>, Option<u64>) {
         let celsius = (ok && (10..1500).contains(&card.Temperature)).then_some(card.Temperature as f32 / 10.0);
         let mut chip = D3DKMT_NODE_PERFDATA::default();
         let ok = ask(KMTQAITYPE_NODEPERFDATA, &mut chip as *mut _ as _, size_of_val(&chip));
-        let hertz = (ok && chip.Frequency > 0).then_some(chip.Frequency);
+        let hertz = (ok && chip.Frequency > 0).then_some((chip.Frequency, chip.MaxFrequency));
         _ = D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: open.hAdapter });
         (celsius, hertz)
     }

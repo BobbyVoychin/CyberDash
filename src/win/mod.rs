@@ -1,6 +1,7 @@
 //! The Windows side: windows on the screen, mouse and keyboard, the tray icon and starting up.
 
 mod desktop;
+pub mod letters;
 mod panel;
 mod reader;
 mod spoken;
@@ -9,7 +10,7 @@ mod system;
 mod tray;
 mod web;
 
-use crate::model::Settings;
+use crate::model::{SIZES, Settings};
 use crate::readings::Readings;
 use crate::settings;
 use crate::ui::canvas::Art;
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use surface::Surface;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -48,6 +49,8 @@ const TIMER_SAVE: usize = 3;
 const CLASS: PCWSTR = w!("CyberDash");
 /// Space kept to the edge of the screen on the first start.
 const EDGE: i32 = 24;
+/// Percent. Below this the text cannot be read, so on a very small screen it may take more room.
+const SMALLEST: u16 = 60;
 
 /// The dashboard stays under other windows, except when always on top or when the desktop is shown.
 static FLOATS: AtomicBool = AtomicBool::new(false);
@@ -65,6 +68,8 @@ pub fn run() {
         }
     }
     unsafe {
+        // a file with the name of a Windows part, put beside the .exe, is never loaded
+        _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         // a separate settings file means a separate copy, for trying things out
         if path.is_none() {
             let only = CreateMutexW(None, false, w!("Local\\CyberDash"));
@@ -146,10 +151,14 @@ struct App {
     at: (i32, i32),
     size: (i32, i32),
     scale: f32,
+    /// The chosen size at the last drawing, and the largest one that fits now. In percent.
+    chosen: u16,
+    largest: u16,
     hints: Vec<dash::Hint>,
     spoken: spoken::Shared,
     /// Where the dashboard was taken hold of.
     held: Option<(i32, i32)>,
+    dragged: bool,
     pointer: Option<(f32, f32)>,
     tip: Option<(HWND, Surface)>,
     menu: Option<Panel>,
@@ -162,7 +171,11 @@ struct App {
 impl App {
     fn new(dash: HWND, settings: Settings, path: PathBuf) -> Self {
         App {
-            art: Art::new(),
+            art: {
+                let mut art = Art::new();
+                art.fonts.system = Some(letters::draw);
+                art
+            },
             reader: Reader::start(dash),
             settings,
             path,
@@ -173,9 +186,12 @@ impl App {
             at: (0, 0),
             size: (0, 0),
             scale: 1.0,
+            chosen: 0,
+            largest: 100,
             hints: Vec::new(),
             spoken: spoken::Spoken::new(dash, "CyberDash"),
             held: None,
+            dragged: false,
             pointer: None,
             tip: None,
             menu: None,
@@ -197,10 +213,6 @@ impl App {
         // moves it to its screen first, so the size of that screen is used
         unsafe { _ = SetWindowPos(self.dash, None, start.0, start.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
         self.draw();
-        if self.settings.place.is_none() {
-            self.at.0 = start.0 - self.size.0;
-            self.draw();
-        }
         unsafe { _ = ShowWindow(self.dash, SW_SHOWNOACTIVATE) };
         self.layer();
         self.tray.add();
@@ -208,8 +220,10 @@ impl App {
     }
 
     fn save(&mut self) {
-        if std::mem::take(&mut self.unsaved) {
-            _ = settings::save(&self.path, &self.settings);
+        if std::mem::take(&mut self.unsaved) && settings::save(&self.path, &self.settings).is_err() {
+            // something else holds the file or the disk is full: try again later
+            self.unsaved = true;
+            unsafe { SetTimer(Some(self.dash), TIMER_SAVE, 10_000, None) };
         }
     }
 
@@ -224,15 +238,41 @@ impl App {
     }
 
     fn draw(&mut self) {
-        let dpi = unsafe { GetDpiForWindow(self.dash) }.max(96);
-        self.scale = dpi as f32 / 96.0 * self.settings.size.scale();
+        let dpi = unsafe { GetDpiForWindow(self.dash) }.max(96) as f32 / 96.0;
+        // never more than nine tenths of its screen, whatever size was chosen
+        let area = desktop::work_area(self.settings.place.unwrap_or((0, 0)));
+        let fits = |room: i32, needs: f32| room as f32 * 0.9 / (needs * dpi) * 100.0;
+        let most = fits(area.bottom - area.top, dash::height(&self.settings, &self.now)).min(fits(area.right - area.left, dash::WIDTH));
+        self.largest = (most as u16).clamp(SMALLEST, *SIZES.end());
+        self.scale = dpi * self.settings.size.min(self.largest) as f32 / 100.0;
         let picture = dash::draw(&mut self.art, &self.settings, &self.now, self.scale);
         self.hints = picture.hints;
-        self.size = (picture.pixmap.width() as i32, picture.pixmap.height() as i32);
-        self.at = desktop::keep_visible(self.at, self.size);
+        let old = std::mem::replace(&mut self.size, (picture.pixmap.width() as i32, picture.pixmap.height() as i32));
+        if self.chosen != self.settings.size && old != (0, 0) {
+            self.keep_corner(old);
+        }
+        self.chosen = self.settings.size;
+        // away from its own place only while that is off the screen, and back when it is not
+        let home = self.settings.place.unwrap_or_else(|| {
+            let area = desktop::work_area((0, 0));
+            (area.right - EDGE - self.size.0, area.top + EDGE)
+        });
+        self.at = desktop::keep_visible(home, self.size);
         self.surface.show(self.dash, self.at, &picture.pixmap);
         let (at, size) = ((self.at.0 as f32, self.at.1 as f32), (self.size.0 as f32 / self.scale, self.size.1 as f32 / self.scale));
         spoken::update(&self.spoken, &picture.words, None, at, size, self.scale);
+    }
+
+    /// After a change of size, the corner nearest to the edges of the screen stays where it was.
+    fn keep_corner(&mut self, old: (i32, i32)) {
+        let area = desktop::work_area((self.at.0 + old.0 / 2, self.at.1 + old.1 / 2));
+        let Some(place) = &mut self.settings.place else { return };
+        if area.right - self.at.0 - old.0 < self.at.0 - area.left {
+            place.0 += old.0 - self.size.0;
+        }
+        if area.bottom - self.at.1 - old.1 < self.at.1 - area.top {
+            place.1 += old.1 - self.size.1;
+        }
     }
 
     /// Puts the dashboard on top or under everything else.
@@ -269,16 +309,18 @@ impl App {
             WM_LBUTTONDOWN => {
                 self.hide_tip();
                 self.close_menu();
-                self.held = Some(point(l));
+                (self.held, self.dragged) = (Some(point(l)), false);
                 unsafe { SetCapture(hwnd) };
             }
             WM_MOUSEMOVE => self.moved(point(l)),
             WM_LBUTTONUP | WM_CAPTURECHANGED => {
                 if self.held.take().is_some() {
                     unsafe { _ = ReleaseCapture() };
-                    self.settings.place = Some(self.at);
+                    if self.dragged {
+                        self.settings.place = Some(self.at);
+                        self.save_soon();
+                    }
                     self.draw(); // the new screen may have another scale
-                    self.save_soon();
                 }
             }
             WM_MOUSELEAVE => {
@@ -287,14 +329,14 @@ impl App {
             }
             WM_RBUTTONUP => {
                 self.hide_tip();
-                self.open_menu(desktop::pointer());
+                self.open_menu(None);
             }
             WM_GETOBJECT => return spoken::answer(&self.spoken, w, l),
-            WM_AGAIN => self.open_menu(desktop::pointer()),
+            WM_AGAIN => self.open_menu(None),
             WM_TRAY => match l.0 as u32 & 0xffff {
                 WM_CONTEXTMENU | NIN_SELECT | tray::NIN_KEYSELECT => {
                     let (x, y) = (w.0 as i16 as i32, (w.0 >> 16) as i16 as i32);
-                    self.open_menu((x, y));
+                    self.open_menu(Some((x, y)));
                 }
                 _ => {}
             },
@@ -325,8 +367,7 @@ impl App {
                 _ => return None,
             },
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
-                // back to its own place when that screen is there again
-                self.at = self.settings.place.unwrap_or(self.at);
+                // drawing also brings it back to its own place when that screen is there again
                 self.draw();
                 return None;
             }
@@ -343,16 +384,18 @@ impl App {
 
     fn new_readings(&mut self) {
         let covered = desktop::is_covered(self.dash);
+        let uncovered = self.covered && !covered;
         if covered != self.covered {
             self.covered = covered;
             self.tell_reader();
         }
         let now = self.reader.latest();
         // new drives or a first reading change the menu too
-        let menu_changes = self.menu.is_some() && now.sections() != self.now.sections();
+        let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
+        let menu_changes = self.menu.is_some() && names(&now) != names(&self.now);
         let same = now == self.now;
         self.now = now;
-        if !covered && !same && self.held.is_none() {
+        if !covered && (!same || uncovered) && self.held.is_none() {
             self.draw();
         }
         if menu_changes {
@@ -363,7 +406,9 @@ impl App {
     fn moved(&mut self, (x, y): (i32, i32)) {
         if let Some((hx, hy)) = self.held {
             let (px, py) = desktop::pointer();
-            self.at = desktop::keep_visible((px - hx, py - hy), self.size);
+            let to = desktop::keep_visible((px - hx, py - hy), self.size);
+            self.dragged |= to != self.at;
+            self.at = to;
             unsafe { _ = SetWindowPos(self.dash, None, self.at.0, self.at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
             return;
         }

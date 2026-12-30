@@ -12,18 +12,39 @@ const LONGEST_NAME: usize = 80;
 
 pub fn load(path: &Path) -> Settings {
     use std::io::Read;
-    let mut text = String::new();
-    let read = std::fs::File::open(path).and_then(|f| f.take(MOST_BYTES).read_to_string(&mut text));
-    if read.is_ok() { parse(&text) } else { Settings::default() }
+    for round in 0..3 {
+        let mut data = Vec::new();
+        match std::fs::File::open(path).and_then(|f| f.take(MOST_BYTES).read_to_end(&mut data)) {
+            Ok(_) => return parse(&decode(&data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+            // a virus scanner or a backup may hold the file for a moment
+            Err(_) if round < 2 => std::thread::sleep(std::time::Duration::from_millis(150)),
+            // keep what is there, since the next change writes a new file
+            Err(_) => _ = std::fs::copy(path, path.with_extension("old")),
+        }
+    }
+    Settings::default()
 }
 
-/// Writes a second file first, so a crash or a full disk never leaves half a file.
+/// Notepad can also save a text in other ways than the app does.
+fn decode(data: &[u8]) -> String {
+    match data {
+        [0xff, 0xfe, rest @ ..] => String::from_utf16_lossy(&rest.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()),
+        _ => String::from_utf8_lossy(data).into_owned(),
+    }
+}
+
+/// Writes a second file first, all the way to the disk, so a crash, a power cut or a full disk
+/// never leaves half a file.
 pub fn save(path: &Path, s: &Settings) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let fresh = path.with_extension("new");
-    std::fs::write(&fresh, write(s))?;
+    let mut file = std::fs::File::create(&fresh)?;
+    std::io::Write::write_all(&mut file, write(s).as_bytes())?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&fresh, path)
 }
 
@@ -45,7 +66,8 @@ pub fn parse(text: &str) -> Settings {
             "mode" => s.mode = index_of(&Mode::ALL, |m| m.title().into(), value).unwrap_or_default(),
             "theme" => s.theme = index_of(&Theme::ALL, |t| t.title().into(), value).unwrap_or_default(),
             "graphs" => s.span = index_of(&Span::ALL, |v| v.minutes().to_string(), value).unwrap_or_default(),
-            "size" => s.size = index_of(&Size::ALL, |v| v.title().into(), value).unwrap_or_default(),
+            "size" => s.size = value.parse::<u16>().map_or(100, |v| v.clamp(*SIZES.start(), *SIZES.end())),
+            "adapter" => s.adapter = pair(value).and_then(|(id, title)| Some((u128::from_str_radix(id, 16).ok()?, name(title)))).filter(|a| !a.1.is_empty()),
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
             "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))),
@@ -81,7 +103,10 @@ pub fn write(s: &Settings) -> String {
     line("mode", s.mode.title());
     line("theme", s.theme.title());
     line("graphs", &s.span.minutes().to_string());
-    line("size", s.size.title());
+    line("size", &s.size.to_string());
+    if let Some((id, title)) = &s.adapter {
+        line("adapter", &format!("{id:032x}, {title}"));
+    }
     line("transparency", &s.clear.to_string());
     line("on-top", if s.on_top { "yes" } else { "no" });
     if let Some((x, y)) = s.place {
@@ -143,13 +168,16 @@ mod tests {
 
     #[test]
     fn everything_survives_a_round_trip() {
-        let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: Size::Large, clear: 40, on_top: true, ..Default::default() };
+        let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, ..Default::default() };
         s.place = Some((-1200, 35));
         s.town = Town::new("Stoke-on-Trent, England", 53.0042, -2.1854);
         s.zone = Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into() });
         s.custom.insert(Section::Drive('D'), Rgb(0x00ff7f));
         s.toggle_detail(Section::Cpu, part::GRAPH);
         s.toggle_section(Section::Drive('C'));
+        s.toggle_section(Section::Extra('G'));
+        s.toggle_section(Section::Adapter(0x1234));
+        s.adapter = Some((0xabcd, "Ethernet 2, spare".into()));
         assert_eq!(parse(&write(&s)), s);
         assert_eq!(s.town.unwrap().lat, 53.0);
     }
@@ -157,11 +185,12 @@ mod tests {
     #[test]
     fn bad_lines_are_ignored() {
         let s = parse(
-            "\u{feff}mode = Tryhard\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\n\0",
+            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\n\0",
         );
         assert_eq!(s.mode, Mode::Tryhard);
         assert_eq!((s.clear, s.place, s.town.clone()), (15, None, None));
         assert!(s.custom.is_empty());
+        assert_eq!((s.size, s.adapter.clone()), (200, None));
         assert!(!s.has_detail(Section::Cpu, part::GRAPH));
         assert_eq!(s.shown.len(), 1);
     }
@@ -169,5 +198,14 @@ mod tests {
     #[test]
     fn a_missing_file_gives_the_first_start() {
         assert_eq!(load(Path::new("no such file")), Settings::default());
+    }
+
+    #[test]
+    fn a_file_saved_by_another_program_is_read_too() {
+        let wide: Vec<u8> = "\u{feff}town = 47.4, 8.5, Zürich".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(parse(&decode(&wide)).town.unwrap().name, "Zürich");
+        // the old Windows way of writing: one letter is lost, the rest is kept
+        let s = parse(&decode(b"mode = Tryhard\ntown = 47.4, 8.5, Z\xfcrich\non-top = yes"));
+        assert!(s.on_top && s.mode == Mode::Tryhard && s.town.is_some());
     }
 }

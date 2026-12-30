@@ -4,9 +4,10 @@ use super::spoken::Wish;
 use super::*;
 use crate::ui::about;
 use crate::ui::canvas::{Area, Art, Canvas, Rgb};
-use crate::ui::menu::{self, After, Menu};
+use crate::ui::menu::{self, After, Menu, Step};
 use crate::ui::text::Weight;
 use crate::ui::widgets::{self, Action, Move, Role, Widget};
+use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 pub struct Panel {
@@ -15,6 +16,9 @@ pub struct Panel {
     kind: Kind,
     /// Left top corner of the panel itself, without the room for its shadow.
     at: (i32, i32),
+    /// Stays beside the dashboard, not where the pointer was.
+    beside: bool,
+    last_press: Option<(Action, Instant)>,
     scale: f32,
     pressed: Option<Action>,
     held: Option<(i32, i32)>,
@@ -29,6 +33,7 @@ enum Kind {
 
 impl Drop for Panel {
     fn drop(&mut self) {
+        spoken::close(&self.spoken);
         unsafe { _ = DestroyWindow(self.hwnd) };
     }
 }
@@ -39,7 +44,19 @@ impl Panel {
         let hwnd = make_window(title, extra)?;
         unsafe { _ = SetWindowPos(hwnd, None, at.0, at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
         let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
-        Some(Panel { hwnd, surface: Surface::new(), kind, at, scale, pressed: None, held: None, tracking: false, spoken: spoken::Spoken::new(hwnd, name) })
+        Some(Panel {
+            hwnd,
+            surface: Surface::new(),
+            kind,
+            at,
+            beside: false,
+            last_press: None,
+            scale,
+            pressed: None,
+            held: None,
+            tracking: false,
+            spoken: spoken::Spoken::new(hwnd, name),
+        })
     }
 
     pub fn menu(&mut self) -> Option<&mut Menu> {
@@ -91,10 +108,14 @@ impl Panel {
 }
 
 impl App {
-    pub fn open_menu(&mut self, at: (i32, i32)) {
+    /// Opens beside the dashboard, or at a point such as the icon beside the clock.
+    pub fn open_menu(&mut self, at: Option<(i32, i32)>) {
         self.close_menu();
         let menu = Menu::new(system::starts_with_computer());
-        self.menu = Panel::new(Kind::Menu(Box::new(menu)), at, w!("CyberDash menu"), WS_EX_TOPMOST);
+        self.menu = Panel::new(Kind::Menu(Box::new(menu)), at.unwrap_or(self.at), w!("CyberDash menu"), WS_EX_TOPMOST);
+        if let Some(p) = &mut self.menu {
+            p.beside = at.is_none();
+        }
         self.draw_menu();
         self.show_panel(true);
     }
@@ -119,10 +140,15 @@ impl App {
         let gap = (8.0 * p.scale) as i32;
         let room = RECT { left: area.left + gap, top: area.top + gap, right: area.right - gap, bottom: area.bottom - gap };
         let most = (room.bottom - room.top) as f32 / p.scale;
-        let sections = self.now.sections();
         let Kind::Menu(m) = &mut p.kind else { return };
-        let picture = m.draw(&mut self.art, &self.settings, &sections, p.scale, most);
+        m.largest = self.largest;
+        let picture = m.draw(&mut self.art, &self.settings, &self.now, p.scale, most);
         let size = ((menu::WIDTH * p.scale) as i32, (m.seen * p.scale) as i32);
+        // stays still under the pointer while the size slider moves
+        if p.beside && p.pressed != Some(Action::Size) {
+            let dash = RECT { left: self.at.0, top: self.at.1, right: self.at.0 + self.size.0, bottom: self.at.1 + self.size.1 };
+            p.at = desktop::beside(dash, size, gap, room);
+        }
         let at = desktop::fit(p.at, size, room);
         let margin = (menu::MARGIN * p.scale).round() as i32;
         p.at.0 = at.0;
@@ -180,6 +206,11 @@ impl App {
             }
             WM_LBUTTONDOWN => self.panel_pressed(menu, point(l)),
             WM_LBUTTONUP => self.panel_released(menu, point(l)),
+            // something else took the mouse, such as the lock screen
+            WM_CAPTURECHANGED => {
+                let p = self.panel(menu)?;
+                (p.held, p.pressed) = (None, None);
+            }
             WM_RBUTTONDOWN if menu => {
                 let p = self.panel(menu)?;
                 let ((x, y), (pw, ph)) = (p.inside(point(l)), p.size());
@@ -226,7 +257,6 @@ impl App {
     }
 
     fn panel_moved(&mut self, menu: bool, at: (i32, i32)) {
-        let sections = self.now.sections();
         let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
         if !p.tracking {
             let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: p.hwnd, dwHoverTime: 0 };
@@ -240,10 +270,10 @@ impl App {
             return;
         }
         if let (Some(a), Kind::Menu(m)) = (p.pressed.clone(), &mut p.kind)
-            && m.drag(&a, x, y, &mut self.settings, &sections)
+            && m.drag(&a, x, y, &mut self.settings, &self.now)
         {
-            self.draw_menu();
             self.changed();
+            self.draw_menu();
             return;
         }
         let under = p.under(x, y);
@@ -257,7 +287,6 @@ impl App {
     }
 
     fn panel_pressed(&mut self, menu: bool, at: (i32, i32)) {
-        let sections = self.now.sections();
         let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
         let ((x, y), (pw, ph)) = (p.inside(at), p.size());
         if x < 0.0 || y < 0.0 || x > pw || y > ph {
@@ -275,10 +304,18 @@ impl App {
         }
         let pressed = p.pressed.clone();
         *p.focus() = pressed.clone();
+        let quick = Duration::from_millis(unsafe { GetDoubleClickTime() } as u64);
+        let before = std::mem::replace(&mut p.last_press, pressed.clone().map(|a| (a, Instant::now())));
+        let twice = before.is_some_and(|(a, t)| Some(&a) == pressed.as_ref() && t.elapsed() < quick);
         if let Kind::Menu(m) = &mut p.kind {
             m.keyboard = false;
-            if let Some(a) = &pressed
-                && m.drag(a, x, y, &mut self.settings, &sections)
+            if twice && pressed == Some(Action::Size) {
+                // a double click goes back to the normal size
+                p.pressed = None;
+                m.set(&Action::Size, 100.0, &mut self.settings, &self.now);
+                self.changed();
+            } else if let Some(a) = &pressed
+                && m.drag(a, x, y, &mut self.settings, &self.now)
             {
                 self.changed();
             }
@@ -292,8 +329,11 @@ impl App {
         p.held = None;
         let (x, y) = p.inside(at);
         let pressed = p.pressed.take();
+        let resized = pressed == Some(Action::Size);
         if let Some(a) = pressed.filter(|a| p.under(x, y).as_ref() == Some(a)) {
             self.act(menu, &a);
+        } else if resized {
+            self.draw_menu();
         }
     }
 
@@ -301,12 +341,11 @@ impl App {
         if !menu {
             return self.act_about(a);
         }
-        let sections = self.now.sections();
         let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
         if matches!(a, Action::TownBox | Action::ZoneBox | Action::ColourCode) {
             m.focus = Some(a.clone());
         }
-        match m.act(a, &mut self.settings, &sections) {
+        match m.act(a, &mut self.settings, &self.now) {
             After::Changed => self.changed(),
             After::Redraw => {}
             After::FindTown(name) => self.reader.find_town(name),
@@ -315,6 +354,8 @@ impl App {
                     m.start_with_computer = !on;
                 }
             }
+            After::Mail { idea } => self.write_mail(idea),
+            After::CopyAddress => system::copy(about::SUPPORT),
             After::About => {
                 self.close_menu();
                 return self.open_about();
@@ -324,9 +365,12 @@ impl App {
         self.draw_menu();
     }
 
+    fn write_mail(&self, idea: bool) {
+        system::open(&about::mail(idea, &system::windows_name(), self.settings.mode.title()));
+    }
+
     /// Does what a screen reader asked for.
     fn grant(&mut self, menu: bool, wish: Wish) {
-        let sections = self.now.sections();
         let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
         match wish {
             Wish::Press(a) => return self.act(menu, &a),
@@ -341,19 +385,15 @@ impl App {
                 let Some(m) = p.menu() else { return };
                 m.focus = Some(a);
                 for _ in 0..128 {
-                    m.write(None, &mut self.settings, &sections);
+                    m.write(None, &mut self.settings, &self.now);
                 }
                 return self.typed(Some(&text));
             }
             Wish::Number(a, to) => {
-                let Some(m) = p.menu().filter(|_| a == Action::Transparency) else { return };
-                for _ in 0..20 {
-                    let off = to - self.settings.clear as f64;
-                    if off.abs() < 2.5 || !m.nudge(&a, off > 0.0, &mut self.settings, &sections) {
-                        break;
-                    }
+                let Some(m) = p.menu() else { return };
+                if m.set(&a, to as f32, &mut self.settings, &self.now) {
+                    self.changed();
                 }
-                self.changed();
             }
         }
         self.draw_panel(menu);
@@ -369,6 +409,7 @@ impl App {
                 self.save();
                 system::open(&self.path.to_string_lossy());
             }
+            Action::GetHelp => self.write_mail(false),
             Action::CopyDetails => system::copy(&about::details(&system::windows_name())),
             Action::Close => self.about = None,
             _ => {}
@@ -377,12 +418,11 @@ impl App {
 
     /// Text for the box that has the focus, or nothing to remove the last letter.
     fn typed(&mut self, text: Option<&str>) {
-        let sections = self.now.sections();
         let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
         if !m.is_typing() {
             return;
         }
-        let changed = m.write(text, &mut self.settings, &sections);
+        let changed = m.write(text, &mut self.settings, &self.now);
         if m.focus == Some(Action::ZoneBox) {
             if self.zones.is_empty() {
                 self.zones = system::cities();
@@ -396,7 +436,6 @@ impl App {
     }
 
     fn panel_key(&mut self, menu: bool, key: VIRTUAL_KEY) -> Option<LRESULT> {
-        let sections = self.now.sections();
         let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
         let p = if menu { self.menu.as_mut()? } else { self.about.as_mut()? };
         let focus = p.focus().clone();
@@ -408,10 +447,18 @@ impl App {
                 return Some(LRESULT(0));
             }
             VK_TAB => widgets::tab(p.widgets(), focus.as_ref(), if held(VK_SHIFT) { Move::Back } else { Move::Next }),
-            VK_LEFT | VK_RIGHT if role == Some(Role::Slider) => {
+            VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT | VK_HOME | VK_END if role == Some(Role::Slider) => {
                 let f = focus?;
+                let step = match key {
+                    VK_LEFT => Step::Less,
+                    VK_RIGHT => Step::More,
+                    VK_PRIOR => Step::MuchMore,
+                    VK_NEXT => Step::MuchLess,
+                    VK_HOME => Step::Least,
+                    _ => Step::Most,
+                };
                 if let Kind::Menu(m) = &mut p.kind
-                    && m.nudge(&f, key == VK_RIGHT, &mut self.settings, &sections)
+                    && m.nudge(&f, step, &mut self.settings, &self.now)
                 {
                     self.changed();
                     self.draw_menu();

@@ -143,6 +143,85 @@ static FOG: &[Shape] = &[
     c(Ink::Solid, 0xc3cde2, "M7 13.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 6.200a3.700 3.700 0 01-.5 7.300z"),
     c(Ink::Line(1.8), 0x9aa6c0, "M5 17h14M7.500 20.500h9"),
 ];
+static SSD: &[Shape] = &[
+    s(Ink::Tint, "M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"),
+    s(Ink::Solid, "M8.500 6.500h7v4.500h-7z"),
+    s(Ink::Line(1.5), "M9 17.500h6"),
+];
+static NVME: &[Shape] = &[
+    s(Ink::Tint, "M3.500 8h17a1.500 1.500 0 011.500 1.500v5a1.500 1.500 0 01-1.500 1.500h-17A1.500 1.500 0 012 14.500v-5A1.500 1.500 0 013.500 8z"),
+    s(Ink::Line(1.5), "M3.500 8h17a1.500 1.500 0 011.500 1.500v5a1.500 1.500 0 01-1.500 1.500h-17A1.500 1.500 0 012 14.500v-5A1.500 1.500 0 013.500 8z"),
+    s(Ink::Solid, "M9 10.300h3.800v3.400H9zM14.700 10.300h3.800v3.400h-3.800z"),
+    s(Ink::Line(1.2), "M5 10.500v3M7 10.500v3"),
+];
+static HARD_DISK: &[Shape] = &[
+    s(Ink::Tint, "M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M7.8 9.8A4.2 4.2 0 1 0 16.2 9.8A4.2 4.2 0 1 0 7.8 9.8Z"),
+    s(Ink::Solid, "M10.8 9.8A1.2 1.2 0 1 0 13.2 9.8A1.2 1.2 0 1 0 10.8 9.8Z"),
+    s(Ink::Line(1.5), "M8.500 18l4.500-3.500"),
+];
+static EXTERNAL: &[Shape] = &[
+    s(Ink::Tint, "M4.500 3h8a2 2 0 012 2v11a2 2 0 01-2 2h-8a2 2 0 01-2-2V5a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M4.500 3h8a2 2 0 012 2v11a2 2 0 01-2 2h-8a2 2 0 01-2-2V5a2 2 0 012-2zM8.500 18v1.200a2 2 0 002 2h7.300a2 2 0 002-2V12"),
+    s(Ink::Solid, "M7.3 14A1.2 1.2 0 1 0 9.7 14A1.2 1.2 0 1 0 7.3 14ZM17.500 7.500H22V12h-4.500z"),
+    s(Ink::Line(1.5), "M6 6.500h5M18.700 7.500V5M20.800 7.500V5"),
+];
+static FLASH: &[Shape] = &[
+    s(Ink::Tint, "M7.500 9h9v10a2.500 2.500 0 01-2.500 2.500h-4A2.500 2.500 0 017.500 19z"),
+    s(Ink::Line(1.5), "M7.500 9h9v10a2.500 2.500 0 01-2.500 2.500h-4A2.500 2.500 0 017.500 19zM9 9V2.800h6V9"),
+    s(Ink::Solid, "M10.500 5h1.100v1.600h-1.100zM12.400 5h1.100v1.600h-1.100z"),
+    s(Ink::Line(1.5), "M12 13v4.500"),
+];
+static CARD: &[Shape] = &[
+    s(Ink::Tint, "M9 3h8a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V7z"),
+    s(Ink::Line(1.5), "M9 3h8a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V7z"),
+    s(Ink::Line(1.5), "M10 6v3.500M13 6v3.500M16 6v3.500"),
+    s(Ink::Solid, "M8.500 14h7v3.500h-7z"),
+];
+static DISC: &[Shape] = &[
+    s(Ink::Tint, "M2.5 12A9.5 9.5 0 1 0 21.5 12A9.5 9.5 0 1 0 2.5 12Z"),
+    s(Ink::Line(1.5), "M2.5 12A9.5 9.5 0 1 0 21.5 12A9.5 9.5 0 1 0 2.5 12ZM9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12Z"),
+    s(Ink::Line(1.5), "M12 5.800a6.200 6.200 0 016.200 6.200M12 18.200A6.200 6.200 0 015.800 12"),
+];
+static NET_DRIVE: &[Shape] = &[
+    s(Ink::Tint, "M5 3.500h14a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M5 3.500h14a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zM12 12.500v4.500M3 19.200h6.800M14.200 19.200H21M6.500 8h5"),
+    s(Ink::Solid, "M15.8 8A1.2 1.2 0 1 0 18.2 8A1.2 1.2 0 1 0 15.8 8ZM9.8 19.2A2.2 2.2 0 1 0 14.2 19.2A2.2 2.2 0 1 0 9.8 19.2Z"),
+];
+static CLOUD_DRIVE: &[Shape] = &[
+    s(Ink::Tint, "M7 19a4.700 4.700 0 01-.3-9.400 6.200 6.200 0 0111.700 1.300A4.100 4.100 0 0118 19z"),
+    s(Ink::Line(1.5), "M7 19a4.700 4.700 0 01-.3-9.400 6.200 6.200 0 0111.700 1.300A4.100 4.100 0 0118 19z"),
+    s(Ink::Line(1.5), "M7.500 15h5"),
+    s(Ink::Solid, "M15.3 15A1.2 1.2 0 1 0 17.7 15A1.2 1.2 0 1 0 15.3 15Z"),
+];
+static VIRTUAL: &[Shape] = &[
+    s(Ink::Tint, "M9 8h10a2 2 0 012 2v9a2 2 0 01-2 2H9a2 2 0 01-2-2v-9a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M9 8h10a2 2 0 012 2v9a2 2 0 01-2 2H9a2 2 0 01-2-2v-9a2 2 0 012-2zM3 15.500V5.500a2.500 2.500 0 012.500-2.500H16"),
+    s(Ink::Line(1.5), "M10.500 17h3.500"),
+    s(Ink::Solid, "M16 17A1.2 1.2 0 1 0 18.4 17A1.2 1.2 0 1 0 16 17Z"),
+];
+static ETHERNET: &[Shape] = &[
+    s(Ink::Tint, "M5 3.500h14a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2v-13a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M5 3.500h14a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2v-13a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M7 16.800v-6h2.300V7.700h5.400v3.100H17v6z"),
+    s(Ink::Line(1.3), "M9.800 16.500V14M12 16.500V14M14.200 16.500V14"),
+];
+static VPN: &[Shape] = &[
+    s(Ink::Tint, "M12 2.800l7.500 2.800v5.900c0 4.500-3 8-7.500 9.700-4.500-1.700-7.500-5.200-7.500-9.700V5.600z"),
+    s(Ink::Line(1.5), "M12 2.800l7.500 2.800v5.900c0 4.500-3 8-7.500 9.700-4.500-1.700-7.500-5.200-7.500-9.700V5.600z"),
+    s(Ink::Line(1.7), "M8.700 12l2.400 2.400 4.300-4.800"),
+];
+static MOBILE: &[Shape] = &[
+    s(Ink::Tint, "M3 16h3.500v4.500H3zM8 12h3.500v8.500H8zM13 7.700h3.500v12.800H13zM18 3.500h3.500v17H18z"),
+    s(Ink::Solid, "M3 16h3.500v4.500H3zM8 12h3.500v8.500H8zM13 7.700h3.500v12.800H13z"),
+];
+static HELP: &[Shape] = &[
+    s(Ink::Line(1.5), "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"),
+    s(Ink::Line(1.6), "M9.300 9.600a2.700 2.700 0 114.500 2c-.9.800-1.800 1.200-1.800 2.500"),
+    s(Ink::Line(2.0), "M12 17v.1"),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Icon {
@@ -174,10 +253,24 @@ pub enum Icon {
     Snow,
     Storm,
     Fog,
+    Ssd,
+    Nvme,
+    HardDisk,
+    External,
+    Flash,
+    Card,
+    Disc,
+    NetDrive,
+    CloudDrive,
+    Virtual,
+    Ethernet,
+    Vpn,
+    Mobile,
+    Help,
 }
 
 impl Icon {
-    pub const COUNT: usize = 28;
+    pub const COUNT: usize = 42;
 
     #[cfg(test)]
     pub const ALL: [Icon; Self::COUNT] = [
@@ -209,6 +302,20 @@ impl Icon {
         Icon::Snow,
         Icon::Storm,
         Icon::Fog,
+        Icon::Ssd,
+        Icon::Nvme,
+        Icon::HardDisk,
+        Icon::External,
+        Icon::Flash,
+        Icon::Card,
+        Icon::Disc,
+        Icon::NetDrive,
+        Icon::CloudDrive,
+        Icon::Virtual,
+        Icon::Ethernet,
+        Icon::Vpn,
+        Icon::Mobile,
+        Icon::Help,
     ];
 
     pub fn shapes(self) -> &'static [Shape] {
@@ -241,6 +348,20 @@ impl Icon {
             Icon::Snow => SNOW,
             Icon::Storm => STORM,
             Icon::Fog => FOG,
+            Icon::Ssd => SSD,
+            Icon::Nvme => NVME,
+            Icon::HardDisk => HARD_DISK,
+            Icon::External => EXTERNAL,
+            Icon::Flash => FLASH,
+            Icon::Card => CARD,
+            Icon::Disc => DISC,
+            Icon::NetDrive => NET_DRIVE,
+            Icon::CloudDrive => CLOUD_DRIVE,
+            Icon::Virtual => VIRTUAL,
+            Icon::Ethernet => ETHERNET,
+            Icon::Vpn => VPN,
+            Icon::Mobile => MOBILE,
+            Icon::Help => HELP,
         }
     }
 }

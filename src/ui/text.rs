@@ -1,4 +1,5 @@
-//! Letters: measured and drawn from the bundled Ubuntu font.
+//! Letters: measured and drawn from the bundled Ubuntu font. Text with letters it does not have,
+//! such as Chinese or Arabic, is drawn by the system.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,6 +12,10 @@ pub enum Weight {
     Regular,
     Medium,
 }
+
+/// Draws a whole text in a font of the system: its width, and its ink from the start of the line.
+/// The size is in pixels.
+pub type System = fn(text: &str, medium: bool, size: f32) -> Option<(f32, Glyph)>;
 
 /// One letter as a small grid of ink, 0 to 255.
 pub struct Glyph {
@@ -31,12 +36,20 @@ struct Font {
 pub struct Fonts {
     fonts: [Font; 3],
     glyphs: HashMap<(Weight, u16, u32, u8), Rc<Glyph>>,
+    pub system: Option<System>,
+    /// Texts drawn by the system.
+    foreign: RefCell<HashMap<(String, bool, u32), Option<Foreign>>>,
 }
+
+type Foreign = (f32, Rc<Glyph>);
 
 /// Letters start on a quarter of a pixel, so spacing stays even.
 const STEPS: f32 = 4.0;
 /// Enough for every size on screen; cleared when the size of the dashboard changes a lot.
 const MOST_GLYPHS: usize = 1500;
+const MOST_FOREIGN: usize = 200;
+/// Text is measured at this size, so its width does not depend on the screen.
+const MEASURE: f32 = 64.0;
 
 impl Fonts {
     pub fn new() -> Self {
@@ -55,10 +68,32 @@ impl Fonts {
                 load(include_bytes!("../../assets/fonts/Ubuntu-Medium.ttf")),
             ],
             glyphs: HashMap::new(),
+            system: None,
+            foreign: RefCell::default(),
         }
     }
 
+    /// Has letters the bundled font does not have.
+    fn is_foreign(&self, text: &str) -> bool {
+        self.system.is_some() && !text.is_ascii() && text.chars().any(|c| !matches!(c, '↓' | '↑') && self.fonts[1].face.glyph_index(c).is_none())
+    }
+
+    fn by_system(&self, text: &str, weight: Weight, size: f32) -> Option<Foreign> {
+        let medium = weight == Weight::Medium;
+        let mut all = self.foreign.borrow_mut();
+        if all.len() > MOST_FOREIGN {
+            all.clear();
+        }
+        let draw = || self.system.and_then(|f| f(text, medium, size)).map(|(w, g)| (w, Rc::new(g)));
+        all.entry((text.into(), medium, size.to_bits())).or_insert_with(draw).clone()
+    }
+
     pub fn width(&self, text: &str, weight: Weight, size: f32) -> f32 {
+        if self.is_foreign(text)
+            && let Some((w, _)) = self.by_system(text, weight, MEASURE)
+        {
+            return w * size / MEASURE;
+        }
         let mut x = 0.0;
         self.walk(text, weight, |_, _, end| x = end);
         x * size
@@ -83,6 +118,12 @@ impl Fonts {
 
     /// Letters to draw at `size` pixels: (whole pixel position, letter). `x` may be a fraction.
     pub fn place(&mut self, text: &str, weight: Weight, size: f32, x: f32, spacing: f32, out: &mut Vec<(i32, Rc<Glyph>)>) {
+        if self.is_foreign(text)
+            && let Some((_, glyph)) = self.by_system(text, weight, size)
+        {
+            out.push((x.round() as i32, glyph));
+            return;
+        }
         let mut spots = Vec::with_capacity(text.len());
         let mut n = 0.0;
         self.walk(text, weight, |id, at, _| {
@@ -331,6 +372,18 @@ mod tests {
         let half = |g: &Glyph| g.ink[..g.ink.len() / 2].iter().map(|v| *v as u32).sum::<u32>();
         assert!(half(&out[0].1) < half(&out[1].1));
         assert!(out.iter().all(|g| g.1.ink.contains(&255)));
+    }
+
+    #[test]
+    fn letters_the_font_lacks_come_from_the_system() {
+        let mut f = Fonts::new();
+        f.system = Some(|t, _, size| Some((t.chars().count() as f32 * size, Glyph { left: 0, top: 0, width: 1, height: 1, ink: vec![255] })));
+        assert_eq!(f.width("水曜日", Weight::Regular, 10.0), 30.0);
+        assert_eq!(f.fit("水曜日水曜日", Weight::Regular, 10.0, 45.0), "水曜日…");
+        let (own, mut out) = (Fonts::new().width("Мадрид, Zürich", Weight::Regular, 10.0), Vec::new());
+        assert_eq!(f.width("Мадрид, Zürich", Weight::Regular, 10.0), own, "the bundled font has these");
+        f.place("水曜日", Weight::Regular, 10.0, 3.4, 0.0, &mut out);
+        assert_eq!((out.len(), out[0].0), (1, 3));
     }
 
     #[test]

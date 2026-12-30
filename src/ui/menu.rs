@@ -5,6 +5,7 @@ use super::icons::Icon;
 use super::text::Weight::{self, *};
 use super::widgets::*;
 use crate::model::*;
+use crate::readings::{Link, Readings};
 use crate::settings;
 use tiny_skia::Pixmap;
 
@@ -36,6 +37,43 @@ pub struct Menu {
     pub code: String,
     hue: f32,
     pub start_with_computer: bool,
+    /// Largest size that fits on this screen, in percent.
+    pub largest: u16,
+    pub adapters: bool,
+    pub more_drives: bool,
+    pub more_networks: bool,
+    pub help: bool,
+}
+
+/// One press of a key on a slider.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    Less,
+    More,
+    MuchLess,
+    MuchMore,
+    Least,
+    Most,
+}
+
+impl Step {
+    /// The new value, for small and big steps of this size.
+    fn from(self, v: f32, small: f32, big: f32, least: f32, most: f32) -> f32 {
+        match self {
+            Step::Less => v - small,
+            Step::More => v + small,
+            Step::MuchLess => v - big,
+            Step::MuchMore => v + big,
+            Step::Least => least,
+            Step::Most => most,
+        }
+        .clamp(least, most)
+    }
+}
+
+/// What can have its own colour: the hardware that is shown by itself or was switched on.
+fn paintable(s: &Settings, now: &Readings) -> Vec<Section> {
+    now.sections().into_iter().filter(|x| x.is_hardware() && (!x.is_extra() || s.has(*x))).collect()
 }
 
 /// What the caller has to do after a click.
@@ -47,6 +85,11 @@ pub enum After {
     Redraw,
     FindTown(String),
     StartWithComputer(bool),
+    /// An email in the user's own program: a new idea, or a call for help.
+    Mail {
+        idea: bool,
+    },
+    CopyAddress,
     About,
     Quit,
 }
@@ -72,12 +115,17 @@ impl Menu {
             code: String::new(),
             hue: 0.5,
             start_with_computer,
+            largest: *SIZES.end(),
+            adapters: false,
+            more_drives: false,
+            more_networks: false,
+            help: false,
         }
     }
 
     /// `most` is the height that fits on the screen.
-    pub fn draw(&mut self, art: &mut Art, s: &Settings, sections: &[Section], scale: f32, most: f32) -> Pixmap {
-        let mut measure = Page { c: None, m: self, s, sections, widgets: Vec::new() };
+    pub fn draw(&mut self, art: &mut Art, s: &Settings, now: &Readings, scale: f32, most: f32) -> Pixmap {
+        let mut measure = Page { c: None, m: self, s, now, widgets: Vec::new() };
         let full = measure.all();
         self.full = full;
         self.seen = full.min(most);
@@ -93,7 +141,7 @@ impl Menu {
             c.clip(Area::new(MARGIN + 1.0, MARGIN + 1.0, WIDTH - 2.0, self.seen - 2.0));
         }
         c.offset = (MARGIN, MARGIN - self.scroll);
-        let mut page = Page { c: Some(c), m: self, s, sections, widgets: Vec::new() };
+        let mut page = Page { c: Some(c), m: self, s, now, widgets: Vec::new() };
         page.all();
         let Page { c, widgets, .. } = page;
         let mut c = c.expect("set above");
@@ -131,49 +179,72 @@ impl Menu {
         self.scroll = self.scroll.clamp(0.0, (self.full - self.seen).max(0.0));
     }
 
-    fn paint(&mut self, s: &mut Settings, sections: &[Section], c: Rgb) {
+    fn paint(&mut self, s: &mut Settings, now: &Readings, c: Rgb) {
         match self.colour_for {
             Some(one) => _ = s.custom.insert(one, c),
-            None => sections.iter().filter(|s| s.is_hardware()).for_each(|&one| _ = s.custom.insert(one, c)),
+            None => paintable(s, now).into_iter().for_each(|one| _ = s.custom.insert(one, c)),
         }
         self.code = format!("{:06x}", c.0);
     }
 
-    fn current(&self, s: &Settings, sections: &[Section]) -> Option<Rgb> {
+    fn current(&self, s: &Settings, now: &Readings) -> Option<Rgb> {
         match self.colour_for {
             Some(one) => Some(s.custom_colour(one)),
             None => {
-                let mut all = sections.iter().filter(|s| s.is_hardware()).map(|&x| s.custom_colour(x));
+                let mut all = paintable(s, now).into_iter().map(|x| s.custom_colour(x));
                 let first = all.next()?;
                 all.all(|c| c == first).then_some(first)
             }
         }
     }
 
-    fn sync_picker(&mut self, s: &Settings, sections: &[Section]) {
-        let c = self.current(s, sections).unwrap_or(Rgb(0x42c6eb));
+    fn sync_picker(&mut self, s: &Settings, now: &Readings) {
+        let c = self.current(s, now).unwrap_or(Rgb(0x42c6eb));
         self.code = format!("{:06x}", c.0);
         self.hue = to_hsv(c).0;
     }
 
-    pub fn act(&mut self, a: &Action, s: &mut Settings, sections: &[Section]) -> After {
+    pub fn act(&mut self, a: &Action, s: &mut Settings, now: &Readings) -> After {
         match a {
-            Action::Mode(m) => s.set_mode(*m, sections),
+            Action::Mode(m) => s.set_mode(*m, &now.sections()),
             Action::Section(x) => s.toggle_section(*x),
             Action::Detail(x, d) => s.toggle_detail(*x, *d),
             Action::Theme(t) => {
-                s.set_theme(*t, sections);
+                s.set_theme(*t, &now.sections());
                 if *t == Theme::Custom {
                     self.open = None;
                 }
-                self.sync_picker(s, sections);
+                self.sync_picker(s, now);
             }
             Action::Colour(c) => {
-                self.paint(s, sections, *c);
+                self.paint(s, now, *c);
                 self.picker = false;
             }
             Action::Span(v) => s.span = *v,
-            Action::Size(v) => s.size = *v,
+            Action::UseAdapter(id) => {
+                let title = |id: u128| [&now.net].into_iter().chain(&now.adapters).find(|n| n.id == id).map(|n| n.title.clone());
+                s.adapter = id.and_then(|id| Some((id, title(id)?)));
+                self.adapters = false;
+            }
+            Action::Adapters => {
+                self.adapters = !self.adapters;
+                return After::Redraw;
+            }
+            Action::More(Group::Drives) => {
+                self.more_drives = !self.more_drives;
+                return After::Redraw;
+            }
+            Action::More(Group::Networks) => {
+                self.more_networks = !self.more_networks;
+                return After::Redraw;
+            }
+            Action::Help => {
+                self.help = !self.help;
+                return After::Redraw;
+            }
+            Action::GetHelp => return After::Mail { idea: false },
+            Action::Suggest => return After::Mail { idea: true },
+            Action::CopyAddress => return After::CopyAddress,
             Action::OnTop => s.on_top = !s.on_top,
             Action::Town(i) => {
                 if let Some(t) = self.towns.get(*i) {
@@ -196,12 +267,12 @@ impl Menu {
             }
             Action::ColourFor(x) => {
                 self.colour_for = *x;
-                self.sync_picker(s, sections);
+                self.sync_picker(s, now);
                 return After::Redraw;
             }
             Action::AnyColour => {
                 self.picker = !self.picker;
-                self.sync_picker(s, sections);
+                self.sync_picker(s, now);
                 return After::Redraw;
             }
             Action::FindTown if self.town_text.trim().chars().count() > 1 => {
@@ -221,7 +292,7 @@ impl Menu {
     }
 
     /// Pressing or dragging on a slider or on the colour picker. Returns false for anything else.
-    pub fn drag(&mut self, a: &Action, x: f32, y: f32, s: &mut Settings, sections: &[Section]) -> bool {
+    pub fn drag(&mut self, a: &Action, x: f32, y: f32, s: &mut Settings, now: &Readings) -> bool {
         let Some(area) = self.find(a).map(|w| w.area) else { return false };
         let part = |v: f32, from: f32, size: f32| ((v - from) / size).clamp(0.0, 1.0);
         let (px, py) = (part(x, area.x, area.w), part(y + self.scroll, area.y, area.h));
@@ -230,29 +301,60 @@ impl Menu {
                 let v = part(x, area.x + 8.0, area.w - 16.0) * 90.0;
                 s.clear = ((v / 5.0).round() * 5.0) as u8;
             }
-            Action::Shade => self.paint(s, sections, hsv(self.hue, px, 1.0 - py)),
+            Action::Size => {
+                let (least, most) = (*SIZES.start() as f32, *SIZES.end() as f32);
+                let v = least + part(x, area.x + 8.0, area.w - 16.0) * (most - least);
+                s.size = round_size(v).min(self.largest.max(*SIZES.start()));
+            }
+            Action::Shade => self.paint(s, now, hsv(self.hue, px, 1.0 - py)),
             Action::Hue => {
                 self.hue = px.min(0.999);
-                let (_, sat, v) = to_hsv(self.current(s, sections).unwrap_or(Rgb(0x42c6eb)));
-                self.paint(s, sections, hsv(self.hue, sat.max(0.05), v.max(0.05)));
+                let (_, sat, v) = to_hsv(self.current(s, now).unwrap_or(Rgb(0x42c6eb)));
+                self.paint(s, now, hsv(self.hue, sat.max(0.05), v.max(0.05)));
             }
             _ => return false,
         }
         true
     }
 
-    /// Left and right on a slider or the picker, one step at a time.
-    pub fn nudge(&mut self, a: &Action, up: bool, s: &mut Settings, sections: &[Section]) -> bool {
-        let by = if up { 1.0 } else { -1.0 };
+    /// Keys on a slider or the picker, one step at a time.
+    pub fn nudge(&mut self, a: &Action, by: Step, s: &mut Settings, now: &Readings) -> bool {
         match a {
-            Action::Transparency => s.clear = (s.clear as i32 + by as i32 * 5).clamp(0, 90) as u8,
+            Action::Transparency => s.clear = by.from(s.clear as f32, 5.0, 10.0, 0.0, 90.0) as u8,
+            Action::Size => {
+                let (least, most) = (*SIZES.start(), self.largest.clamp(*SIZES.start(), *SIZES.end()));
+                s.size = by.from(s.size.min(most) as f32, 1.0, 10.0, least as f32, most as f32) as u16;
+            }
             Action::Hue | Action::Shade => {
-                let (_, sat, v) = to_hsv(self.current(s, sections).unwrap_or(Rgb(0x42c6eb)));
+                let (_, sat, v) = to_hsv(self.current(s, now).unwrap_or(Rgb(0x42c6eb)));
                 if *a == Action::Hue {
-                    self.hue = (self.hue + by * 0.02).clamp(0.0, 0.999);
-                    self.paint(s, sections, hsv(self.hue, sat.max(0.05), v.max(0.05)));
+                    self.hue = by.from(self.hue, 0.02, 0.1, 0.0, 0.999);
+                    self.paint(s, now, hsv(self.hue, sat.max(0.05), v.max(0.05)));
                 } else {
-                    self.paint(s, sections, hsv(self.hue, sat + by * 0.05, v));
+                    self.paint(s, now, hsv(self.hue, by.from(sat, 0.05, 0.2, 0.0, 1.0), v));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A screen reader sets a slider to a number, as read aloud.
+    pub fn set(&mut self, a: &Action, to: f32, s: &mut Settings, now: &Readings) -> bool {
+        match a {
+            Action::Transparency => s.clear = ((to.clamp(0.0, 90.0) / 5.0).round() * 5.0) as u8,
+            Action::Size => {
+                let most = self.largest.clamp(*SIZES.start(), *SIZES.end());
+                s.size = (to.clamp(0.0, 1000.0).round() as u16).clamp(*SIZES.start(), most);
+            }
+            Action::Hue | Action::Shade => {
+                let to = to.clamp(0.0, 100.0) / 100.0;
+                let (_, sat, v) = to_hsv(self.current(s, now).unwrap_or(Rgb(0x42c6eb)));
+                if *a == Action::Hue {
+                    self.hue = to.min(0.999);
+                    self.paint(s, now, hsv(self.hue, sat.max(0.05), v.max(0.05)));
+                } else {
+                    self.paint(s, now, hsv(self.hue, to, v));
                 }
             }
             _ => return false,
@@ -275,7 +377,7 @@ impl Menu {
     }
 
     /// A typed or pasted text; `None` removes the last letter. True when the settings changed too.
-    pub fn write(&mut self, text: Option<&str>, s: &mut Settings, sections: &[Section]) -> bool {
+    pub fn write(&mut self, text: Option<&str>, s: &mut Settings, now: &Readings) -> bool {
         let code = self.focus == Some(Action::ColourCode);
         let Some(line) = self.typing() else { return false };
         match text {
@@ -290,7 +392,7 @@ impl Menu {
         }
         if let Some(c) = code.then(|| settings::colour(&self.code)).flatten() {
             self.hue = to_hsv(c).0;
-            self.paint(s, sections, c);
+            self.paint(s, now, c);
             return true;
         }
         false
@@ -315,7 +417,7 @@ struct Page<'a, 'm> {
     c: Option<Canvas<'a>>,
     m: &'m Menu,
     s: &'m Settings,
-    sections: &'m [Section],
+    now: &'m Readings,
     widgets: Vec<Widget>,
 }
 
@@ -356,9 +458,14 @@ impl Page<'_, '_> {
         let mut y = self.heading("How much to show", 15.0);
         y = self.modes(y);
         y = self.heading("Sections", y + 14.0);
-        for s in self.sections {
+        let all = self.now.sections();
+        for s in all.iter().filter(|s| !s.is_extra()) {
+            if *s == Section::Net {
+                y = self.more(Group::Drives, all.iter().filter(|s| matches!(s, Section::Extra(_))), y);
+            }
             y = self.section(*s, y);
         }
+        y = self.more(Group::Networks, all.iter().filter(|s| matches!(s, Section::Adapter(_))), y);
         y = self.heading("Theme", y + 14.0);
         y = self.themes(y);
         if self.s.theme == Theme::Custom {
@@ -370,7 +477,7 @@ impl Page<'_, '_> {
     }
 
     fn modes(&mut self, y: f32) -> f32 {
-        let now = self.s.matching_mode(self.sections);
+        let now = self.s.matching_mode(&self.now.sections());
         if let Some(c) = &mut self.c {
             c.fill(Area::new(X, y, W, 66.5), 11.0, Rgb(0).alpha(0.33));
             let needs = Mode::ALL.map(|m| c.width(m.title(), Regular, 13.5) + 8.0);
@@ -418,24 +525,67 @@ impl Page<'_, '_> {
         }
     }
 
+    /// A line that opens when clicked, with a note and an arrow at the right side.
+    fn opens(&mut self, a: Action, icon: (Icon, Colour), [label, note]: [&str; 2], say: String, (dim, open): (f32, bool), area: Area) {
+        self.add(Widget::new(a, Role::Button, say, area).expanded(open), true);
+        let y = area.y - 1.5;
+        self.icon(icon.0, X + 5.0, y + 5.5, 20.0, icon.1);
+        if let Some(c) = &mut self.c {
+            let right = area.x + area.w - 27.0;
+            c.text_right(note, right, y + 8.2, 11.5, Regular, DIM.alpha(dim));
+            let turn = if open { 90.0 } else { 0.0 };
+            c.icon_with(Icon::Chev, right + 6.0, y + 8.5, 14.0, DIM.alpha(dim), Some(2.5), turn);
+            let room = right - c.width(note, Regular, 11.5) - 8.0 - (X + 35.0);
+            let label = c.art.fonts.fit(label, Regular, 13.5, room);
+            c.text(&label, X + 35.0, y + 6.7, 13.5, Regular, BRIGHT.alpha(dim));
+        }
+    }
+
     fn section(&mut self, s: Section, y: f32) -> f32 {
         let on = self.s.has(s);
         let open = self.m.open == Some(s);
-        let count = if on { format!("{} of {}", self.s.count(s), s.details().len()) } else { "hidden".into() };
+        let (label, icon, kind) = self.now.label(s);
+        let note = if on {
+            format!("{} of {}", self.s.count(s), s.details().len())
+        } else if s.is_extra() {
+            // says what it is, since it is not on the dashboard yet
+            match kind {
+                "VPN" => kind.into(),
+                k => k.replace(" drive", "").replace(" disk", "").replace("USB flash", "USB").to_lowercase(),
+            }
+        } else {
+            "hidden".into()
+        };
         let go = Area::new(X, y + 1.5, W - 42.0, 28.0);
-        let label = format!("{}, {count}", s.title());
-        self.add(Widget::new(Action::Open(s), Role::Button, label, go).expanded(open), true);
+        let say = if kind.is_empty() || label == kind { format!("{label}, {note}") } else { format!("{label}, {kind}, {note}") };
         let dim = if on { 1.0 } else { 0.5 };
-        self.icon(s.icon(), X + 5.0, y + 5.5, 20.0, spectrum(s).alpha(dim));
-        self.text(&s.title(), X + 35.0, y + 6.7, 13.5, Regular, BRIGHT.alpha(dim));
-        if let Some(c) = &mut self.c {
-            let right = go.x + go.w - 27.0;
-            c.text_right(&count, right, y + 8.2, 11.5, Regular, DIM.alpha(dim));
-            let turn = if open { 90.0 } else { 0.0 };
-            c.icon_with(Icon::Chev, right + 6.0, y + 8.5, 14.0, DIM.alpha(dim), Some(2.5), turn);
-        }
-        self.switch(Action::Section(s), &format!("Show {}", s.title()), y, on);
+        self.opens(Action::Open(s), (icon, spectrum(s).alpha(dim)), [&label, &note], say, (dim, open), go);
+        self.switch(Action::Section(s), &format!("Show {label}"), y, on);
         if open { self.details(s, y + 33.0) } else { y + 31.0 }
+    }
+
+    /// Drives or networks that are only shown when asked for.
+    fn more<'s>(&mut self, group: Group, list: impl Iterator<Item = &'s Section>, mut y: f32) -> f32 {
+        let list: Vec<Section> = list.copied().collect();
+        if list.is_empty() {
+            return y;
+        }
+        let (label, icon, colour, open) = match group {
+            Group::Drives => ("Other drives", Icon::Drive, spectrum(list[0]), self.m.more_drives),
+            Group::Networks => ("Other networks", Icon::Net, spectrum(list[0]), self.m.more_networks),
+        };
+        let on = list.iter().filter(|s| self.s.has(**s)).count();
+        let note = if on == 0 { list.len().to_string() } else { format!("{on} of {} shown", list.len()) };
+        let dim = if on > 0 { 1.0 } else { 0.5 };
+        let area = Area::new(X, y + 1.5, W, 28.0);
+        self.opens(Action::More(group), (icon, colour.alpha(dim)), [label, &note], format!("{label}, {note}"), (dim, open), area);
+        y += 31.0;
+        if open {
+            for s in list {
+                y = self.section(s, y);
+            }
+        }
+        y
     }
 
     fn details(&mut self, s: Section, y: f32) -> f32 {
@@ -452,10 +602,11 @@ impl Page<'_, '_> {
             c.fill(Area::new(X, y, W, h), 10.0, Rgb(0).alpha(0.27));
         }
         let w = (W - 14.0) / 2.0;
-        for (i, (_, label)) in list.iter().enumerate() {
-            let on = self.s.has_detail(s, i as u8);
+        for (i, detail) in s.listed().enumerate() {
+            let label = list[detail as usize].1;
+            let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
-            self.add(Widget::new(Action::Detail(s, i as u8), Role::Check, *label, area).checked(on), true);
+            self.add(Widget::new(Action::Detail(s, detail), Role::Check, label, area).checked(on), true);
             let Some(c) = &mut self.c else { continue };
             let tick = Area::new(area.x + 5.0, area.y + 5.1, 14.0, 14.0);
             if on {
@@ -474,18 +625,18 @@ impl Page<'_, '_> {
             _ => {}
         }
         let mut end = y + h + 8.0;
-        if s == Section::Weather {
-            let lines = if self.s.has(s) {
-                ["Updates every 30 minutes. Switch weather off and", "it stops updating and never goes online."]
-            } else {
-                ["Weather is off: it does not update or go online.", ""]
-            };
-            for line in lines.iter().filter(|l| !l.is_empty()) {
-                self.text(line, X + 4.0, end - 1.0, 12.0, Regular, SOFT);
-                end += 16.8;
-            }
-            end += 6.0;
+        let lines = match s {
+            Section::Weather if self.s.has(s) => ["Updates every 30 minutes. Switch weather off and", "it stops updating and never goes online."],
+            Section::Weather => ["Weather is off: it does not update or go online.", ""],
+            Section::Net if self.s.wants_public_ip() => ["The public IP is asked from Cloudflare once an", "hour. Untick it and nothing is asked."],
+            Section::Net => ["The public IP is asked from Cloudflare, and", "never when it is off."],
+            _ => return end,
+        };
+        for line in lines.iter().filter(|l| !l.is_empty()) {
+            self.text(line, X + 4.0, end - 1.0, 12.0, Regular, SOFT);
+            end += 16.8;
         }
+        end += 6.0;
         end
     }
 
@@ -532,7 +683,7 @@ impl Page<'_, '_> {
     }
 
     fn themes(&mut self, y: f32) -> f32 {
-        let hardware: Vec<Section> = self.sections.iter().copied().filter(|s| s.is_hardware()).collect();
+        let hardware = paintable(self.s, self.now);
         for (i, t) in Theme::ALL.into_iter().enumerate() {
             let x = X + i as f32 * (W - 58.0) / 3.0;
             let on = self.s.theme == t;
@@ -569,7 +720,7 @@ impl Page<'_, '_> {
         }
         let (x0, room) = (X + 8.0, W - 16.0);
         let mut list = vec![None];
-        list.extend(self.sections.iter().filter(|s| s.is_hardware()).map(|s| Some(*s)));
+        list.extend(paintable(self.s, self.now).into_iter().map(Some));
         let w = (room - 3.0 * (list.len() - 1) as f32) / list.len() as f32;
         for (i, target) in list.iter().enumerate() {
             let area = Area::new(x0 + i as f32 * (w + 3.0), y + 8.0, w, 32.0);
@@ -578,29 +729,29 @@ impl Page<'_, '_> {
                 c.fill(area, 8.0, Rgb(0xffffff).alpha(0.14));
                 c.outline(area, 8.0, 1.5, GOLD);
             }
-            let label = target.map_or("All sections".into(), Section::title);
+            let label = target.map_or("All sections".into(), |s| self.now.label(s).0);
             self.add(Widget::new(Action::ColourFor(*target), Role::Radio, label, area).checked(on), true);
             let Some(c) = &mut self.c else { continue };
             let cx = area.middle().0;
             match target {
                 None => c.text_middle("All", cx, y + 16.9, 12.5, Regular, BRIGHT),
                 Some(s) => {
-                    let letter = if let Section::Drive(l) = s { l.to_string() } else { String::new() };
+                    let letter = s.letter().map(String::from).unwrap_or_default();
                     let extra = if letter.is_empty() { 0.0 } else { 2.0 + c.width(&letter, Regular, 10.0) };
                     let x = cx - (19.0 + extra) / 2.0;
-                    c.icon(s.icon(), x, y + 14.5, 19.0, self.s.custom_colour(*s));
+                    c.icon(self.now.label(*s).1, x, y + 14.5, 19.0, self.s.custom_colour(*s));
                     c.text(&letter, x + 21.0, y + 18.5, 10.0, Regular, SOFT);
                 }
             }
         }
         let what = match self.m.colour_for {
             None => "all sections".into(),
-            Some(Section::Drive(l)) => format!("drive {l}:"),
+            Some(Section::Drive(l) | Section::Extra(l)) => format!("drive {l}:"),
             Some(Section::Net) => "network".into(),
-            Some(s) => s.title(),
+            Some(s) => self.now.label(s).0,
         };
         self.text(&format!("Colour for {what}"), X + 10.0, y + 48.0, 12.0, Regular, SOFT);
-        let now = self.m.current(self.s, self.sections);
+        let now = self.m.current(self.s, self.now);
         let step = room / 7.0;
         for i in 0..=PALETTE.len() {
             let (cx, cy) = (x0 + step * ((i % 7) as f32 + 0.5), y + 82.6 + (i / 7) as f32 * 34.0);
@@ -669,53 +820,144 @@ impl Page<'_, '_> {
         }
     }
 
-    fn options(&mut self, y: f32) -> f32 {
-        let at = |i: usize| y + i as f32 * 31.0;
-        let s = self.s;
-        self.line(Icon::Past, "Graphs", at(0));
-        self.pick(at(0), &Span::ALL.map(|v| (Action::Span(v), v.button(), s.span == v)));
-        self.line(Icon::Size, "Size", at(1));
-        self.pick(at(1), &Size::ALL.map(|v| (Action::Size(v), v.title(), s.size == v)));
-
-        self.line(Icon::Drop, "Transparency", at(2));
-        let value = format!("{}%", s.clear);
-        let slider = Area::new(X + W - 151.2, at(2) + 7.5, 112.0, 16.0);
+    /// A slider with its value beside it. `part` is where the knob is, 0 to 1.
+    fn slider(&mut self, a: Action, label: &str, icon: Icon, y: f32, part: f32, value: String) {
+        self.line(icon, label, y);
+        let area = Area::new(X + W - 151.2, y + 7.5, 112.0, 16.0);
         if let Some(c) = &mut self.c {
-            let knob = slider.x + 8.0 + (slider.w - 16.0) * s.clear as f32 / 90.0;
-            let track = Area::new(slider.x, slider.y + 5.0, slider.w, 6.0);
+            let knob = area.x + 8.0 + (area.w - 16.0) * part.clamp(0.0, 1.0);
+            let track = Area::new(area.x, area.y + 5.0, area.w, 6.0);
             c.fill(track, 3.0, Rgb(0xffffff).alpha(0.17));
-            c.fill(Area { w: knob - slider.x, ..track }, 3.0, GOLD);
-            c.circle(knob, slider.y + 8.0, 7.5, GOLD);
-            c.text_right(&value, X + W, at(2) + 8.7, 12.0, Regular, SOFT);
+            c.fill(Area { w: knob - area.x, ..track }, 3.0, GOLD);
+            c.circle(knob, area.y + 8.0, 7.5, GOLD);
+            c.text_right(&value, X + W, y + 8.7, 12.0, Regular, SOFT);
         }
-        self.add(Widget::new(Action::Transparency, Role::Slider, "Transparency", slider).value(value), false);
+        self.add(Widget::new(a, Role::Slider, label, area).value(value), false);
+    }
 
-        self.line(Icon::Cloud, "Weather", at(3));
+    fn options(&mut self, mut y: f32) -> f32 {
+        const H: f32 = 31.0;
+        let s = self.s;
+        self.line(Icon::Past, "Graphs", y);
+        self.pick(y, &Span::ALL.map(|v| (Action::Span(v), v.button(), s.span == v)));
+        y += H;
+        // on a small screen it can be drawn smaller than was chosen
+        let size = s.size.min(self.m.largest);
+        let part = (size as f32 - *SIZES.start() as f32) / (*SIZES.end() - *SIZES.start()) as f32;
+        self.slider(Action::Size, "Size", Icon::Size, y, part, format!("{size}%"));
+        y += H;
+        self.slider(Action::Transparency, "Transparency", Icon::Drop, y, s.clear as f32 / 90.0, format!("{}%", s.clear));
+        y += H;
+
+        self.line(Icon::Cloud, "Weather", y);
         let note = if s.has(Section::Weather) { "every 30 min, never when off" } else { "off, no updates" };
         if let Some(c) = &mut self.c {
-            c.text_right(note, X + W - 5.0, at(3) + 8.7, 12.0, Regular, SOFT);
+            c.text_right(note, X + W - 5.0, y + 8.7, 12.0, Regular, SOFT);
         }
-        self.line(Icon::Pin, "Always on top", at(4));
-        self.switch(Action::OnTop, "Always on top", at(4), s.on_top);
-        self.line(Icon::Power, "Start with the computer", at(5));
-        self.switch(Action::StartWithComputer, "Start with the computer", at(5), self.m.start_with_computer);
-        at(6)
+        y = self.adapter(y + H);
+        self.line(Icon::Pin, "Always on top", y);
+        self.switch(Action::OnTop, "Always on top", y, s.on_top);
+        y += H;
+        self.line(Icon::Power, "Start with the computer", y);
+        self.switch(Action::StartWithComputer, "Start with the computer", y, self.m.start_with_computer);
+        y + H
+    }
+
+    /// Which network adapter the Network section shows.
+    fn adapter(&mut self, y: f32) -> f32 {
+        let (now, open) = (self.now, self.m.adapters);
+        let chosen = self.s.adapter.as_ref();
+        let note = chosen.map_or("Automatic", |a| &a.1).to_string();
+        let note = self.c.as_ref().map_or(note.clone(), |c| c.art.fonts.fit(&note, Regular, 11.5, 90.0));
+        let area = Area::new(X, y + 1.5, W, 28.0);
+        let say = format!("Network adapter, {note}");
+        self.opens(Action::Adapters, (Icon::Net, DIM.alpha(1.0)), ["Network adapter", &note], say, (1.0, open), area);
+        let mut y = y + 31.0;
+        if !open {
+            return y;
+        }
+        let mut list = vec![(None, "Automatic: with internet, Wi-Fi first".to_string(), "")];
+        list.extend([&now.net].into_iter().chain(&now.adapters).filter(|n| n.id != 0).map(|n| {
+            let kind = match n.link {
+                Link::Vpn => "VPN",
+                Link::Virtual => "virtual",
+                _ => "",
+            };
+            (Some(n.id), n.title.clone(), kind)
+        }));
+        for (id, title, kind) in list {
+            let on = chosen.map(|a| a.0) == id;
+            let area = Area::new(X + 24.0, y, W - 24.0, 24.0);
+            let say = if kind.is_empty() { title.clone() } else { format!("{title}, {kind}") };
+            self.add(Widget::new(Action::UseAdapter(id), Role::Radio, say, area).checked(on), true);
+            if let Some(c) = &mut self.c {
+                let (cx, cy) = (area.x + 11.0, y + 12.0);
+                c.ring(cx, cy, 5.5, 1.5, if on { GOLD } else { Rgb(0x7d76a3) });
+                if on {
+                    c.circle(cx, cy, 2.8, GOLD);
+                }
+                let right = X + W - 6.0;
+                c.text_right(kind, right, y + 5.5, 11.5, Regular, DIM);
+                let room = right - c.width(kind, Regular, 11.5) - 8.0 - (area.x + 24.0);
+                let title = c.art.fonts.fit(&title, Regular, 12.5, room);
+                c.text(&title, area.x + 24.0, y + 5.0, 12.5, Regular, if on { BRIGHT } else { SOFT });
+            }
+            y += 25.0;
+        }
+        y + 4.0
     }
 
     fn foot(&mut self, y: f32) -> f32 {
         if let Some(c) = &mut self.c {
             c.fill(Area::new(X, y, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
         }
-        let w = (W - 6.0) / 2.0;
-        for (i, (a, icon, label)) in [(Action::About, Icon::Info, "About"), (Action::Quit, Icon::Quit, "Quit")].into_iter().enumerate() {
-            let area = Area::new(X + i as f32 * (w + 6.0), y + 10.0, w, 29.55);
-            self.add(Widget::new(a, Role::Button, label, area), true);
+        let all = [(Action::Help, Icon::Help, "Help and ideas"), (Action::About, Icon::Info, "About"), (Action::Quit, Icon::Quit, "Quit")];
+        let needs = all.each_ref().map(|(_, _, label)| self.c.as_ref().map_or(0.0, |c| c.width(label, Regular, 13.5) + 34.0));
+        let mut left = X;
+        for ((a, icon, label), w) in all.into_iter().zip(share_out(W - 8.0, &needs)) {
+            let area = Area::new(left, y + 10.0, w, 29.55);
+            left += w + 4.0;
+            let mut widget = Widget::new(a.clone(), Role::Button, label, area);
+            if a == Action::Help {
+                widget = widget.expanded(self.m.help);
+            }
+            self.add(widget, true);
             let Some(c) = &mut self.c else { continue };
-            let x = area.middle().0 - (24.0 + c.width(label, Regular, 13.5)) / 2.0;
+            let x = area.middle().0 - (22.0 + c.width(label, Regular, 13.5)) / 2.0;
             c.icon(icon, x, y + 16.3, 17.0, DIM);
-            c.text(label, x + 24.0, y + 16.0, 13.5, Regular, BRIGHT);
+            c.text(label, x + 22.0, y + 16.0, 13.5, Regular, BRIGHT);
         }
-        y + 39.55 + X
+        let mut y = y + 39.55;
+        if self.m.help {
+            y = self.help(y + 5.0);
+        }
+        y + X
+    }
+
+    /// Two emails that open in the user's own program, and the address for who has none.
+    fn help(&mut self, y: f32) -> f32 {
+        if let Some(c) = &mut self.c {
+            c.fill(Area::new(X, y, W, 95.0), 10.0, Rgb(0).alpha(0.27));
+        }
+        let w = (W - 14.0) / 2.0;
+        for (i, (a, label)) in [(Action::GetHelp, "Get help"), (Action::Suggest, "Suggest a feature")].into_iter().enumerate() {
+            let area = Area::new(X + 5.0 + i as f32 * (w + 4.0), y + 5.0, w, 28.0);
+            if let Some(c) = &mut self.c {
+                c.fill(area, 8.0, Rgb(0xffffff).alpha(0.09));
+                c.text_middle(label, area.middle().0, y + 12.0, 12.5, Regular, BRIGHT);
+            }
+            self.add(Widget::new(a, Role::Button, label, area), true);
+        }
+        self.text("Opens your own email program. CyberDash sends", X + 9.0, y + 38.0, 12.0, Regular, SOFT);
+        self.text("nothing itself. Or write to:", X + 9.0, y + 53.0, 12.0, Regular, SOFT);
+        self.text(super::about::SUPPORT, X + 9.0, y + 72.5, 12.5, Regular, BRIGHT);
+        let copy = Area::new(X + W - 55.0, y + 66.5, 50.0, 24.0);
+        if let Some(c) = &mut self.c {
+            c.fill(copy, 8.0, Rgb(0xffffff).alpha(0.09));
+            c.text_middle("Copy", copy.middle().0, y + 71.5, 12.5, Regular, BRIGHT);
+        }
+        self.add(Widget::new(Action::CopyAddress, Role::Button, format!("Copy {}", super::about::SUPPORT), copy), true);
+        y + 95.0
     }
 }
 
@@ -729,5 +971,21 @@ mod tests {
         assert_eq!(w[3], 73.6);
         assert!((w[0] - 61.13).abs() < 0.01 && w[0] == w[2]);
         assert!((w.iter().sum::<f32>() - 257.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn keys_move_the_size_within_what_fits() {
+        let (mut m, mut s, now) = (Menu::new(false), Settings::default(), Readings::default());
+        m.largest = 130;
+        for (step, want) in
+            [(Step::More, 101), (Step::MuchMore, 111), (Step::Most, 130), (Step::MuchMore, 130), (Step::Less, 129), (Step::Least, 80), (Step::Less, 80)]
+        {
+            assert!(m.nudge(&Action::Size, step, &mut s, &now));
+            assert_eq!(s.size, want, "{step:?}");
+        }
+        assert!(m.set(&Action::Size, 115.0, &mut s, &now) && s.size == 115);
+        assert!(m.set(&Action::Transparency, 42.0, &mut s, &now) && s.clear == 40);
+        assert!(m.set(&Action::Shade, 50.0, &mut s, &now));
+        assert!(!m.set(&Action::Quit, 1.0, &mut s, &now));
     }
 }

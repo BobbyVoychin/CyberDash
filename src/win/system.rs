@@ -1,9 +1,10 @@
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
 use crate::model::Zone;
-use crate::readings::Clock;
+use crate::readings::{Clock, Time};
 use std::path::PathBuf;
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
@@ -27,8 +28,38 @@ fn text(v: &[u16]) -> String {
     String::from_utf16_lossy(&v[..v.iter().position(|c| *c == 0).unwrap_or(v.len())])
 }
 
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/// One of Windows' regional settings, with the user's own changes. No name means the user's language.
+fn regional(locale: PCWSTR, what: u32) -> String {
+    let mut out = [0u16; 128];
+    unsafe { GetLocaleInfoEx(locale, what, Some(&mut out)) };
+    text(&out)
+}
+
+/// Marks for the writing direction are not letters, and a thin space is a space.
+fn plain(v: &[u16]) -> String {
+    text(v).chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}')).map(|c| if matches!(c, '\u{a0}' | '\u{202f}') { ' ' } else { c }).collect()
+}
+
+/// The time as the clock on the taskbar writes it.
+fn write_time(locale: PCWSTR, at: &SYSTEMTIME) -> Time {
+    let format = HSTRING::from(regional(locale, LOCALE_SSHORTTIME));
+    let mut out = [0u16; 96];
+    unsafe { GetTimeFormatEx(locale, TIME_FORMAT_FLAGS(0), Some(at), &format, Some(&mut out)) };
+    Time::new(&plain(&out), &regional(locale, if at.wHour < 12 { LOCALE_S1159 } else { LOCALE_S2359 }))
+}
+
+/// The long date, and the day of the week.
+fn write_date(locale: PCWSTR, at: &SYSTEMTIME) -> (String, String) {
+    let write = |flags, format: PCWSTR| {
+        let mut out = [0u16; 128];
+        unsafe { GetDateFormatEx(locale, flags, Some(at), format, Some(&mut out), None) };
+        plain(&out)
+    };
+    (write(DATE_LONGDATE, PCWSTR::null()), write(ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")))
+}
+
+/// The user's own language and region.
+const USER: PCWSTR = PCWSTR::null();
 
 fn time_zones() -> impl Iterator<Item = DYNAMIC_TIME_ZONE_INFORMATION> {
     (0..1000).map_while(|i| {
@@ -54,10 +85,14 @@ impl Clocks {
         let second = self.zone.as_ref().and_then(|z| {
             let mut there = SYSTEMTIME::default();
             unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(z), &GetSystemTime(), &mut there) }.ok()?;
-            Some((there.wHour, there.wMinute))
+            Some(write_time(USER, &there))
         });
-        let date = format!("{} {} {}", DAYS[now.wDayOfWeek as usize % 7], now.wDay, MONTHS[(now.wMonth as usize + 11) % 12]);
-        Clock { hour: now.wHour, minute: now.wMinute, date, second }
+        let (date, weekday) = write_date(USER, &now);
+        // Windows starts its list with Monday
+        let days = std::array::from_fn(|i| regional(USER, LOCALE_SABBREVDAYNAME1 + (i as u32 + 6) % 7));
+        // 1 is the American way of measuring
+        let fahrenheit = regional(USER, LOCALE_IMEASURE) == "1";
+        Clock { time: write_time(USER, &now), date, weekday, second, days, fahrenheit }
     }
 }
 
@@ -115,12 +150,21 @@ const NAME: PCWSTR = w!("CyberDash");
 
 pub fn starts_with_computer() -> bool {
     unsafe {
-        let set = RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS;
+        let mut command = [0u16; 1024];
+        let mut size = size_of_val(&command) as u32;
+        let set = RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, Some(command.as_mut_ptr() as _), Some(&mut size)) == ERROR_SUCCESS;
+        // an entry for a copy that was moved or replaced would start nothing
+        let ours = own_command().is_some_and(|c| c.eq_ignore_ascii_case(&text(&command)));
         let mut state = [0u8; 12];
         let mut size = 12;
         let noted = RegGetValueW(HKEY_CURRENT_USER, APPROVED, NAME, RRF_RT_REG_BINARY, None, Some(state.as_mut_ptr() as _), Some(&mut size));
-        set && !(noted == ERROR_SUCCESS && state[0] & 1 == 1)
+        set && ours && !(noted == ERROR_SUCCESS && state[0] & 1 == 1)
     }
+}
+
+/// What Windows has to start.
+fn own_command() -> Option<String> {
+    std::env::current_exe().ok().map(|exe| format!("\"{}\"", exe.display()))
 }
 
 /// For this user only, so no admin rights are needed. Returns whether it worked.
@@ -129,8 +173,8 @@ pub fn start_with_computer(on: bool) -> bool {
         if !on {
             return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND);
         }
-        let Ok(exe) = std::env::current_exe() else { return false };
-        let command: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+        let Some(command) = own_command() else { return false };
+        let command: Vec<u16> = command.encode_utf16().chain([0]).collect();
         _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, NAME);
         RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(command.as_ptr() as _), command.len() as u32 * 2) == ERROR_SUCCESS
     }
@@ -214,11 +258,31 @@ mod tests {
         let sofia = c.read(Some(&found[0].id)).second.unwrap();
         let london = c.read(Some("GMT Standard Time")).second.unwrap();
         // both change to summer time on the same day, so it is always two hours
-        let minutes = |t: (u16, u16)| (t.0 * 60 + t.1) as i32;
-        let gap = (minutes(sofia) - minutes(london)).rem_euclid(1440);
+        let minutes = |t: Time| {
+            let all: Vec<i32> = t.digits.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+            all[0] * 60 + all[1]
+        };
+        // with a 12-hour clock the difference can look 12 hours off
+        let gap = (minutes(sofia) - minutes(london)).rem_euclid(720);
         assert!((119..=121).contains(&gap), "{gap}");
         assert_eq!(c.read(Some("no such zone")).second, None);
         assert!(!find_cities(&all, "new york").is_empty());
+    }
+
+    #[test]
+    fn time_and_date_are_written_the_way_of_the_region() {
+        let at = SYSTEMTIME { wYear: 2026, wMonth: 9, wDay: 30, wDayOfWeek: 3, wHour: 14, wMinute: 5, ..Default::default() };
+        for (locale, time, date, weekday) in [
+            (w!("en-US"), "2:05 PM", "Wednesday, September 30, 2026", "Wednesday"),
+            (w!("en-GB"), "14:05", "30 September 2026", "Wednesday"),
+            (w!("de-DE"), "14:05", "Mittwoch, 30. September 2026", "Mittwoch"),
+            (w!("ko-KR"), "오후 2:05", "2026년 9월 30일 수요일", "수요일"),
+        ] {
+            let (d, day) = write_date(locale, &at);
+            // the user may have changed the format of their own language, so only the main parts are compared
+            assert_eq!((write_time(locale, &at).text().as_str(), day.as_str()), (time, weekday));
+            assert!(d == date || d.contains("2026"), "{d}");
+        }
     }
 
     #[test]

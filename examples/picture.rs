@@ -21,19 +21,26 @@ fn history(seed: f64, v: f64, amp: f64) -> Vec<f32> {
 }
 
 fn sample(busy: bool) -> Readings {
-    let chip = |celsius| Some(Temperature { celsius, limits: Limits::CHIP });
-    let ssd = |celsius| Some(Temperature { celsius, limits: Limits::SSD });
+    let chip = |celsius| Some(Temperature::new(celsius, Limits::CHIP, None));
+    let ssd = |celsius| Some(Temperature::new(celsius, Limits::SSD, None));
     let top = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
     let tb = |v: f64| (v * (1u64 << 40) as f64) as u64;
     let mut r = Readings {
-        clock: Clock { hour: 0, minute: 24, date: "Wednesday 30 December".into(), second: Some((2, 24)) },
+        clock: Clock {
+            time: Time::new("00:24", ""),
+            date: "30 December 2026".into(),
+            weekday: "Wednesday".into(),
+            second: Some(Time::new("02:24", "")),
+            days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(String::from),
+            fahrenheit: false,
+        },
         weather: Some(Weather {
-            now: 6,
+            now: 6.0,
             sky: Sky::Cloud,
             days: vec![
-                Day { weekday: 4, sky: Sky::Rain, high: 8, low: 4 },
-                Day { weekday: 5, sky: Sky::Cloud, high: 7, low: 2 },
-                Day { weekday: 6, sky: Sky::Sun, high: 5, low: 0 },
+                Day { weekday: 4, sky: Sky::Rain, high: 8.0, low: 4.0 },
+                Day { weekday: 5, sky: Sky::Cloud, high: 7.0, low: 2.0 },
+                Day { weekday: 6, sky: Sky::Sun, high: 5.0, low: 0.0 },
             ],
         }),
         cpu: Cpu {
@@ -41,7 +48,9 @@ fn sample(busy: bool) -> Readings {
             ghz: Some(4.1),
             temperature: chip(if busy { 84.0 } else { 62.0 }),
             top: if busy { top("VMware", "47%") } else { top("Chrome", "9%") },
-            cores: Some(8),
+            max_ghz: Some(4.4),
+            second: top("Discord", "4%"),
+            cores: Some((8, 16)),
             busiest: Some(if busy { 99.0 } else { 64.0 }),
         },
         ram: Ram {
@@ -51,7 +60,7 @@ fn sample(busy: bool) -> Readings {
             free_gb: if busy { 18.0 } else { 26.0 },
             top: top("Chrome", "6.2 GB"),
             kind: Some("DDR4, 3200 MT/s".into()),
-            slots: Some("4 of 4 slots".into()),
+            second: top("VMware", "4.1 GB"),
         },
         gpu: Gpu {
             used: Some(12.0),
@@ -61,12 +70,39 @@ fn sample(busy: bool) -> Readings {
             top: top("Chrome", "8%"),
             name: Some("Radeon RX 5700 XT".into()),
             ghz: Some(0.8),
+            max_ghz: Some(1.9),
+            second: top("Discord", "2%"),
         },
         drives: vec![
-            Drive { letter: 'C', active: Some(29.0), read: Some(120.0), write: Some(45.0), temperature: ssd(41.0), free: tb(1.2), size: tb(1.82) },
-            Drive { letter: 'D', active: Some(2.0), read: Some(3.0), write: Some(1.0), temperature: ssd(38.0), free: tb(2.22), size: tb(3.7) },
+            Drive {
+                letter: 'C',
+                kind: Kind::Nvme,
+                name: String::new(),
+                active: Some(29.0),
+                read: Some(120.0),
+                write: Some(45.0),
+                response: Some(0.4),
+                temperature: ssd(41.0),
+                free: tb(1.2),
+                size: tb(1.82),
+            },
+            Drive {
+                letter: 'D',
+                kind: Kind::Ssd,
+                name: String::new(),
+                active: Some(2.0),
+                read: Some(3.0),
+                write: Some(1.0),
+                response: Some(8.2),
+                temperature: ssd(38.0),
+                free: tb(2.22),
+                size: tb(3.7),
+            },
         ],
         net: Net {
+            id: 1,
+            title: if busy { "Wi-Fi" } else { "Ethernet" }.into(),
+            state: State::Online,
             link: if busy { Link::Wifi } else { Link::Ethernet },
             down: Some(8.5),
             up: Some(1.2),
@@ -94,6 +130,10 @@ fn sample(busy: bool) -> Readings {
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     let mut art = Art::new();
+    #[cfg(windows)]
+    {
+        art.fonts.system = Some(cyberdash::win::letters::draw);
+    }
     let calm = sample(false);
     let sections = calm.sections();
     let base =
@@ -105,7 +145,6 @@ fn main() {
         let mut s = base.clone();
         s.set_mode(mode, &sections);
         if mode == Mode::Nightmare {
-            s.toggle_detail(Section::Net, part::FOURTH);
             save("nightmare-large", &s, &calm, 1.2);
             save("nightmare-double", &s, &calm, 2.0);
         }
@@ -123,14 +162,94 @@ fn main() {
     sections.iter().for_each(|s| empty.toggle_section(*s));
     save("empty", &empty, &calm, 1.0);
 
-    let mut picture = |name: &str, m: &mut Menu, s: &Settings, most: f32| {
-        m.draw(&mut art, s, &sections, 1.0, most).save_png(folder.join(format!("{name}.png"))).unwrap();
+    // no temperature, other drives and adapters, and no internet
+    let mut many = calm.clone();
+    many.cpu.temperature = None;
+    let gb = |v: f64| (v * (1u64 << 30) as f64) as u64;
+    many.drives.push(Drive {
+        letter: 'E',
+        kind: Kind::Flash,
+        name: "PHOTOS".into(),
+        active: Some(12.0),
+        read: Some(31.0),
+        write: Some(0.0),
+        response: Some(1.1),
+        temperature: None,
+        free: gb(20.0),
+        size: gb(58.0),
+    });
+    many.drives.push(Drive { letter: 'G', kind: Kind::Cloud, name: "Google Drive".into(), free: gb(40.0), size: gb(100.0), ..Drive::default() });
+    many.drives[0].temperature = None;
+    many.net.state = State::Offline;
+    let other = |id, title: &str, link, state| Net { id, title: title.into(), link, state, private_ip: Some("192.168.56.1".into()), ..Net::default() };
+    many.adapters = vec![
+        other(2, "Wi-Fi", Link::Wifi, State::Disconnected),
+        other(3, "Tailscale", Link::Vpn, State::Offline),
+        other(4, "VMware Network Adapter VMnet8", Link::Virtual, State::Offline),
+    ];
+    let mut wide = base.clone();
+    wide.set_mode(Mode::Nightmare, &sections);
+    for s in [Section::Extra('E'), Section::Extra('G'), Section::Adapter(2), Section::Adapter(4)] {
+        wide.toggle_section(s);
+    }
+    save("extras", &wide, &many, 1.0);
+    save("smallest", &wide, &calm, 0.8);
+
+    // the longest texts, an American clock, and the hottest numbers
+    let mut long = calm.clone();
+    long.clock.time = Time::new("12:59 PM", "PM");
+    long.clock.second = Some(Time::new("10:59 PM", "PM"));
+    long.clock.date = "Wednesday, September 30, 2026".into();
+    long.clock.fahrenheit = true;
+    long.cpu = Cpu {
+        used: Some(100.0),
+        temperature: Some(Temperature::new(100.0, Limits::CHIP, None)),
+        top: Some(("Windows Security".into(), "38%".into())),
+        second: Some(("Windows desktop".into(), "12%".into())),
+        cores: Some((24, 32)),
+        busiest: Some(100.0),
+        ..calm.cpu.clone()
+    };
+    long.ram.top = Some(("Counter-Strike 2".into(), "12.4 GB".into()));
+    long.gpu.temperature = Some(Temperature::new(84.0, Limits::CHIP, None));
+    long.drives[0].response = Some(1240.0);
+    long.net.name = Some("水曜日のネットワーク 5G".into());
+    let mut far = wide.clone();
+    far.zone = Some(Zone { city: "Petropavlovsk-Kamchatsky".into(), id: String::new() });
+    save("long", &far, &long, 1.0);
+    save("long-small", &far, &long, 0.8);
+    let mut korean = calm.clone();
+    korean.clock.time = Time::new("오후 2:24", "오후");
+    korean.clock.second = Some(Time::new("오후 4:24", "오후"));
+    korean.clock.date = "2026년 12월 30일 수요일".into();
+    korean.clock.weekday = "수요일".into();
+    korean.clock.days = ["일", "월", "화", "수", "목", "금", "토"].map(String::from);
+    let mut small = base.clone();
+    small.set_mode(Mode::Player, &sections);
+    save("korean", &small, &korean, 1.0);
+    save("player-small", &small, &long, 0.8);
+    let mut icons = many.clone();
+    let kinds =
+        [Kind::Unknown, Kind::Ssd, Kind::Nvme, Kind::HardDisk, Kind::External, Kind::Flash, Kind::Card, Kind::Disc, Kind::Network, Kind::Cloud, Kind::Virtual];
+    icons.drives = kinds.into_iter().zip('A'..).map(|(kind, letter)| Drive { letter, kind, name: "X".into(), free: 1, size: 2, ..Drive::default() }).collect();
+    icons.adapters = [Link::Ethernet, Link::Wifi, Link::Mobile, Link::Vpn, Link::Virtual, Link::None]
+        .into_iter()
+        .zip(9..)
+        .map(|(l, id)| other(id, l.title(), l, State::Online))
+        .collect();
+    let mut noob = Settings::default();
+    noob.set_mode(Mode::Noob, &sections);
+    icons.sections().into_iter().filter(|s| s.is_extra()).for_each(|s| noob.toggle_section(s));
+    save("icons", &noob, &icons, 1.5);
+
+    let mut picture = |name: &str, m: &mut Menu, s: &Settings, now: &Readings, most: f32| {
+        m.draw(&mut art, s, now, 1.0, most).save_png(folder.join(format!("{name}.png"))).unwrap();
     };
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
-    picture("menu", &mut m, &base, 2000.0);
+    picture("menu", &mut m, &base, &calm, 2000.0);
     m.scroll = 200.0;
-    picture("menu-short", &mut m, &base, 600.0);
+    picture("menu-short", &mut m, &base, &calm, 600.0);
     let mut m = Menu::new(true);
     let mut custom = base.clone();
     custom.set_theme(Theme::Custom, &sections);
@@ -138,7 +257,11 @@ fn main() {
     m.picker = true;
     m.open = Some(Section::Weather);
     m.towns = vec![Town::new("London, England, United Kingdom", 51.5, -0.1).unwrap()];
-    picture("menu-custom", &mut m, &custom, 2000.0);
+    picture("menu-custom", &mut m, &custom, &calm, 2000.0);
+    let mut m = Menu::new(true);
+    (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);
+    m.open = Some(Section::Net);
+    picture("menu-extras", &mut m, &wide, &many, 2000.0);
     about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", None, None, 1.0).0.save_png(folder.join("about.png")).unwrap();
 
     // how long one picture takes, with --release

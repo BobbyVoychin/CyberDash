@@ -4,8 +4,9 @@
 #![allow(non_upper_case_globals)] // Microsoft's own names
 
 use super::WM_SPOKEN;
-use crate::model::Mode;
+use crate::model::{Mode, SIZES};
 use crate::ui::widgets::{Action, Role, Widget};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::SAFEARRAY;
@@ -38,6 +39,8 @@ struct Now {
 pub struct Spoken {
     window: isize,
     name: &'static str,
+    /// Whether anything ever asked about this window.
+    asked: AtomicBool,
     now: Mutex<Now>,
 }
 
@@ -45,7 +48,7 @@ pub type Shared = Arc<Spoken>;
 
 impl Spoken {
     pub fn new(window: HWND, name: &'static str) -> Shared {
-        Arc::new(Spoken { window: window.0 as isize, name, now: Mutex::default() })
+        Arc::new(Spoken { window: window.0 as isize, name, asked: AtomicBool::new(false), now: Mutex::default() })
     }
 
     fn now(&self) -> MutexGuard<'_, Now> {
@@ -75,8 +78,16 @@ pub fn answer(s: &Shared, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     if l.0 as i32 != UiaRootObjectId {
         return None;
     }
+    s.asked.store(true, Relaxed);
     let root: IRawElementProviderSimple = Root(s.clone()).into();
     Some(unsafe { UiaReturnRawElementProvider(s.hwnd(), w, l, &root) })
+}
+
+/// Lets go of what screen readers still hold, just before the window closes.
+pub fn close(s: &Shared) {
+    if s.asked.load(Relaxed) {
+        unsafe { UiaReturnRawElementProvider(s.hwnd(), WPARAM(0), LPARAM(0), None) };
+    }
 }
 
 /// Keeps the copy up to date and tells a listening screen reader what changed.
@@ -384,16 +395,20 @@ impl IRangeValueProvider_Impl for Item_Impl {
         Ok(false.into())
     }
     fn Maximum(&self) -> Result<f64> {
-        Ok(if self.a == Action::Transparency { 90.0 } else { 100.0 })
+        Ok(match self.a {
+            Action::Transparency => 90.0,
+            Action::Size => *SIZES.end() as f64,
+            _ => 100.0,
+        })
     }
     fn Minimum(&self) -> Result<f64> {
-        Ok(0.0)
+        Ok(if self.a == Action::Size { *SIZES.start() as f64 } else { 0.0 })
     }
     fn LargeChange(&self) -> Result<f64> {
         Ok(10.0)
     }
     fn SmallChange(&self) -> Result<f64> {
-        Ok(5.0)
+        Ok(if self.a == Action::Size { 1.0 } else { 5.0 })
     }
 }
 

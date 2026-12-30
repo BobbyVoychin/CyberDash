@@ -1,5 +1,6 @@
 //! How much memory is used, and what is fitted.
 
+use super::firmware;
 use crate::readings::Ram;
 use windows::Win32::System::SystemInformation::*;
 
@@ -21,58 +22,39 @@ pub fn read(out: &mut Ram) {
     out.total_gb = gb(total);
 }
 
-/// Kind and slots, from the description the PC keeps of itself: ("DDR4, 3200 MT/s", "4 of 4 slots").
-pub fn fitted() -> (Option<String>, Option<String>) {
-    unsafe {
-        let size = GetSystemFirmwareTable(RSMB, 0, None);
-        let mut data = vec![0u8; size.min(1 << 20) as usize];
-        let got = GetSystemFirmwareTable(RSMB, 0, Some(&mut data)) as usize;
-        data.truncate(got);
-        describe(data.get(8..).unwrap_or_default())
-    }
+/// Kind and speed: "DDR4, 3200 MT/s".
+pub fn fitted() -> Option<String> {
+    describe(&firmware::table())
 }
 
-fn describe(mut data: &[u8]) -> (Option<String>, Option<String>) {
-    let (mut slots, mut used, mut kind, mut speed) = (0, 0, "", 0);
-    while let [what, len, ..] = *data {
-        let len = len as usize;
-        if len < 4 || len > data.len() || what == 127 {
-            break;
+fn describe(data: &[u8]) -> Option<String> {
+    let (mut kind, mut speed) = ("", 0);
+    // 17 is one place for memory; a size of 0 means it is empty
+    for one in firmware::entries(data).iter().filter(|e| e.what == 17 && e.data.len() > 0x12) {
+        if one.short(0x0c) == 0 {
+            continue;
         }
-        let one = &data[..len];
-        let short = |at: usize| one.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-        // 17 is one place for memory; a size of 0 means it is empty
-        if what == 17 && len > 0x12 {
-            slots += 1;
-            if short(0x0c) != 0 {
-                used += 1;
-                kind = match one[0x12] {
-                    0x18 => "DDR3",
-                    0x1a => "DDR4",
-                    0x1b => "LPDDR",
-                    0x1c => "LPDDR2",
-                    0x1d => "LPDDR3",
-                    0x1e => "LPDDR4",
-                    0x22 => "DDR5",
-                    0x23 => "LPDDR5",
-                    _ => kind,
-                };
-                // the speed it runs at, or else the speed it could run at
-                let runs = [short(0x20), short(0x15)].into_iter().find(|v| *v != 0 && *v != 0xffff).unwrap_or(0);
-                speed = if speed == 0 { runs } else { speed.min(runs) };
-            }
-        }
-        // texts follow, closed by two zeros
-        let Some(end) = data[len..].windows(2).position(|w| w == [0, 0]) else { break };
-        data = &data[len + end + 2..];
+        kind = match one.byte(0x12) {
+            0x18 => "DDR3",
+            0x1a => "DDR4",
+            0x1b => "LPDDR",
+            0x1c => "LPDDR2",
+            0x1d => "LPDDR3",
+            0x1e => "LPDDR4",
+            0x22 => "DDR5",
+            0x23 => "LPDDR5",
+            _ => kind,
+        };
+        // the speed it runs at, or else the speed it could run at
+        let runs = [one.short(0x20), one.short(0x15)].into_iter().find(|v| *v != 0 && *v != 0xffff).unwrap_or(0);
+        speed = if speed == 0 { runs } else { speed.min(runs) };
     }
-    let text = match (kind, speed) {
+    match (kind, speed) {
         ("", 0) => None,
         ("", s) => Some(format!("{s} MT/s")),
         (k, 0) => Some(k.to_string()),
         (k, s) => Some(format!("{k}, {s} MT/s")),
-    };
-    (text, (slots > 0 && used > 0).then(|| format!("{used} of {slots} slots")))
+    }
 }
 
 #[cfg(test)]
@@ -90,16 +72,17 @@ mod tests {
     }
 
     #[test]
-    fn slots_are_counted() {
+    fn memory_is_described() {
         let data = [place(16384, 0x1a, 3200), place(0, 2, 0), place(16384, 0x1a, 3200), vec![127, 4, 0, 0, 0, 0]].concat();
-        assert_eq!(describe(&data), (Some("DDR4, 3200 MT/s".into()), Some("2 of 3 slots".into())));
+        assert_eq!(describe(&data), Some("DDR4, 3200 MT/s".into()));
+        assert_eq!(describe(&place(8192, 0x23, 6400)), Some("LPDDR5, 6400 MT/s".into()));
     }
 
     #[test]
     fn broken_data_is_refused() {
-        assert_eq!(describe(&[]), (None, None));
-        assert_eq!(describe(&[17, 200, 0]), (None, None));
-        assert_eq!(describe(&[17, 0, 0, 0]), (None, None));
-        assert_eq!(describe(&place(1, 0x1a, 3200)[..0x22]).1, Some("1 of 1 slots".into()));
+        assert_eq!(describe(&[]), None);
+        assert_eq!(describe(&[17, 200, 0]), None);
+        assert_eq!(describe(&[17, 0, 0, 0]), None);
+        assert_eq!(describe(&place(1, 0x1a, 3200)[..0x22]), Some("DDR4, 3200 MT/s".into()));
     }
 }

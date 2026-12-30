@@ -32,6 +32,22 @@ pub fn fit(at: (i32, i32), size: (i32, i32), area: RECT) -> (i32, i32) {
     (one(at.0, size.0, area.left, area.right), one(at.1, size.1, area.top, area.bottom))
 }
 
+/// Where a menu goes so it does not cover the dashboard: at the side with more room and level with
+/// its top, else above or below it, else where it covers the least. `area` is the room it may use.
+pub fn beside(dash: RECT, size: (i32, i32), gap: i32, area: RECT) -> (i32, i32) {
+    let (w, h) = size;
+    let (left, right) = (dash.left - gap - area.left, area.right - dash.right - gap);
+    let (above, below) = (dash.top - gap - area.top, area.bottom - dash.bottom - gap);
+    let at = if left.max(right) >= w {
+        (if right >= left { dash.right + gap } else { dash.left - gap - w }, dash.top)
+    } else if above.max(below) >= h {
+        (dash.left, if below >= above { dash.bottom + gap } else { dash.top - gap - h })
+    } else {
+        (if right >= left { area.right - w } else { area.left }, dash.top)
+    };
+    fit(at, size, area)
+}
+
 fn class_of(hwnd: HWND) -> String {
     let mut name = [0u16; 64];
     let n = unsafe { GetClassNameW(hwnd, &mut name) };
@@ -145,5 +161,28 @@ mod tests {
         assert_eq!(fit((0, 0), (264, 2000), area), (0, 0), "too tall: the top stays visible");
         let left = RECT { left: -1920, top: 0, right: 0, bottom: 1040 };
         assert_eq!(fit((-3000, 10), (264, 500), left), (-1920, 10));
+    }
+
+    #[test]
+    fn the_menu_opens_beside_the_dashboard() {
+        let area = RECT { left: 8, top: 8, right: 1912, bottom: 1032 };
+        let menu = (316, 700);
+        for scale in [1, 2] {
+            let (w, h) = (264 * scale, 400 * scale);
+            for (x, y) in [(24, 24), (1920 - 24 - w, 24), (24, 1040 - 24 - h), (1920 - 24 - w, 1040 - 24 - h), (800, 100)] {
+                let dash = RECT { left: x, top: y, right: x + w, bottom: y + h };
+                let (mx, my) = beside(dash, menu, 8, area);
+                assert!(mx >= dash.right + 8 || mx + menu.0 <= dash.left - 8, "covers it at {x}, {y}");
+                assert!(my >= area.top && my + menu.1 <= area.bottom, "off the screen at {x}, {y}");
+            }
+        }
+        // level with the top when there is room for it
+        assert_eq!(beside(RECT { left: 24, top: 100, right: 288, bottom: 500 }, menu, 8, area), (296, 100));
+        // an upright screen: no room at the sides
+        let tall = RECT { left: 0, top: 0, right: 560, bottom: 1600 };
+        let dash = RECT { left: 150, top: 20, right: 414, bottom: 420 };
+        assert_eq!(beside(dash, menu, 8, tall), (150, 428));
+        // no room anywhere: at the edge, over as little as possible
+        assert_eq!(beside(RECT { left: 100, top: 0, right: 364, bottom: 900 }, menu, 8, RECT { bottom: 1000, ..tall }), (244, 0));
     }
 }

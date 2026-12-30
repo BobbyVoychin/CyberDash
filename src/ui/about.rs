@@ -6,7 +6,7 @@ use super::widgets::*;
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 400.0;
-pub const HEIGHT: f32 = 276.2;
+pub const HEIGHT: f32 = 298.4;
 pub const MARGIN: f32 = super::menu::MARGIN;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -14,11 +14,26 @@ pub const DATE: &str = "30 December 2026";
 pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
 pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE.md";
 pub const WEATHER: &str = "https://open-meteo.com/";
+/// Where questions and ideas go.
+pub const SUPPORT: &str = "cyberdash@voychin.pro";
 const LINK: Rgb = Rgb(0x42c6eb);
 
 /// Program version and system only: never names, addresses or networks.
 pub fn details(system: &str) -> String {
     format!("CyberDash {VERSION} (64-bit)\r\n{DATE}\r\n{system}")
+}
+
+/// A link that starts an email in the user's own program. It holds the version, the system and the
+/// mode, and nothing about the user, the network or the drives. The user sees it all before sending.
+pub fn mail(idea: bool, system: &str, mode: &str) -> String {
+    let subject = if idea { "CyberDash: an idea" } else { "CyberDash: I need help" };
+    let ask = if idea { "What would you like CyberDash to do?" } else { "What happened, and what did you expect?" };
+    let body = format!("{ask}\r\n\r\n\r\n\r\nCyberDash {VERSION}, {system}, {mode} mode");
+    format!("mailto:{SUPPORT}?subject={}&body={}", encode(subject), encode(&body))
+}
+
+fn encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
@@ -39,6 +54,7 @@ pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Optio
         ("System", system, None),
         ("Settings", "Open the settings file", Some(Action::SettingsFile)),
         ("Weather", "Open-Meteo.com", Some(Action::WeatherSource)),
+        ("Contact", SUPPORT, Some(Action::GetHelp)),
     ];
     for (i, (name, value, action)) in rows.into_iter().enumerate() {
         let y = 103.1 + i as f32 * 22.17;
@@ -52,9 +68,9 @@ pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Optio
         }
     }
     for (a, label, x, w) in [(Action::CopyDetails, "Copy details", 192.6, 109.6), (Action::Close, "Close", 310.2, 66.8)] {
-        let area = Area::new(x, 225.0, w, 30.2);
+        let area = Area::new(x, 247.2, w, 30.2);
         c.fill(area, 8.0, Rgb(0xffffff).alpha(if hover_on == Some(&a) { 0.18 } else { 0.09 }));
-        c.text(label, x + 16.0, 232.0, 14.0, Regular, BRIGHT);
+        c.text(label, x + 16.0, 254.2, 14.0, Regular, BRIGHT);
         widgets.push(Widget::new(a, Role::Button, label, area));
     }
     if let Some(w) = widgets.iter().find(|w| Some(&w.action) == focus) {
@@ -88,5 +104,16 @@ mod tests {
     fn copied_details_hold_nothing_private() {
         let d = super::details("Windows 11 Pro 26H2, 64-bit");
         assert_eq!(d, "CyberDash 1.6.0 (64-bit)\r\n30 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
+    }
+
+    #[test]
+    fn an_email_only_says_version_system_and_mode() {
+        let m = super::mail(true, "Windows 11 Pro 26H2, 64-bit", "Player");
+        assert_eq!(
+            m,
+            "mailto:cyberdash@voychin.pro?subject=CyberDash%3A%20an%20idea&body=What%20would%20you%20like%20CyberDash%20to%20do%3F%0D%0A%0D%0A%0D%0A%0D%0A\
+             CyberDash%201.6.0%2C%20Windows%2011%20Pro%2026H2%2C%2064-bit%2C%20Player%20mode"
+        );
+        assert!(super::mail(false, "", "").contains("I%20need%20help"));
     }
 }

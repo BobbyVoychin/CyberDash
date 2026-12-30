@@ -19,8 +19,17 @@ pub enum Action {
     Hue,
     ColourCode,
     Span(Span),
-    Size(Size),
+    Size,
     Transparency,
+    /// Opens the list of adapters, and one of them; nothing to choose by itself.
+    Adapters,
+    UseAdapter(Option<u128>),
+    /// Drives or adapters that are not shown by themselves.
+    More(Group),
+    Help,
+    GetHelp,
+    Suggest,
+    CopyAddress,
     TownBox,
     FindTown,
     Town(usize),
@@ -37,6 +46,12 @@ pub enum Action {
     WeatherSource,
     CopyDetails,
     Close,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    Drives,
+    Networks,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

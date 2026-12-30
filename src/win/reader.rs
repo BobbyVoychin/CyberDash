@@ -4,6 +4,7 @@ mod apps;
 mod counters;
 mod cpu;
 mod drives;
+mod firmware;
 mod gpu;
 mod net;
 mod ram;
@@ -11,7 +12,7 @@ mod ram;
 use super::system::Clocks;
 use super::{WM_READINGS, WM_TOWNS, web};
 use crate::model::*;
-use crate::readings::{Readings, Weather, gigabytes};
+use crate::readings::{Readings, State, Weather, gigabytes};
 use crate::weather;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -148,7 +149,7 @@ struct Due {
 impl<T: Clone + Send + 'static> Online<T> {
     /// The newest answer. Asks again when it is time to, without waiting for it.
     /// Nothing goes online when `key` is empty.
-    fn read(self: &Arc<Self>, due: &mut Due, key: Option<String>, every: Duration, ask: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    fn read(self: &Arc<Self>, due: &mut Due, key: Option<String>, [every, old]: [Duration; 2], ask: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
         let Some(key) = key else {
             *due = Due::default();
             *open(&self.answer) = None;
@@ -170,8 +171,8 @@ impl<T: Clone + Send + 'static> Online<T> {
             });
         }
         let answer = open(&self.answer);
-        // an old answer is better than none for a while, for example on a train
-        let (_, v, when) = answer.as_ref().filter(|(k, _, t)| *k == key && now.duration_since(*t) < every + OLD)?;
+        // an old forecast is better than none for a while, for example on a train
+        let (_, v, when) = answer.as_ref().filter(|(k, _, t)| *k == key && now.duration_since(*t) < every + old)?;
         if now.duration_since(*when) < Duration::from_secs(60) {
             due.next = Some(*when + every);
         }
@@ -179,9 +180,10 @@ impl<T: Clone + Send + 'static> Online<T> {
     }
 }
 
-const OLD: Duration = Duration::from_secs(2 * 3600);
-const WEATHER_EVERY: Duration = Duration::from_secs(30 * 60);
-const PUBLIC_IP_EVERY: Duration = Duration::from_secs(3600);
+/// How often to ask, and how much longer an answer is kept when the next one fails.
+const WEATHER_EVERY: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(2 * 3600)];
+/// An address that could not be checked is hidden soon; two minutes leave time for a second try.
+const PUBLIC_IP_EVERY: [Duration; 2] = [Duration::from_secs(3600), Duration::from_secs(120)];
 /// Seconds between two looks at all running apps.
 const APPS_EVERY: u32 = 5;
 
@@ -204,24 +206,22 @@ fn work(shared: &Shared) {
         }
         if want.main(Section::Ram) {
             ram::read(&mut new.ram);
-            if want.part(Section::Ram, part::THIRD) || want.part(Section::Ram, part::FOURTH) {
-                (new.ram.kind, new.ram.slots) = fitted.get_or_insert_with(ram::fitted).clone();
+            if want.part(Section::Ram, part::FOURTH) {
+                new.ram.kind = fitted.get_or_insert_with(ram::fitted).clone();
             }
         }
         if want.main(Section::Gpu) {
             gpu.read(&want, &mut new.gpu);
         }
         drives.read(&want, &mut new.drives);
-        if want.main(Section::Net) || want.settings.wants_public_ip() {
-            net.read(&want, &mut new.net);
-        }
-        let top = |s| want.part(s, part::SECOND);
+        net.read(&want, &mut new);
+        let top = |s| want.part(s, part::FIRST) || want.part(s, part::THIRD);
         if (top(Section::Cpu) || top(Section::Ram) || top(Section::Gpu)) && (tick < 3 || tick.is_multiple_of(APPS_EVERY)) {
             apps.read();
-            let percent = |(name, v): (String, f32)| (name, format!("{}%", v.round()));
-            new.cpu.top = apps.most_cpu(cpu.threads()).map(percent);
-            new.ram.top = apps.most_ram().map(|(name, v)| (name, format!("{} GB", gigabytes(v))));
-            new.gpu.top = gpu.top(&apps).map(percent);
+            let percent = |(name, v): (String, f32)| (name, if v < 0.5 { "<1%".into() } else { format!("{}%", v.round()) });
+            [new.cpu.top, new.cpu.second] = apps.most_cpu(cpu.threads()).map(|a| a.map(percent));
+            [new.ram.top, new.ram.second] = apps.most_ram().map(|a| a.map(|(name, v)| (name, format!("{} GB", gigabytes(v)))));
+            [new.gpu.top, new.gpu.second] = gpu.top(&apps).map(|a| a.map(percent));
         }
 
         let town = want.settings.town.clone().filter(|_| want.settings.wants_weather());
@@ -229,7 +229,7 @@ fn work(shared: &Shared) {
         let path = key.clone().unwrap_or_default();
         new.weather = shared.weather.read(&mut weather_due, key, WEATHER_EVERY, move || weather::read_weather(&web::get(weather::WEATHER_HOST, &path)?));
         // asked again when the connection changes, since the address then changes too
-        let key = (want.settings.wants_public_ip() && new.net.link != Default::default()).then(|| net.changes.to_string());
+        let key = (want.settings.wants_public_ip() && new.net.state == State::Online).then(|| net.changes.to_string());
         new.net.public_ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
 
         remember(&want, &mut new);
@@ -255,7 +255,8 @@ fn remember(want: &Want, new: &mut Readings) {
         (Section::Gpu, new.gpu.used, None),
         (Section::Net, new.net.down, new.net.up),
     ];
-    lines.extend(new.drives.iter().map(|d| (Section::Drive(d.letter), d.read, d.write)));
+    lines.extend(new.drives.iter().map(|d| (d.section(), d.read, d.write)));
+    lines.extend(new.adapters.iter().map(|n| (Section::Adapter(n.id), n.down, n.up)));
     for (s, first, second) in lines {
         for (line, v) in [(false, first), (true, second)] {
             if let Some(v) = v.filter(|_| want.graph(s)) {
@@ -291,7 +292,7 @@ mod tests {
             time("ram", &mut || ram::read(&mut r.ram));
             time("gpu", &mut || gpu.read(&want, &mut r.gpu));
             time("drives", &mut || drives.read(&want, &mut r.drives));
-            time("net", &mut || net.read(&want, &mut r.net));
+            time("net", &mut || net.read(&want, &mut r));
             time("apps", &mut || apps.read());
             time("graphs", &mut || remember(&want, &mut r));
             println!("{line}");

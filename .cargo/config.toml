@@ -1,0 +1,7 @@
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    # everything is inside the .exe, so no Visual C++ package has to be installed
+    "-C", "target-feature=+crt-static",
+    # Windows' own files only come from the Windows folder, never from the folder of the .exe
+    "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+]

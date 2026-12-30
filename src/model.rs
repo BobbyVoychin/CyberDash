@@ -11,12 +11,16 @@ pub enum Section {
     Cpu,
     Ram,
     Gpu,
-    /// A built-in drive and its letter.
+    /// An SSD or hard disk and its letter.
     Drive(char),
+    /// Any other drive, such as a USB stick or a cloud drive. Only shown when asked for.
+    Extra(char),
     Net,
+    /// Another network adapter, by the number Windows gave it. Only shown when asked for.
+    Adapter(u128),
 }
 
-/// Details of the hardware sections. The number is the place in the list of nine.
+/// Details of the hardware sections. The number is the place in the list of a section.
 pub mod part {
     pub const ICON: u8 = 0;
     pub const NUMBER: u8 = 1;
@@ -27,6 +31,8 @@ pub mod part {
     pub const SECOND: u8 = 6;
     pub const THIRD: u8 = 7;
     pub const FOURTH: u8 = 8;
+    /// Last, because a network has none.
+    pub const TEMPERATURE: u8 = 9;
 
     // the clock and the weather have three each
     pub const TIME: u8 = 0;
@@ -37,24 +43,31 @@ pub mod part {
     pub const DAYS: u8 = 2;
 }
 
-const PUBLIC_IP: u16 = 1 << part::FOURTH;
-
 type Names = &'static [(&'static str, &'static str)];
 
 const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("zone", "Second time zone")];
 const WEATHER: Names = &[("now", "Now"), ("town", "Town"), ("days", "Next 3 days")];
 
-macro_rules! nine {
-    ($a:expr, $b:expr, $c:expr, $d:expr, $e:expr) => {
-        &[("icon", "Icon"), ("number", "Main number"), ("bar", "Bar"), $a, ("graph", "History graph"), $b, $c, $d, $e]
+macro_rules! details {
+    ($a:expr, $b:expr, $c:expr, $d:expr, $e:expr $(, $more:expr)?) => {
+        &[("icon", "Icon"), ("number", "Main number"), ("bar", "Bar"), $a, ("graph", "History graph"), $b, $c, $d, $e $(, $more)?]
     };
 }
 
-const CPU: Names = nine!(("speed", "Speed"), ("temp", "Temperature"), ("top", "Top app"), ("cores", "Number of cores"), ("busiest", "Busiest core"));
-const RAM: Names = nine!(("used", "Amount used"), ("free", "Free RAM"), ("top", "Top app"), ("type", "Type and speed"), ("slots", "Slots used"));
-const GPU: Names = nine!(("memory", "Memory used"), ("temp", "Temperature"), ("top", "Top app"), ("name", "Card name"), ("speed", "Speed"));
-const DRIVE: Names = nine!(("speed", "Read and write"), ("temp", "Temperature"), ("full", "Space used"), ("free", "Free space"), ("size", "Total space"));
-const NET: Names = nine!(("speed", "Down and up"), ("name", "Network name"), ("link", "Link speed"), ("private", "Private IP"), ("public", "Public IP"));
+const TOP: (&str, &str) = ("top", "Top app");
+const SECOND: (&str, &str) = ("second", "Second app");
+const TEMPERATURE: (&str, &str) = ("temp", "Temperature");
+
+const CPU: Names = details!(("speed", "Speed"), TOP, ("busiest", "Busiest core"), SECOND, ("cores", "Cores and threads"), TEMPERATURE);
+// memory tells its temperature only through a driver, so there is no box for it yet
+const RAM: Names = details!(("used", "Amount used"), TOP, ("free", "Free RAM"), SECOND, ("type", "Type and speed"));
+const GPU: Names = details!(("memory", "Memory used"), TOP, ("free", "Free memory"), SECOND, ("speed", "Speed"), TEMPERATURE);
+const DRIVE: Names =
+    details!(("speed", "Read and write"), ("full", "Space used"), ("free", "Free space"), ("response", "Response time"), ("size", "Total space"), TEMPERATURE);
+const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("link", "Link speed"), ("private", "Private IP"), ("public", "Public IP"));
+
+/// Only the adapter that carries the internet traffic has a public address.
+const ADAPTER: Names = NET.split_at(8).0;
 
 impl Section {
     /// Setting name and label of each detail.
@@ -65,9 +78,17 @@ impl Section {
             Section::Cpu => CPU,
             Section::Ram => RAM,
             Section::Gpu => GPU,
-            Section::Drive(_) => DRIVE,
+            Section::Drive(_) | Section::Extra(_) => DRIVE,
             Section::Net => NET,
+            Section::Adapter(_) => ADAPTER,
         }
+    }
+
+    /// The details in the order the menu lists them: the temperature before the lines.
+    pub fn listed(self) -> impl Iterator<Item = u8> {
+        let n = self.details().len() as u8;
+        let temperature = (n > part::TEMPERATURE).then_some(part::TEMPERATURE);
+        (0..part::FIRST.min(n)).chain(temperature).chain(part::FIRST..n.min(part::TEMPERATURE))
     }
 
     pub fn title(self) -> String {
@@ -77,26 +98,35 @@ impl Section {
             Section::Cpu => "CPU".into(),
             Section::Ram => "RAM".into(),
             Section::Gpu => "GPU".into(),
-            Section::Drive(l) => format!("Drive {l}:"),
+            Section::Drive(l) | Section::Extra(l) => format!("Drive {l}:"),
             Section::Net => "Network".into(),
+            Section::Adapter(_) => "Network adapter".into(),
         }
     }
 
     pub fn key(self) -> String {
         match self {
             Section::Drive(l) => format!("drive-{}", l.to_ascii_lowercase()),
+            Section::Extra(l) => format!("other-drive-{}", l.to_ascii_lowercase()),
+            Section::Adapter(id) => format!("adapter-{id:032x}"),
             Section::Net => "network".into(),
             other => other.title().to_lowercase(),
         }
     }
 
     pub fn from_key(key: &str) -> Option<Section> {
-        if let Some(letter) = key.strip_prefix("drive-") {
-            let mut c = letter.chars();
-            return match (c.next(), c.next()) {
-                (Some(l), None) if l.is_ascii_alphabetic() => Some(Section::Drive(l.to_ascii_uppercase())),
-                _ => None,
-            };
+        let letter = |rest: &str| match rest.as_bytes() {
+            [l] if l.is_ascii_alphabetic() => Some(l.to_ascii_uppercase() as char),
+            _ => None,
+        };
+        if let Some(rest) = key.strip_prefix("drive-") {
+            return letter(rest).map(Section::Drive);
+        }
+        if let Some(rest) = key.strip_prefix("other-drive-") {
+            return letter(rest).map(Section::Extra);
+        }
+        if let Some(rest) = key.strip_prefix("adapter-") {
+            return u128::from_str_radix(rest, 16).ok().map(Section::Adapter);
         }
         [Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu, Section::Net].into_iter().find(|s| s.key() == key)
     }
@@ -108,13 +138,29 @@ impl Section {
             Section::Cpu => Icon::Cpu,
             Section::Ram => Icon::Ram,
             Section::Gpu => Icon::Gpu,
-            Section::Drive(_) => Icon::Drive,
-            Section::Net => Icon::Net,
+            Section::Drive(_) | Section::Extra(_) => Icon::Drive,
+            Section::Net | Section::Adapter(_) => Icon::Net,
         }
     }
 
     pub fn is_hardware(self) -> bool {
         !matches!(self, Section::Clock | Section::Weather)
+    }
+
+    /// Off until the user switches it on.
+    pub fn is_extra(self) -> bool {
+        matches!(self, Section::Extra(_) | Section::Adapter(_))
+    }
+
+    pub fn is_net(self) -> bool {
+        matches!(self, Section::Net | Section::Adapter(_))
+    }
+
+    pub fn letter(self) -> Option<char> {
+        match self {
+            Section::Drive(l) | Section::Extra(l) => Some(l),
+            _ => None,
+        }
     }
 
     fn all(self) -> u16 {
@@ -138,7 +184,7 @@ impl Mode {
         ["Noob", "Player", "Tryhard", "Nightmare"][self as usize]
     }
     pub fn adds(self) -> &'static str {
-        ["Just the basics", "Adds temperatures, top apps and space used", "Adds history graphs", "Shows everything"][self as usize]
+        ["Just the basics", "Adds temperatures, top apps and free space", "Adds history graphs", "Shows everything"][self as usize]
     }
     pub fn icon(self) -> Icon {
         [Icon::Noob, Icon::Player, Icon::Tryhard, Icon::Nightmare][self as usize]
@@ -149,17 +195,17 @@ impl Mode {
         use part::*;
         let bit = |b: u8| 1u16 << b;
         let second_line = bit(THIRD) | bit(FOURTH);
-        let mask = match (s, self) {
-            (Section::Clock, Mode::Noob) => bit(ZONE),
-            (Section::Weather, Mode::Noob) => bit(DAYS),
-            (Section::Clock | Section::Weather, _) => 0,
-            (_, Mode::Noob) => bit(GRAPH) | bit(FIRST) | bit(SECOND) | second_line,
-            (_, Mode::Player) => bit(GRAPH) | second_line,
-            (_, Mode::Tryhard) => second_line,
-            (_, Mode::Nightmare) => 0,
-        };
-        // the public IP needs the internet, so no mode switches it on by itself
-        if s == Section::Net { mask | PUBLIC_IP } else { mask }
+        // not every section has all of them
+        s.all()
+            & match (s, self) {
+                (Section::Clock, Mode::Noob) => bit(ZONE),
+                (Section::Weather, Mode::Noob) => bit(DAYS),
+                (Section::Clock | Section::Weather, _) => 0,
+                (_, Mode::Noob) => bit(GRAPH) | bit(TEMPERATURE) | bit(FIRST) | bit(SECOND) | second_line,
+                (_, Mode::Player) => bit(GRAPH) | second_line,
+                (_, Mode::Tryhard) => second_line,
+                (_, Mode::Nightmare) => 0,
+            }
     }
 }
 
@@ -191,8 +237,8 @@ pub fn spectrum(s: Section) -> Rgb {
         Section::Cpu => 0xf5a63c,
         Section::Ram => 0xc8d94a,
         Section::Gpu => 0x46dc6e,
-        Section::Drive(l) => [0x42c6eb, 0xa084ff, 0x5ff0b4, 0x5a9bff][(l as usize).wrapping_sub('C' as usize) % 4],
-        Section::Net => 0xf264cc,
+        Section::Drive(l) | Section::Extra(l) => [0x42c6eb, 0xa084ff, 0x5ff0b4, 0x5a9bff][(l as usize).wrapping_sub('C' as usize) % 4],
+        Section::Net | Section::Adapter(_) => 0xf264cc,
     })
 }
 
@@ -237,30 +283,25 @@ impl Span {
     pub fn button(self) -> &'static str {
         ["1 min", "30 min", "1 h", "2 h"][self as usize]
     }
-    pub fn short(self) -> &'static str {
-        ["1 min", "30 min", "1 hour", "2 hours"][self as usize]
-    }
     pub fn long(self) -> &'static str {
         ["1 minute", "30 minutes", "1 hour", "2 hours"][self as usize]
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Size {
-    Small,
-    #[default]
-    Medium,
-    Large,
-}
+/// How small and how large the dashboard can be, in percent of its normal size.
+pub const SIZES: std::ops::RangeInclusive<u16> = 80..=200;
 
-impl Size {
-    pub const ALL: [Size; 3] = [Size::Small, Size::Medium, Size::Large];
-    pub fn title(self) -> &'static str {
-        ["Small", "Medium", "Large"][self as usize]
-    }
-    pub fn scale(self) -> f32 {
-        [0.85, 1.0, 1.2][self as usize]
-    }
+/// Dragging sticks a little to round sizes, and a bit more to the normal one.
+pub fn round_size(v: f32) -> u16 {
+    let ten = (v / 10.0).round() * 10.0;
+    let v = if (v - 100.0).abs() <= 4.0 {
+        100.0
+    } else if (v - ten).abs() <= 2.0 {
+        ten
+    } else {
+        v.round()
+    };
+    (v as u16).clamp(*SIZES.start(), *SIZES.end())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -293,7 +334,10 @@ pub struct Settings {
     pub theme: Theme,
     pub custom: BTreeMap<Section, Rgb>,
     pub span: Span,
-    pub size: Size,
+    /// Percent, within `SIZES`.
+    pub size: u16,
+    /// The network adapter to show, with its name; nothing to choose by itself.
+    pub adapter: Option<(u128, String)>,
     /// 0 to 90 percent.
     pub clear: u8,
     pub on_top: bool,
@@ -310,7 +354,8 @@ impl Default for Settings {
             theme: Theme::Spectrum,
             custom: BTreeMap::new(),
             span: Span::Minute,
-            size: Size::Medium,
+            size: 100,
+            adapter: None,
             clear: 15,
             on_top: false,
             town: None,
@@ -324,7 +369,7 @@ impl Default for Settings {
 impl Settings {
     /// A section not seen before, such as a new drive, starts as the mode has it.
     pub fn section(&self, s: Section) -> Shown {
-        self.shown.get(&s).copied().unwrap_or(Shown { off: false, hidden: self.mode.hides(s) })
+        self.shown.get(&s).copied().unwrap_or(Shown { off: s.is_extra(), hidden: self.mode.hides(s) })
     }
 
     /// The section is on and has something left in it.
@@ -367,27 +412,24 @@ impl Settings {
 
     /// Sections switched off as a whole stay off.
     pub fn set_mode(&mut self, mode: Mode, sections: &[Section]) {
-        let keep_public = mode == Mode::Nightmare && self.has_detail(Section::Net, part::FOURTH);
         let mut all: Vec<Section> = sections.to_vec();
         all.extend(self.shown.keys());
         for s in all {
             let off = self.section(s).off;
-            let mut hidden = mode.hides(s);
-            if s == Section::Net && keep_public {
-                hidden &= !PUBLIC_IP;
+            // an extra that is off is not kept in the settings
+            if !(off && s.is_extra()) {
+                self.shown.insert(s, Shown { off, hidden: mode.hides(s) });
             }
-            self.shown.insert(s, Shown { off, hidden });
         }
+        self.shown.retain(|s, v| !(v.off && s.is_extra()));
         self.mode = mode;
     }
 
     /// The mode the ticked details match, or nothing for the user's own mix.
     pub fn matching_mode(&self, sections: &[Section]) -> Option<Mode> {
         Mode::ALL.into_iter().find(|m| {
-            sections.iter().all(|&s| {
-                let ignore = if s == Section::Net { PUBLIC_IP } else { 0 };
-                (self.section(s).hidden ^ m.hides(s)) & s.all() & !ignore == 0
-            })
+            // an extra that is off says nothing about the mode
+            sections.iter().filter(|s| !s.is_extra() || self.has(**s)).all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() == 0)
         })
     }
 
@@ -409,15 +451,20 @@ impl Settings {
     }
 
     pub fn custom_colour(&self, s: Section) -> Rgb {
-        self.custom.get(&s).copied().unwrap_or(spectrum(s))
+        self.custom.get(&s).copied().unwrap_or_else(|| {
+            // something new joins in when all the others have one colour
+            let mut all = self.custom.values();
+            let first = all.next();
+            first.filter(|c| all.all(|v| v == *c)).copied().unwrap_or(spectrum(s))
+        })
     }
 
     /// Colour of a section at this level of use.
     pub fn level(&self, s: Section, percent: f32) -> Rgb {
         match (percent.round() as i32, self.theme) {
             (90.., _) => HOT,
-            (70.., Theme::Gold) if s != Section::Net => Rgb(0xff8a3d),
-            (70.., Theme::Matrix) if s != Section::Net => Rgb(0xffd23f),
+            (70.., Theme::Gold) if !s.is_net() => Rgb(0xff8a3d),
+            (70.., Theme::Matrix) if !s.is_net() => Rgb(0xffd23f),
             _ => self.colour(s),
         }
     }
@@ -425,7 +472,7 @@ impl Settings {
     /// Custom starts from the colours in use, and is remembered after that.
     pub fn set_theme(&mut self, theme: Theme, sections: &[Section]) {
         if theme == Theme::Custom && self.custom.is_empty() {
-            for &s in sections.iter().filter(|s| s.is_hardware()) {
+            for &s in sections.iter().filter(|s| s.is_hardware() && !s.is_extra()) {
                 self.custom.insert(s, self.colour(s));
             }
         }
@@ -451,7 +498,7 @@ mod tests {
     #[test]
     fn each_mode_shows_the_planned_number_of_details() {
         let mut s = Settings::default();
-        for (mode, cpu, net) in [(Mode::Noob, 4, 4), (Mode::Player, 6, 6), (Mode::Tryhard, 7, 7), (Mode::Nightmare, 9, 8)] {
+        for (mode, cpu, net) in [(Mode::Noob, 4, 4), (Mode::Player, 7, 6), (Mode::Tryhard, 8, 7), (Mode::Nightmare, 10, 9)] {
             s.set_mode(mode, &ALL);
             assert_eq!((s.count(Section::Cpu), s.count(Section::Net)), (cpu, net), "{mode:?}");
             assert_eq!(s.matching_mode(&ALL), Some(mode));
@@ -459,31 +506,52 @@ mod tests {
     }
 
     #[test]
-    fn no_mode_switches_the_public_ip_on() {
+    fn only_nightmare_shows_the_public_ip_by_itself() {
         let mut s = Settings::default();
         for mode in Mode::ALL {
             s.set_mode(mode, &ALL);
-            assert!(!s.wants_public_ip(), "{mode:?}");
+            assert_eq!(s.wants_public_ip(), mode == Mode::Nightmare, "{mode:?}");
         }
         s.toggle_detail(Section::Net, part::FOURTH);
-        assert!(s.wants_public_ip());
-        s.set_mode(Mode::Nightmare, &ALL);
-        assert!(s.wants_public_ip(), "Nightmare keeps it when the user ticked it");
+        assert!(!s.wants_public_ip(), "unticked stays off");
         s.set_mode(Mode::Player, &ALL);
-        assert!(!s.wants_public_ip());
+        s.toggle_detail(Section::Net, part::FOURTH);
+        assert!(s.wants_public_ip(), "ticked in another mode");
+    }
+
+    #[test]
+    fn other_drives_and_adapters_wait_to_be_asked_for() {
+        let mut s = Settings::default();
+        let all = [Section::Drive('C'), Section::Extra('G'), Section::Net, Section::Adapter(7)];
+        assert!(!s.has(Section::Extra('G')) && !s.has(Section::Adapter(7)));
+        assert_eq!(s.matching_mode(&all), Some(Mode::Player));
+        s.set_mode(Mode::Nightmare, &all);
+        assert!(!s.has(Section::Extra('G')) && !s.shown.contains_key(&Section::Extra('G')));
+        s.toggle_section(Section::Extra('G'));
+        assert_eq!(s.count(Section::Extra('G')), 10);
+        assert_eq!(Section::Adapter(7).details().len(), 8, "no public address of its own");
+        s.set_mode(Mode::Noob, &all);
+        assert_eq!(s.count(Section::Extra('G')), 4);
+    }
+
+    #[test]
+    fn sizes_stick_to_round_numbers() {
+        for (v, want) in [(96.5, 100), (104.0, 100), (105.0, 105), (118.2, 120), (123.4, 123), (20.0, 80), (999.0, 200)] {
+            assert_eq!(round_size(v), want, "{v}");
+        }
     }
 
     #[test]
     fn a_section_with_nothing_left_comes_back_as_the_mode_has_it() {
         let mut s = Settings::default();
-        for d in 0..9 {
+        for d in 0..10 {
             if s.has_detail(Section::Cpu, d) {
                 s.toggle_detail(Section::Cpu, d);
             }
         }
         assert!(!s.has(Section::Cpu));
         s.toggle_section(Section::Cpu);
-        assert_eq!(s.count(Section::Cpu), 6);
+        assert_eq!(s.count(Section::Cpu), 7);
         assert_eq!(s.matching_mode(&ALL), Some(Mode::Player));
     }
 
@@ -517,10 +585,21 @@ mod tests {
     }
 
     #[test]
+    fn every_detail_is_listed_once() {
+        for s in ALL.into_iter().chain([Section::Adapter(1)]) {
+            let mut all: Vec<u8> = s.listed().collect();
+            all.sort_unstable();
+            assert_eq!(all, (0..s.details().len() as u8).collect::<Vec<_>>(), "{s:?}");
+        }
+        assert_eq!(Section::Cpu.listed().nth(5), Some(part::TEMPERATURE));
+    }
+
+    #[test]
     fn section_names_survive_a_round_trip() {
-        for s in ALL {
+        for s in ALL.into_iter().chain([Section::Extra('G'), Section::Adapter(u128::MAX - 5)]) {
             assert_eq!(Section::from_key(&s.key()), Some(s));
         }
+        assert_eq!(Section::from_key("adapter-hello"), None);
         assert_eq!(Section::from_key("drive-"), None);
         assert_eq!(Section::from_key("drive-xy"), None);
     }

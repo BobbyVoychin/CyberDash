@@ -6,32 +6,61 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Limits {
-    pub warm: f32,
-    pub hot: f32,
+    pub cosy: f32,
+    pub spicy: f32,
+    pub fried: f32,
 }
 
 impl Limits {
-    pub const CHIP: Limits = Limits { warm: 80.0, hot: 90.0 };
-    pub const SSD: Limits = Limits { warm: 60.0, hot: 70.0 };
-    pub const HARD_DISK: Limits = Limits { warm: 50.0, hot: 55.0 };
+    pub const CHIP: Limits = Limits { cosy: 60.0, spicy: 80.0, fried: 90.0 };
+    pub const SSD: Limits = Limits { cosy: 45.0, spicy: 60.0, fried: 70.0 };
+    pub const HARD_DISK: Limits = Limits { cosy: 40.0, spicy: 50.0, fried: 55.0 };
+
+    fn level(&self, celsius: f32) -> Level {
+        let t = celsius.round();
+        if t >= self.fried {
+            Level::Fried
+        } else if t >= self.spicy {
+            Level::Spicy
+        } else if t >= self.cosy {
+            Level::Cosy
+        } else {
+            Level::Chill
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Level {
+    Chill,
+    Cosy,
+    Spicy,
+    Fried,
+}
+
+impl Level {
+    pub fn word(self) -> &'static str {
+        ["Chill", "Cosy", "Spicy", "Fried"][self as usize]
+    }
+    /// The same in plain words, so the joke never hides a warning.
+    pub fn means(self) -> &'static str {
+        ["barely working", "normal and healthy", "hot, keep an eye on it", "too hot, do something"][self as usize]
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Temperature {
     pub celsius: f32,
     pub limits: Limits,
+    pub level: Level,
 }
 
 impl Temperature {
-    pub fn word(&self) -> &'static str {
-        let t = self.celsius.round();
-        if t >= self.limits.hot {
-            "too hot"
-        } else if t >= self.limits.warm {
-            "warm"
-        } else {
-            "healthy"
-        }
+    /// Goes up a level at once, but down only when 2 degrees below it, so the word does not flicker.
+    pub fn new(celsius: f32, limits: Limits, before: Option<Temperature>) -> Self {
+        let now = limits.level(celsius);
+        let level = before.map_or(now, |b| now.max(b.level.min(limits.level(celsius + 1.0))));
+        Temperature { celsius, limits, level }
     }
 }
 
@@ -42,9 +71,13 @@ pub type TopApp = (String, String);
 pub struct Cpu {
     pub used: Option<f32>,
     pub ghz: Option<f32>,
+    /// The highest speed the maker promises.
+    pub max_ghz: Option<f32>,
     pub temperature: Option<Temperature>,
     pub top: Option<TopApp>,
-    pub cores: Option<u32>,
+    pub second: Option<TopApp>,
+    /// Real cores, and how many threads they run at once.
+    pub cores: Option<(u32, u32)>,
     pub busiest: Option<f32>,
 }
 
@@ -55,8 +88,8 @@ pub struct Ram {
     pub total_gb: f32,
     pub free_gb: f32,
     pub top: Option<TopApp>,
+    pub second: Option<TopApp>,
     pub kind: Option<String>,
-    pub slots: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -67,23 +100,94 @@ pub struct Gpu {
     pub total_gb: Option<f32>,
     pub temperature: Option<Temperature>,
     pub top: Option<TopApp>,
+    pub second: Option<TopApp>,
     pub name: Option<String>,
     pub ghz: Option<f32>,
+    pub max_ghz: Option<f32>,
+}
+
+/// What a drive is, as far as Windows says. Never guessed from its name or speed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Kind {
+    #[default]
+    Unknown,
+    Ssd,
+    Nvme,
+    HardDisk,
+    ExternalSsd,
+    ExternalHardDisk,
+    External,
+    Flash,
+    Card,
+    Disc,
+    Network,
+    Cloud,
+    Virtual,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Unknown => "Drive",
+            Kind::Ssd => "SSD",
+            Kind::Nvme => "NVMe SSD",
+            Kind::HardDisk => "Hard disk",
+            Kind::ExternalSsd => "External SSD",
+            Kind::ExternalHardDisk => "External hard disk",
+            Kind::External => "External drive",
+            Kind::Flash => "USB flash drive",
+            Kind::Card => "Memory card",
+            Kind::Disc => "CD or DVD",
+            Kind::Network => "Network drive",
+            Kind::Cloud => "Cloud drive",
+            Kind::Virtual => "Virtual disk",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Kind::Unknown => Icon::Drive,
+            Kind::Ssd => Icon::Ssd,
+            Kind::Nvme => Icon::Nvme,
+            Kind::HardDisk => Icon::HardDisk,
+            Kind::ExternalSsd | Kind::ExternalHardDisk | Kind::External => Icon::External,
+            Kind::Flash => Icon::Flash,
+            Kind::Card => Icon::Card,
+            Kind::Disc => Icon::Disc,
+            Kind::Network => Icon::NetDrive,
+            Kind::Cloud => Icon::CloudDrive,
+            Kind::Virtual => Icon::Virtual,
+        }
+    }
+
+    /// SSDs and hard disks are shown by themselves, all others when the user wants them.
+    pub fn is_extra(self) -> bool {
+        matches!(self, Kind::Flash | Kind::Card | Kind::Disc | Kind::Network | Kind::Cloud | Kind::Virtual)
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Drive {
     pub letter: char,
+    pub kind: Kind,
+    /// The name of the drive, only read for the extra ones.
+    pub name: String,
     pub active: Option<f32>,
     /// Megabytes a second.
     pub read: Option<f32>,
     pub write: Option<f32>,
+    /// Milliseconds the drive takes to answer.
+    pub response: Option<f32>,
     pub temperature: Option<Temperature>,
     pub free: u64,
     pub size: u64,
 }
 
 impl Drive {
+    pub fn section(&self) -> Section {
+        if self.kind.is_extra() { Section::Extra(self.letter) } else { Section::Drive(self.letter) }
+    }
+
     pub fn full(&self) -> Option<f32> {
         (self.size > 0).then_some((1.0 - self.free as f64 / self.size as f64) as f32 * 100.0)
     }
@@ -96,26 +200,58 @@ pub enum Link {
     Ethernet,
     Wifi,
     Mobile,
+    Bluetooth,
     Vpn,
+    /// Made by a program such as VMware, for its own use.
+    Virtual,
 }
 
 impl Link {
     pub fn title(self) -> &'static str {
         match self {
-            Link::None => "Offline",
+            Link::None => "Network",
             Link::Ethernet => "Ethernet",
             Link::Wifi => "Wi-Fi",
             Link::Mobile => "Mobile",
+            Link::Bluetooth => "Bluetooth",
             Link::Vpn => "VPN",
+            Link::Virtual => "Virtual",
         }
     }
     pub fn icon(self) -> Icon {
-        if self == Link::Wifi { Icon::Wifi } else { Icon::Net }
+        match self {
+            Link::None | Link::Bluetooth => Icon::Net,
+            Link::Ethernet => Icon::Ethernet,
+            Link::Wifi => Icon::Wifi,
+            Link::Mobile => Icon::Mobile,
+            Link::Vpn => Icon::Vpn,
+            Link::Virtual => Icon::Virtual,
+        }
+    }
+}
+
+/// Only said when something is wrong.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum State {
+    #[default]
+    Online,
+    /// Connected, but without internet.
+    Offline,
+    Disconnected,
+}
+
+impl State {
+    pub fn word(self) -> &'static str {
+        ["", "offline", "disconnected"][self as usize]
     }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Net {
+    /// The number Windows gave this adapter, and its name.
+    pub id: u128,
+    pub title: String,
+    pub state: State,
     pub link: Link,
     /// Megabytes a second.
     pub down: Option<f32>,
@@ -180,24 +316,69 @@ pub struct Day {
     /// 0 is Sunday.
     pub weekday: u8,
     pub sky: Sky,
-    pub high: i32,
-    pub low: i32,
+    /// Celsius, like all others here.
+    pub high: f32,
+    pub low: f32,
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Weather {
-    pub now: i32,
+    pub now: f32,
     pub sky: Sky,
     pub days: Vec<Day>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Clock {
-    pub hour: u16,
-    pub minute: u16,
-    /// "Wednesday 30 December"
+    pub time: Time,
+    /// The long date, written the way the PC writes it.
     pub date: String,
-    pub second: Option<(u16, u16)>,
+    pub weekday: String,
+    pub second: Option<Time>,
+    /// Short names of the days in the language of the PC, Sunday first.
+    pub days: [String; 7],
+    pub fahrenheit: bool,
+}
+
+/// The time the way the PC writes it.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Time {
+    /// "00:24" or "12:24"
+    pub digits: String,
+    /// "AM" or "PM" in the language of the PC; empty with 24 hours.
+    pub half: String,
+    pub half_first: bool,
+}
+
+impl Time {
+    /// Splits "12:24 PM", so the second part can be written smaller.
+    pub fn new(text: &str, half: &str) -> Self {
+        let whole = Time { digits: text.trim().into(), ..Time::default() };
+        if half.is_empty() || !text.contains(half) {
+            return whole;
+        }
+        Time { digits: text.replacen(half, "", 1).trim().into(), half: half.into(), half_first: whole.digits.starts_with(half) }
+    }
+
+    pub fn text(&self) -> String {
+        match (self.half.as_str(), self.half_first) {
+            ("", _) => self.digits.clone(),
+            (half, true) => format!("{half} {}", self.digits),
+            (half, false) => format!("{} {half}", self.digits),
+        }
+    }
+}
+
+impl Clock {
+    /// Degrees outside, in the unit of the PC's region.
+    pub fn outside(&self, celsius: f32) -> String {
+        // adding 0 turns "-0" into "0"
+        format!("{}°", if self.fahrenheit { celsius * 1.8 + 32.0 } else { celsius }.round() + 0.0)
+    }
+
+    pub fn day(&self, weekday: u8) -> &str {
+        &self.days[weekday as usize % 7]
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -209,6 +390,8 @@ pub struct Readings {
     pub gpu: Gpu,
     pub drives: Vec<Drive>,
     pub net: Net,
+    /// All other adapters of this PC.
+    pub adapters: Vec<Net>,
     pub history: History,
 }
 
@@ -216,9 +399,36 @@ impl Readings {
     /// Every section this PC has, in the order they are shown.
     pub fn sections(&self) -> Vec<Section> {
         let mut all = vec![Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu];
-        all.extend(self.drives.iter().map(|d| Section::Drive(d.letter)));
+        all.extend(self.drives.iter().map(Drive::section));
         all.push(Section::Net);
+        all.extend(self.adapters.iter().map(|n| Section::Adapter(n.id)));
         all
+    }
+
+    pub fn drive(&self, s: Section) -> Option<&Drive> {
+        s.letter().and_then(|l| self.drives.iter().find(|d| d.letter == l))
+    }
+
+    pub fn adapter(&self, s: Section) -> Option<&Net> {
+        match s {
+            Section::Net => Some(&self.net),
+            Section::Adapter(id) => self.adapters.iter().find(|n| n.id == id),
+            _ => None,
+        }
+    }
+
+    /// Name, icon and kind of a section, as they are on this PC.
+    pub fn label(&self, s: Section) -> (String, Icon, &'static str) {
+        match (self.drive(s), self.adapter(s)) {
+            (Some(d), _) if d.kind.is_extra() => {
+                let name = if d.name.is_empty() { d.kind.word() } else { &d.name };
+                (format!("{}: {name}", d.letter), d.kind.icon(), d.kind.word())
+            }
+            (Some(d), _) => (s.title(), d.kind.icon(), d.kind.word()),
+            (_, Some(n)) if s != Section::Net => (n.title.clone(), n.link.icon(), n.link.title()),
+            (_, Some(n)) => (s.title(), n.link.icon(), n.link.title()),
+            _ => (s.title(), s.icon(), ""),
+        }
     }
 }
 
@@ -327,6 +537,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn temperatures_have_four_levels_that_do_not_flicker() {
+        let mut last = None;
+        for (t, want) in [
+            (59.0, Level::Chill),
+            (60.0, Level::Cosy),
+            (59.0, Level::Cosy),
+            (58.0, Level::Chill),
+            (59.6, Level::Cosy),
+            (91.0, Level::Fried),
+            (89.0, Level::Fried),
+            (88.0, Level::Spicy),
+            (30.0, Level::Chill),
+        ] {
+            let now = Temperature::new(t, Limits::CHIP, last);
+            assert_eq!(now.level, want, "{t}");
+            last = Some(now);
+        }
+    }
+
+    #[test]
+    fn times_are_split_from_am_and_pm() {
+        let t = Time::new("12:59 PM", "PM");
+        assert_eq!((t.digits.as_str(), t.half.as_str(), t.half_first, t.text().as_str()), ("12:59", "PM", false, "12:59 PM"));
+        let t = Time::new("오후 2:24", "오후");
+        assert_eq!((t.digits.as_str(), t.half_first, t.text().as_str()), ("2:24", true, "오후 2:24"));
+        assert_eq!(Time::new("00:24", "AM").text(), "00:24");
+    }
+
+    #[test]
+    fn the_weather_follows_the_unit_of_the_region() {
+        let mut c = Clock::default();
+        assert_eq!((c.outside(5.6), c.outside(-0.4)), ("6°".into(), "0°".into()));
+        c.fahrenheit = true;
+        assert_eq!((c.outside(5.6), c.outside(-0.4)), ("42°".into(), "31°".into()));
+    }
+
+    #[test]
     fn speeds_follow_the_plan() {
         for (v, want) in [(0.0, "0"), (0.04, "<0.1"), (0.4, "0.4"), (1.0, "1"), (8.5, "8.5"), (9.96, "10"), (120.3, "120"), (7400.0, "7400")] {
             assert_eq!(speed(v), want);
@@ -374,11 +621,5 @@ mod tests {
         let n = Net { down: Some(8.5), up: Some(1.2), speed: Some(1_000_000_000), ..Default::default() };
         assert_eq!(n.share().unwrap().round(), 7.0);
         assert_eq!(Net { speed: Some(0), ..n }.share(), None);
-    }
-
-    #[test]
-    fn temperature_words() {
-        let t = |celsius| Temperature { celsius, limits: Limits::SSD }.word();
-        assert_eq!((t(41.0), t(60.0), t(70.0)), ("healthy", "warm", "too hot"));
     }
 }

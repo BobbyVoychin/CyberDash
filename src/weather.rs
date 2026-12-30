@@ -41,9 +41,9 @@ pub fn read_towns(text: &str) -> Option<Vec<Town>> {
     Some(towns.collect())
 }
 
-fn degrees(j: &Json) -> Option<i32> {
+fn degrees(j: &Json) -> Option<f32> {
     let v = j.number()?;
-    (-100.0..=70.0).contains(&v).then(|| v.round() as i32)
+    (-100.0..=70.0).contains(&v).then_some(v as f32)
 }
 
 pub fn read_weather(text: &str) -> Option<Weather> {
@@ -111,9 +111,9 @@ mod tests {
             "weather_code":[3,61,2,0],"temperature_2m_max":[7,8.2,7.4,5],"temperature_2m_min":[3,4,1.6,-0.4]}}"#,
         )
         .unwrap();
-        assert_eq!((w.now, w.sky), (6, Sky::Cloud));
-        assert_eq!(w.days[0], Day { weekday: 4, sky: Sky::Rain, high: 8, low: 4 });
-        assert_eq!((w.days[2].weekday, w.days[2].low, w.days.len()), (6, 0, 3));
+        assert_eq!((w.now, w.sky), (5.6, Sky::Cloud));
+        assert_eq!(w.days[0], Day { weekday: 4, sky: Sky::Rain, high: 8.2, low: 4.0 });
+        assert_eq!((w.days[2].weekday, w.days[2].low, w.days.len()), (6, -0.4, 3));
     }
 
     #[test]

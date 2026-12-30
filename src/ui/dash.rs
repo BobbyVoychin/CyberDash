@@ -5,7 +5,7 @@ use super::icons::Icon;
 use super::text::Weight::{self, *};
 use super::widgets::{Action, Role, Widget};
 use crate::model::*;
-use crate::readings::{self as r, Limits, Readings, Temperature};
+use crate::readings::{self as r, Level, Limits, Readings, State, Temperature};
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 264.0;
@@ -15,6 +15,10 @@ const RIGHT: f32 = 248.0;
 const INSET: f32 = 47.0;
 const OFF: Colour = Colour { rgb: Rgb(0xffffff), alpha: 0.11 };
 const SMALL: f32 = 11.5;
+/// The colours of temperatures are the same in every theme.
+const CHILL: Rgb = Rgb(0x6cb4ff);
+const COSY: Rgb = Rgb(0x46dc6e);
+const WARM: Rgb = Rgb(0xffb340);
 
 /// Text explained while the pointer is over an area.
 pub struct Hint {
@@ -29,10 +33,13 @@ pub struct Picture {
     pub words: Vec<Widget>,
 }
 
+/// The height at normal size. Lays everything out without drawing.
+pub fn height(s: &Settings, now: &Readings) -> f32 {
+    Dash { c: None, s, now, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
+}
+
 pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32) -> Picture {
-    // the height is only known after the layout, so the first round draws nothing
-    let mut measure = Dash { c: None, s, now, hints: Vec::new(), words: Vec::new(), look: s.look() };
-    let h = measure.rows();
+    let h = height(s, now);
     let mut canvas = Canvas::new(art, WIDTH, h, scale);
     canvas.text_shadow = s.clear > 50;
     canvas.fill(Area::new(0.0, 0.0, WIDTH, h), 18.0, s.look().panel.alpha(1.0 - s.clear as f32 / 100.0));
@@ -55,17 +62,21 @@ struct Dash<'a> {
 /// One detail in the lines under a bar.
 enum Cell {
     Text(String, &'static str),
-    Temp(Temperature),
+    /// An app and what it uses. The name is shortened before the figure.
+    App(String, String, &'static str),
     /// Percent full, with a small bar.
     Full(f32),
     Address(Icon, String, &'static str),
+    Busiest(f32),
+    /// Keeps its place free.
+    Empty,
 }
-
-const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 enum Figure {
     None,
     Text(String),
+    /// Something is wrong; shown even when the live figure is hidden.
+    Alert(&'static str),
     /// Two speeds: a word or arrow and a number each.
     Two(&'static str, f32, &'static str, f32),
 }
@@ -73,11 +84,12 @@ enum Figure {
 impl Cell {
     fn words(&self) -> String {
         match self {
-            Cell::Text(t, "") => t.clone(),
-            Cell::Text(t, tip) => format!("{t} ({tip})"),
-            Cell::Temp(t) => format!("{} {}", degrees(t), t.word()),
+            Cell::Text(t, _) => t.clone(),
+            Cell::App(name, uses, tip) => format!("{}: {name} {uses}", tip.to_lowercase()),
             Cell::Full(v) => format!("{} full", percent(*v)),
             Cell::Address(_, v, kind) => format!("{kind} {v}"),
+            Cell::Busiest(v) => format!("busiest core {}", percent(*v)),
+            Cell::Empty => String::new(),
         }
     }
 }
@@ -87,6 +99,7 @@ impl Figure {
         match self {
             Figure::None => None,
             Figure::Text(t) => Some(t.clone()),
+            Figure::Alert(t) => Some(t.to_string()),
             Figure::Two(a, x, b, y) => {
                 let name = |s: &'static str| match s {
                     "↓" => "down",
@@ -99,13 +112,31 @@ impl Figure {
     }
 }
 
+impl Figure {
+    /// About how much room it takes, without the unit that may be left out.
+    fn width(&self, c: &Canvas) -> f32 {
+        let one = |t: &str| c.width(t, Regular, SMALL);
+        match self {
+            Figure::None => 0.0,
+            Figure::Text(t) => one(t),
+            Figure::Alert(t) => c.width(t, Medium, SMALL),
+            Figure::Two(a, x, b, y) => one(&format!("{a} {} {b} {}", r::speed(*x), r::speed(*y))) + 10.0,
+        }
+    }
+}
+
 struct Row {
     section: Section,
     icon: Icon,
+    /// Said when pointing at the icon.
+    about: String,
     name: String,
     figure: Figure,
     percent: Option<f32>,
+    /// Empty when there is nothing to draw one from.
     graph: &'static str,
+    /// Goes under the icon.
+    temperature: Option<Temperature>,
     cells: Vec<Option<Cell>>,
 }
 
@@ -152,10 +183,9 @@ impl<'a> Dash<'a> {
             self.say(Section::Weather, top, y, words);
         }
         let rows = self.hardware();
-        let last_graph = rows.iter().rev().find(|r| self.on(r.section, part::GRAPH)).map(|r| r.section);
         let any = gap > 0.0 || !rows.is_empty();
         for row in rows {
-            y = self.row(y + 12.0, row, last_graph);
+            y = self.row(y + 12.0, row);
         }
         if !any {
             let lines = ["Everything is hidden.", "Right-click to show something."];
@@ -196,15 +226,16 @@ impl<'a> Dash<'a> {
         let now = &self.now.clock;
         let mut w = Vec::new();
         if self.on(Section::Clock, part::TIME) {
-            w.push(format!("{:02}:{:02}", now.hour, now.minute));
+            w.push(now.time.text());
         }
         if self.on(Section::Clock, part::DATE) {
             w.push(now.date.clone());
+            w.extend(Some(now.weekday.clone()).filter(|d| !now.date.contains(d)));
         }
         if self.on(Section::Clock, part::ZONE)
-            && let (Some(z), Some((h, m))) = (&self.s.zone, now.second)
+            && let (Some(z), Some(t)) = (&self.s.zone, &now.second)
         {
-            w.push(format!("{} {h:02}:{m:02}", z.city));
+            w.push(format!("{} {}", z.city, t.text()));
         }
         w
     }
@@ -212,9 +243,10 @@ impl<'a> Dash<'a> {
     fn weather_words(&self) -> Vec<String> {
         let mut w = vec![format!("Weather: {}", self.town())];
         if let Some(now) = &self.now.weather {
-            w.push(format!("{}° {}", now.now, now.sky.word()));
+            let clock = &self.now.clock;
+            w.push(format!("{} {}", clock.outside(now.now), now.sky.word()));
             if self.on(Section::Weather, part::DAYS) {
-                w.extend(now.days.iter().map(|d| format!("{} {}, {}° to {}°", DAYS[d.weekday as usize % 7], d.sky.word(), d.low, d.high)));
+                w.extend(now.days.iter().map(|d| format!("{} {}, {} to {}", clock.day(d.weekday), d.sky.word(), clock.outside(d.low), clock.outside(d.high))));
             }
         }
         w
@@ -227,20 +259,31 @@ impl<'a> Dash<'a> {
         let time = self.on(Section::Clock, part::TIME);
         let h = f32::max(if time { 36.0 } else { 0.0 }, if zone { 36.4 } else { sky_h });
         let now = &self.now.clock;
-        if time {
-            self.text(&format!("{:02}:{:02}", now.hour, now.minute), LEFT, text_top(y + h - 36.0, 36.0, 36.0), 36.0, Light, text);
+        let mut end = LEFT;
+        if time && let Some(c) = &mut self.c {
+            let top = text_top(y + h - 36.0, 36.0, 36.0);
+            let t = &now.time;
+            // AM and PM are small, on the same line as the big digits
+            let half = |c: &mut Canvas, x| c.text(&t.half, x, top + 21.0, 14.0, Regular, muted);
+            if t.half_first && !t.half.is_empty() {
+                end = half(c, end) + 4.0;
+            }
+            end = c.text(&t.digits, end, top, 36.0, Light, text);
+            if !t.half_first && !t.half.is_empty() {
+                end = half(c, end + 4.0);
+            }
         }
         if beside && let Some(c) = &self.c {
             let w = self.sky_width(c);
             self.sky(RIGHT - w, y + h - sky_h);
         }
         if zone {
-            let (city, at) = match (&self.s.zone, now.second) {
-                (Some(z), Some((h, m))) => (z.city.as_str(), format!("{h:02}:{m:02}")),
+            let (city, at) = match (&self.s.zone, &now.second) {
+                (Some(z), Some(t)) => (z.city.as_str(), t.text()),
                 _ => ("second time zone", "choose a city".to_string()),
             };
             let top = y + h - 36.4;
-            let city = self.fit(city, 12.0, 120.0);
+            let city = self.fit(city, 12.0, (RIGHT - end - 10.0).min(120.0));
             self.right(&city, RIGHT, text_top(top, 15.6, 12.0), 12.0, Regular, muted);
             if self.s.zone.is_some() {
                 self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 16.0), 16.0, Medium, text);
@@ -252,8 +295,14 @@ impl<'a> Dash<'a> {
             return y + h;
         }
         let gap = if h > 0.0 { 3.0 } else { 0.0 };
-        let date = now.date.clone();
+        let date = self.fit(&now.date, 13.0, RIGHT - LEFT);
         self.text(&date, LEFT, text_top(y + h + gap, 16.9, 13.0), 13.0, Regular, muted);
+        // the PC's own way of writing the date may leave the day of the week out
+        if !now.date.contains(&now.weekday) {
+            self.hint(Area::new(LEFT, y + h + gap, 160.0, 16.9), now.weekday.clone());
+        } else if date != now.date {
+            self.hint(Area::new(LEFT, y + h + gap, RIGHT - LEFT, 16.9), now.date.clone());
+        }
         y + h + gap + 16.9
     }
 
@@ -271,7 +320,7 @@ impl<'a> Dash<'a> {
     }
 
     fn degrees(&self) -> String {
-        self.now.weather.as_ref().map_or("--".into(), |w| format!("{}°", w.now))
+        self.now.weather.as_ref().map_or("--".into(), |w| self.now.clock.outside(w.now))
     }
 
     fn sky_width(&self, c: &Canvas) -> f32 {
@@ -311,8 +360,9 @@ impl<'a> Dash<'a> {
             for i in 0..3 {
                 let middle = first + share / 2.0 + i as f32 * (share + 4.0);
                 let day = list.get(i);
-                let name = day.map_or("-", |d| DAYS[d.weekday as usize % 7]);
-                let range = day.map_or("- -".into(), |d| format!("{}° {}°", d.high, d.low));
+                let clock = &self.now.clock;
+                let name = day.map_or("-", |d| clock.day(d.weekday));
+                let range = day.map_or("- -".into(), |d| format!("{} {}", clock.outside(d.high), clock.outside(d.low)));
                 let Some(c) = &mut self.c else { continue };
                 c.text_middle(name, middle, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
                 c.icon(day.map_or(Icon::Cloud, |d| d.sky.icon()), middle - 11.0, y + 16.3, 22.0, text.alpha(if day.is_some() { 1.0 } else { 0.35 }));
@@ -324,31 +374,40 @@ impl<'a> Dash<'a> {
 
     fn hardware(&self) -> Vec<Row> {
         let n = self.now;
-        let top = |t: &Option<r::TopApp>, tip| t.as_ref().map(|(name, use_)| Cell::Text(format!("{name} {use_}"), tip));
+        // an app keeps its place while none is busy, so nothing jumps
+        let app = |t: &Option<r::TopApp>, tip| Some(t.as_ref().map_or(Cell::Empty, |(name, uses)| Cell::App(name.clone(), uses.clone(), tip)));
+        // a chip at rest runs very slowly
+        let speed = |v: f32| if v < 0.095 { format!("{:.0} MHz", v * 1000.0) } else { format!("{v:.1} GHz") };
         let mut rows = Vec::new();
         for section in n.sections().into_iter().filter(|s| s.is_hardware() && self.s.has(*s)) {
-            let (mut icon, mut name) = (section.icon(), section.title());
+            let (mut name, icon, kind) = n.label(section);
+            let mut about = String::new();
+            let mut temperature = None;
             let (figure, percent, graph, cells) = match section {
                 Section::Cpu => (
-                    n.cpu.ghz.map_or(Figure::None, |v| Figure::Text(format!("{v:.1} GHz"))),
+                    n.cpu.ghz.map_or(Figure::None, |v| {
+                        // the two fuller modes add the highest speed, if the PC knows a sensible one
+                        let most = n.cpu.max_ghz.filter(|m| *m >= v && matches!(self.s.mode, Mode::Tryhard | Mode::Nightmare));
+                        Figure::Text(most.map_or(format!("{v:.1} GHz"), |m| format!("{v:.1} of {m:.1} GHz")))
+                    }),
                     n.cpu.used,
                     "CPU use",
-                    vec![
-                        n.cpu.temperature.map(Cell::Temp),
-                        top(&n.cpu.top, "Using the most CPU now"),
-                        n.cpu.cores.map(|v| Cell::Text(format!("{v} {}", if v == 1 { "core" } else { "cores" }), "")),
-                        n.cpu.busiest.map(|v| Cell::Text(format!("busiest core {}", self::percent(v)), "")),
-                    ],
+                    {
+                        temperature = n.cpu.temperature;
+                        let many = |n: u32, what| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+                        let cores = n.cpu.cores.map(|(c, t)| Cell::Text(format!("{}, {}", many(c, "core"), many(t, "thread")), ""));
+                        vec![app(&n.cpu.top, "Using the most CPU"), n.cpu.busiest.map(Cell::Busiest), app(&n.cpu.second, "Second most CPU"), cores]
+                    },
                 ),
                 Section::Ram => (
                     n.ram.used.map_or(Figure::None, |_| Figure::Text(format!("{} of {} GB", r::gigabytes(n.ram.used_gb), r::gigabytes(n.ram.total_gb)))),
                     n.ram.used,
                     "RAM use",
                     vec![
+                        app(&n.ram.top, "Using the most RAM"),
                         n.ram.used.map(|_| Cell::Text(format!("{} GB free", r::gigabytes(n.ram.free_gb)), "")),
-                        top(&n.ram.top, "Using the most RAM now"),
+                        app(&n.ram.second, "Second most RAM"),
                         n.ram.kind.clone().map(|v| Cell::Text(v, "")),
-                        n.ram.slots.clone().map(|v| Cell::Text(v, "")),
                     ],
                 ),
                 Section::Gpu => (
@@ -359,70 +418,95 @@ impl<'a> Dash<'a> {
                     },
                     n.gpu.used,
                     "GPU use",
-                    vec![
-                        n.gpu.temperature.map(Cell::Temp),
-                        top(&n.gpu.top, "Using the most GPU now"),
-                        n.gpu.name.clone().map(|v| Cell::Text(v, "")),
-                        n.gpu.ghz.map(|v| {
-                            // a resting card runs very slowly
-                            Cell::Text(if v < 0.095 { format!("{:.0} MHz", v * 1000.0) } else { format!("{v:.1} GHz") }, "")
-                        }),
-                    ],
+                    {
+                        temperature = n.gpu.temperature;
+                        about = n.gpu.name.clone().unwrap_or_default();
+                        let free = n.gpu.memory_gb.zip(n.gpu.total_gb).map(|(used, all)| (all - used).max(0.0));
+                        let now = n.gpu.ghz.map(|v| match n.gpu.max_ghz.filter(|m| *m >= v) {
+                            Some(most) => {
+                                Cell::Text(format!("{} of {most:.1} GHz", if v < 0.095 { "<0.1".into() } else { format!("{v:.1}") }), "Speed now and at most")
+                            }
+                            None => Cell::Text(speed(v), "Speed now"),
+                        });
+                        vec![
+                            app(&n.gpu.top, "Using the most GPU"),
+                            free.map(|v| Cell::Text(format!("{} GB free", r::gigabytes(v)), "Free memory of the graphics card")),
+                            app(&n.gpu.second, "Second most GPU"),
+                            now,
+                        ]
+                    },
                 ),
-                Section::Drive(letter) => {
-                    let Some(d) = n.drives.iter().find(|d| d.letter == letter) else { continue };
-                    name = format!("{letter}:");
+                Section::Drive(_) | Section::Extra(_) => {
+                    let Some(d) = n.drive(section) else { continue };
+                    // an empty card reader or a share that does not answer
+                    if section.is_extra() && d.full().is_none() {
+                        continue;
+                    }
+                    temperature = d.temperature;
+                    about = if d.name.is_empty() { kind.into() } else { format!("{}, {}", d.name, kind) };
+                    name = format!("{}:", d.letter);
+                    // without a real disk behind it there is no activity, so it shows how full it is
+                    let speeds = !matches!(d.kind, r::Kind::Disc | r::Kind::Network | r::Kind::Cloud | r::Kind::Virtual) || d.active.is_some();
                     (
                         match (d.read, d.write) {
+                            _ if !speeds => Figure::Text("space used".into()),
                             (Some(a), Some(b)) => Figure::Two("read", a, "write", b),
                             _ => Figure::None,
                         },
-                        d.active,
-                        "Read and write speed",
+                        if speeds { d.active } else { d.full() },
+                        if speeds { "Read and write speed" } else { "" },
                         vec![
-                            d.temperature.map(Cell::Temp),
-                            d.full().map(Cell::Full),
+                            d.full().filter(|_| speeds).map(Cell::Full),
                             d.full().map(|_| Cell::Text(format!("{} free", r::space(d.free)), "")),
-                            d.full().map(|_| Cell::Text(format!("{} in total", r::space(d.size)), "")),
+                            d.response.map(|v| Cell::Text(format!("{} ms response", r::speed(v)), "How long the drive takes to answer")),
+                            d.full().map(|_| Cell::Text(format!("{} total", r::space(d.size)), "")),
                         ],
                     )
                 }
-                Section::Net => {
-                    (icon, name) = (n.net.link.icon(), n.net.link.title().into());
+                Section::Net | Section::Adapter(_) => {
+                    let Some(net) = n.adapter(section) else { continue };
+                    about = if net.title.is_empty() || net.title == kind { kind.into() } else { format!("{}, {kind}", net.title) };
+                    if section == Section::Net {
+                        name = kind.into();
+                    }
                     (
-                        match (n.net.down, n.net.up) {
+                        match (net.down, net.up) {
+                            _ if net.state != State::Online => Figure::Alert(net.state.word()),
                             (Some(a), Some(b)) => Figure::Two("↓", a, "↑", b),
                             _ => Figure::None,
                         },
-                        n.net.share(),
+                        net.share(),
                         "Download and upload",
                         vec![
-                            n.net.name.clone().map(|v| Cell::Text(v, "Network name")),
-                            n.net
-                                .speed
+                            net.name.clone().map(|v| Cell::Text(v, "Network name")),
+                            net.speed
                                 .filter(|v| *v > 0)
                                 .map(|v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use")),
-                            n.net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP")),
-                            n.net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
+                            net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP")),
+                            net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
                         ],
                     )
                 }
                 _ => continue,
             };
-            rows.push(Row { section, icon, name, figure, percent, graph, cells });
+            rows.push(Row { section, icon, about, name, figure, percent, graph, temperature, cells });
         }
         rows
     }
 
-    fn row(&mut self, y: f32, row: Row, last_graph: Option<Section>) -> f32 {
+    fn row(&mut self, y: f32, row: Row) -> f32 {
         let s = row.section;
         let (text, muted) = (self.look.text, self.look.muted);
         let hot = row.percent.is_some_and(|v| v.round() >= 90.0);
         let colour = self.s.level(s, row.percent.unwrap_or(0.0));
         let icon = self.on(s, part::ICON);
-        let x = if icon { INSET } else { LEFT };
+        let temperature = row.temperature.filter(|_| self.on(s, part::TEMPERATURE));
+        let x = if icon || temperature.is_some() { INSET } else { LEFT };
         if icon && let Some(c) = &mut self.c {
             c.icon(row.icon, LEFT, y + 1.0, 22.0, colour);
+            if !row.about.is_empty() {
+                self.hint(Area::new(LEFT, y + 1.0, 22.0, 22.0), row.about.clone());
+            }
         }
         let mut end = RIGHT;
         if self.on(s, part::NUMBER)
@@ -430,39 +514,62 @@ impl<'a> Dash<'a> {
         {
             end = c.text_right(&percent(v), RIGHT, y + 1.0, 14.0, Medium, if hot { HOT } else { text }) - 9.0;
         }
+        let live = self.on(s, part::FIGURE) || matches!(row.figure, Figure::Alert(_));
         if let Some(c) = &mut self.c {
-            c.text(&row.name, x, y + 1.0, 14.0, Medium, text);
-        }
-        if self.on(s, part::FIGURE)
-            && let Some(c) = &self.c
-        {
-            let from = x + c.width(&row.name, Medium, 14.0);
-            self.figure(&row.figure, from, y + 3.0, end, colour, s == Section::Net);
+            // a long adapter name leaves room for the speeds
+            let most = (end - x - if live { row.figure.width(c) + 6.0 } else { 0.0 }).max(48.0);
+            let name = c.art.fonts.fit(&row.name, Medium, 14.0, most);
+            let from = c.text(&name, x, y + 1.0, 14.0, Medium, text);
+            if live {
+                self.figure(&row.figure, from, y + 3.0, end, colour, s.is_net());
+            }
         }
         let mut bottom = y + 18.2;
         if self.on(s, part::BAR) {
             self.bar(Area::new(x, bottom + 5.0, RIGHT - x, 7.0), row.percent.unwrap_or(0.0), colour);
             bottom += 12.0;
         }
-        if self.on(s, part::GRAPH) {
-            self.graph(x, bottom + 6.0, s, row.graph, colour, last_graph == Some(s));
+        if self.on(s, part::GRAPH) && !row.graph.is_empty() {
+            self.graph(x, bottom + 6.0, s, row.graph, colour);
             bottom += 28.0;
         }
         let mut words = vec![row.name.clone()];
         words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(percent));
-        if self.on(s, part::FIGURE) {
+        if live {
             words.extend(row.figure.words());
         }
         // details fill two to a line, so hiding one closes the gap
         let on: Vec<Cell> = row.cells.into_iter().zip(part::FIRST..).filter_map(|(cell, d)| cell.filter(|_| self.on(s, d))).collect();
-        words.extend(on.iter().map(Cell::words));
+        words.extend(on.iter().map(Cell::words).filter(|w| !w.is_empty()));
         for pair in on.chunks(2) {
             self.cells(pair, x, bottom + 3.0, if hot { HOT } else { colour }, muted);
             bottom += 19.0;
         }
-        let bottom = bottom.max(if icon { y + 23.0 } else { 0.0 });
+        let mut under = if icon { y + 23.0 } else { y };
+        if let Some(t) = temperature {
+            self.temperature(t, under);
+            words.push(told(&t));
+            under += 24.0;
+        }
+        let bottom = bottom.max(under);
         self.say(s, y, bottom, words);
         bottom
+    }
+
+    /// The number and its word, in the middle under the icon.
+    fn temperature(&mut self, t: Temperature, y: f32) {
+        let colour = match t.level {
+            Level::Chill => CHILL,
+            Level::Cosy => COSY,
+            Level::Spicy => WARM,
+            Level::Fried => HOT,
+        };
+        let Some(c) = &mut self.c else { return };
+        let middle = LEFT + 11.0;
+        c.text_middle(&degrees(&t), middle, y + 1.0, SMALL, Medium, colour);
+        c.text_middle(t.level.word(), middle, y + 13.0, 9.5, Regular, colour);
+        let Limits { spicy, fried, .. } = t.limits;
+        self.hint(Area::new(LEFT - 4.0, y, 30.0, 24.0), format!("{}. Hot from {spicy}°, too hot from {fried}°", told(&t)));
     }
 
     fn figure(&mut self, f: &Figure, from: f32, y: f32, end: f32, colour: Rgb, arrows: bool) {
@@ -474,6 +581,7 @@ impl<'a> Dash<'a> {
                 let t = c.art.fonts.fit(t, Regular, SMALL, end - from - 6.0);
                 c.text(&t, from + 6.0, y, SMALL, Regular, muted);
             }
+            Figure::Alert(t) => _ = c.text(t, from + 6.0, y, SMALL, Medium, WARM),
             Figure::Two(a, x1, b, x2) => {
                 const TIGHT: f32 = -0.1;
                 let space = c.width(" ", Regular, SMALL) + TIGHT + if arrows { -2.0 } else { 0.0 };
@@ -501,10 +609,10 @@ impl<'a> Dash<'a> {
         c.circle(tip.0 - 3.5, tip.1 + 3.5, 2.5, Rgb(0xffffff).alpha(0.9));
     }
 
-    fn graph(&mut self, x: f32, y: f32, s: Section, name: &str, colour: Rgb, last: bool) {
+    fn graph(&mut self, x: f32, y: f32, s: Section, name: &str, colour: Rgb) {
         let (muted, span) = (self.look.muted, self.s.span);
         let history = &self.now.history;
-        let speeds = matches!(s, Section::Drive(_) | Section::Net);
+        let speeds = s.letter().is_some() || s.is_net();
         let peak = history.peak(s, span);
         let label = if speeds { format!("{} MB/s", r::speed(peak)) } else { "100%".into() };
         let mut tip = format!("{name}, last {}", span.long());
@@ -535,18 +643,19 @@ impl<'a> Dash<'a> {
             }
         }
         c.text_right(&label, RIGHT, y - 1.0, 9.5, Regular, muted);
-        // the range is written once, beside the last graph
-        if last {
-            c.text_right(span.short(), RIGHT, y + 11.0, 9.5, Regular, muted);
-        }
     }
 
     fn cells(&mut self, pair: &[Cell], x: f32, y: f32, colour: Rgb, muted: Rgb) {
         let room = RIGHT - x - if pair.len() > 1 { 10.0 } else { 0.0 };
-        let (mut first, second) = (self.cell_width(&pair[0], room), pair.get(1).map_or(0.0, |c| self.cell_width(c, room)));
+        let width = |cell: &Cell, short| self.cell_width(cell, room, short);
+        let (mut first, mut second) = (width(&pair[0], false), pair.get(1).map_or(0.0, |c| width(c, false)));
         if first + second > room {
-            // the longer one is shortened
-            first = first.min((room - second).max(room / 2.0));
+            (first, second) = (width(&pair[0], true), pair.get(1).map_or(0.0, |c| width(c, true)));
+        }
+        if first + second > room {
+            // an app name gives way first, then the longer one
+            let least = if matches!(pair[0], Cell::App(..)) { 60.0 } else { room / 2.0 };
+            first = first.min((room - second).max(least));
         }
         self.cell(&pair[0], x, first, y, colour, muted);
         if let Some(c) = pair.get(1) {
@@ -555,19 +664,21 @@ impl<'a> Dash<'a> {
         }
     }
 
-    fn cell_width(&self, cell: &Cell, most: f32) -> f32 {
+    fn cell_width(&self, cell: &Cell, most: f32, short: bool) -> f32 {
         let Some(c) = &self.c else { return 0.0 };
         let w = match cell {
             Cell::Text(t, _) => c.width(t, Regular, SMALL),
-            Cell::Temp(t) => 12.0 + c.width(&degrees(t), Medium, SMALL) + c.width(&format!(" {}", t.word()), Regular, SMALL),
-            Cell::Full(v) => 53.0 + c.width(&format!("{} full", percent(*v)), Regular, SMALL).max(27.0),
+            Cell::App(name, uses, _) => c.width(&format!("{name} {uses}"), Regular, SMALL),
+            Cell::Full(v) => 53.0 + c.width(&format!("{} full", percent(*v)), Regular, SMALL),
             Cell::Address(_, t, _) => 15.0 + c.width(t, Regular, 11.0),
+            // counted at its widest, so the words do not change with the number
+            Cell::Busiest(_) => c.width(if short { "busiest 100%" } else { "busiest core 100%" }, Regular, SMALL),
+            Cell::Empty => 0.0,
         };
         w.min(most)
     }
 
     fn cell(&mut self, cell: &Cell, x: f32, w: f32, y: f32, colour: Rgb, muted: Rgb) {
-        let text = self.look.text;
         let area = Area::new(x, y, w, 16.0);
         match cell {
             Cell::Text(t, tip) => {
@@ -579,33 +690,39 @@ impl<'a> Dash<'a> {
                     self.hint(area, *tip);
                 }
             }
-            Cell::Temp(t) => {
-                let word = t.word();
-                let dot = Rgb(match word {
-                    "healthy" => 0x46dc6e,
-                    "warm" => 0xffb340,
-                    _ => 0xff4d6a,
-                });
+            Cell::App(name, uses, tip) => {
                 let Some(c) = &mut self.c else { return };
-                c.circle(x + 3.5, y + 8.0, 3.5, dot);
-                let at = c.text(&degrees(t), x + 12.0, y + 0.5, SMALL, Medium, text);
-                c.text(&format!(" {word}"), at, y + 0.5, SMALL, Regular, if word == "healthy" { muted } else { dot });
-                let Limits { warm, hot } = t.limits;
-                self.hint(area, format!("Healthy below {warm}°, too hot from {hot}°"));
+                let uses = format!(" {uses}");
+                let short = c.art.fonts.fit(name, Regular, SMALL, w - c.width(&uses, Regular, SMALL));
+                c.text(&(short.clone() + &uses), x, y + 0.5, SMALL, Regular, muted);
+                self.hint(
+                    area,
+                    if short == *name {
+                        format!("{tip} now")
+                    } else {
+                        format!("{name}: {} now", tip.to_lowercase().replace("cpu", "CPU").replace("ram", "RAM").replace("gpu", "GPU"))
+                    },
+                );
             }
             Cell::Full(v) => {
                 let red = v.round() >= 90.0;
                 let bar = if red { HOT } else { colour };
                 let Some(c) = &mut self.c else { return };
                 let t = format!("{} full", percent(*v));
-                let start = c.text_right(&t, x + w, y + 0.5, SMALL, Regular, if red { HOT } else { muted });
-                let left = start.min(x + w - 27.0) - 53.0;
+                let left = c.text(&t, x, y + 0.5, SMALL, Regular, if red { HOT } else { muted }) + 5.0;
                 c.fill(Area::new(left, y + 6.0, 48.0, 4.0), 2.0, OFF);
                 if v.round() >= 1.0 {
                     c.fill(Area::new(left, y + 6.0, (48.0 * v / 100.0).clamp(4.0, 48.0), 4.0), 2.0, bar);
                 }
                 self.hint(area, "Space used");
             }
+            Cell::Busiest(v) => {
+                let Some(c) = &mut self.c else { return };
+                let long = w >= c.width("busiest core 100%", Regular, SMALL) - 0.5;
+                c.text_right(&format!("{} {}", if long { "busiest core" } else { "busiest" }, percent(*v)), x + w, y + 0.5, SMALL, Regular, muted);
+                self.hint(area, "The core with the most work now");
+            }
+            Cell::Empty => {}
             Cell::Address(icon, t, tip) => {
                 let short = self.c.as_ref().map(|c| c.art.fonts.fit(t, Regular, 11.0, w - 15.0)).unwrap_or_default();
                 let Some(c) = &mut self.c else { return };
@@ -615,6 +732,11 @@ impl<'a> Dash<'a> {
             }
         }
     }
+}
+
+/// "62°, Cosy: normal and healthy"
+fn told(t: &Temperature) -> String {
+    format!("{}, {}: {}", degrees(t), t.level.word(), t.level.means())
 }
 
 fn degrees(t: &Temperature) -> String {

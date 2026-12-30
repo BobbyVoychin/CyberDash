@@ -78,23 +78,38 @@ impl Apps {
         self.last = now;
     }
 
-    /// Name and share of the whole processor, 0 to 100.
-    pub fn most_cpu(&self, threads: usize) -> Option<(String, f32)> {
-        let top = self.apps.iter().max_by_key(|a| a.cpu).filter(|a| a.cpu > 0)?;
-        let all = self.seconds * 1e7 * threads.max(1) as f32;
-        (all > 0.0).then(|| (nice_name(&top.name), (top.cpu as f32 / all * 100.0).min(100.0)))
+    /// The two busiest apps: name and share of the whole processor, 0 to 100.
+    pub fn most_cpu(&self, threads: usize) -> [Option<(String, f32)>; 2] {
+        let time = self.seconds as f64 * 1e7 * threads.max(1) as f64;
+        if time <= 0.0 {
+            return [None, None];
+        }
+        let used = self.apps.iter().map(|a| (nice_name(&a.name), a.cpu as f64 / time * 100.0));
+        two_most(used).map(|a| a.map(|(n, v)| (n, (v as f32).min(100.0))))
     }
 
-    /// Name and memory in GB.
-    pub fn most_ram(&self) -> Option<(String, f32)> {
+    /// The two apps with the most memory, in GB.
+    pub fn most_ram(&self) -> [Option<(String, f32)>; 2] {
         let hidden = |n: &str| matches!(n.to_lowercase().as_str(), "memory compression" | "memcompression" | "registry" | "secure system");
-        let top = self.apps.iter().filter(|a| !hidden(&a.name)).max_by_key(|a| a.ram)?;
-        Some((nice_name(&top.name), top.ram as f32 / (1u64 << 30) as f32))
+        let used = self.apps.iter().filter(|a| !hidden(&a.name)).map(|a| (nice_name(&a.name), a.ram as f64 / (1u64 << 30) as f64));
+        two_most(used).map(|a| a.map(|(n, v)| (n, v as f32)))
     }
 
     pub fn file(&self, id: u32) -> Option<&str> {
         self.names.get(&id).map(String::as_str)
     }
+}
+
+/// Adds up what belongs to one app, since several files can be one, and gives the two highest.
+pub fn two_most(used: impl Iterator<Item = (String, f64)>) -> [Option<(String, f64)>; 2] {
+    let mut by_app: HashMap<String, f64> = HashMap::new();
+    for (name, v) in used.filter(|(_, v)| *v > 0.0) {
+        *by_app.entry(name).or_default() += v;
+    }
+    let mut all: Vec<_> = by_app.into_iter().collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut top = all.into_iter();
+    [top.next(), top.next()]
 }
 
 /// "chrome.exe" is "Chrome".
@@ -112,7 +127,7 @@ pub fn nice_name(file: &str) -> String {
         "obs64" | "obs32" => "OBS",
         "explorer" => "File Explorer",
         "dwm" => "Windows desktop",
-        "system" | "svchost" | "csrss" | "services" | "lsass" | "wininit" => "Windows",
+        "system" | "svchost" | "wmiprvse" | "taskhostw" | "runtimebroker" | "csrss" | "services" | "lsass" | "wininit" => "Windows",
         "msmpeng" => "Windows Security",
         "tiworker" | "trustedinstaller" | "wuauclt" | "mousocoreworker" => "Windows Update",
         "searchindexer" | "searchhost" => "Windows Search",
@@ -167,12 +182,15 @@ mod tests {
         let mut a = Apps::default();
         a.read();
         assert!(a.file(std::process::id()).is_some_and(|f| f.starts_with("cyberdash")));
-        assert!(a.most_ram().unwrap().1 > 0.01);
+        let [first, second] = a.most_ram().map(Option::unwrap);
+        assert!(first.1 >= second.1 && second.1 > 0.01 && first.0 != second.0);
         // work for a moment, so something has used the processor
         let until = Instant::now();
         while until.elapsed().as_millis() < 300 {}
         a.read();
-        let (name, share) = a.most_cpu(1).unwrap();
+        let [first, second] = a.most_cpu(1);
+        let (name, share) = first.unwrap();
+        assert!(second.is_none_or(|(n, v)| n != name && v <= share));
         assert!(!name.is_empty() && share > 0.0);
     }
 }
