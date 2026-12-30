@@ -3,11 +3,24 @@
 **CyberDash is a free, open source, lightweight system monitor and desktop dashboard for Windows 11.**
 It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in one small window on your desktop.
 
-### [Download CyberDash 1.6.2 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe)
+## Download for Windows 11
 
-3 MB, free. [Checksum and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest) · [How to install](#install)
+| | Download | Who needs it |
+| --- | --- | --- |
+| **1. CyberDash** | **[CyberDash-1.6.2-windows.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe)** (3 MB) | Everyone. This is the standard installer, with the whole app. |
+| **2. CPU temperature** (optional) | **[CyberDash-CPU-temperature-1.0.0.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-CPU-temperature-1.0.0.exe)** (5.5 MB) | Only if you also want the temperature of your processor. Install CyberDash first. |
+
+Both are free. [How to install](#install) · [Checksums and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest)
 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
+
+### What is what
+
+- **CyberDash** is the app. It shows everything on this page except the CPU temperature. No admin rights, no driver.
+- **CPU temperature** is an add-on, not a second app. Windows gives that one number only to a driver, so the add-on installs one, with a small helper, and asks for admin rights once. It is separate so that nobody gets a driver they did not ask for. Some games may refuse the driver: [read this first](#cpu-temperature).
+- **Not sure?** Take only the first. You can add the second at any time.
+
+### Why CyberDash
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
 - **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md) and the [privacy policy](PRIVACY.md).
@@ -15,7 +28,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 ## Install
 
-1. Download [`CyberDash-1.6.2-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [CyberDash](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-1.6.2-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
@@ -32,7 +45,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
 | **Time and weather** | time and date of the PC or of a town you choose | weather now and the next 3 days, a second clock for another town with the weather there. Without a second clock the weather moves up beside the time. |
 
-\* The CPU temperature needs [a small extra part](#cpu-temperature). Drive temperatures show when the drive shares them.
+\* The CPU temperature needs [the optional add-on](#cpu-temperature). Drive temperatures show when the drive shares them.
 
 Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy turns red. Fried sets off an alarm around the whole section: red light, a frame and a flame.
 
@@ -51,9 +64,9 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 
 ## CPU temperature
 
-Everything else works without this. Windows gives the temperature of the processor only to a driver, so it is a separate download:
+This is the optional add-on. Everything else works without it.
 
-1. Get `CyberDash-CPU-temperature-1.0.0.exe` from the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest) and [check it](SECURITY.md#checking-your-download).
+1. Download [CPU temperature](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.2/CyberDash-CPU-temperature-1.0.0.exe) and [check it](SECURITY.md#checking-your-download).
 2. Open it. It asks for admin rights once, then installs the signed [PawnIO](https://pawnio.eu) driver and a small helper.
 3. The temperature appears within a minute.
 
