@@ -269,6 +269,18 @@ impl<'a> Canvas<'a> {
         });
     }
 
+    /// Light that comes from the edge of a box and fades towards its middle. Nothing falls outside.
+    pub fn ember(&mut self, a: Area, round: f32, deep: f32, colour: Colour, middle: f32) {
+        let (x0, y0, w, h) = self.snap(a);
+        let (round, deep) = (round * self.scale, deep * self.scale);
+        self.pixels((x0, y0, w, h), |x, y| {
+            let (dx, dy) = ((x - x0 - w / 2.0).abs() - w / 2.0 + round, (y - y0 - h / 2.0).abs() - h / 2.0 + round);
+            let inside = round - if dx <= 0.0 || dy <= 0.0 { dx.max(dy) } else { dx.hypot(dy) };
+            let near = (1.0 - inside / deep).clamp(0.0, 1.0);
+            colour.rgb.alpha((inside + 0.5).clamp(0.0, 1.0) * (middle + (colour.alpha - middle) * near * near))
+        });
+    }
+
     /// Colours each pixel in a box by its middle point.
     fn pixels(&mut self, (x, y, w, h): (f32, f32, f32, f32), f: impl Fn(f32, f32) -> Colour) {
         let (pw, ph) = (self.pixmap.width() as i32, self.pixmap.height() as i32);

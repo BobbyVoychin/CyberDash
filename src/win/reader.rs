@@ -12,7 +12,7 @@ mod ram;
 use super::system::Clocks;
 use super::{WM_READINGS, WM_TOWNS, web};
 use crate::model::*;
-use crate::readings::{Readings, State, Weather, gigabytes};
+use crate::readings::{Heat, Readings, State, Weather, gigabytes};
 use crate::weather;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -194,6 +194,7 @@ fn work(shared: &Shared) {
     let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
     let (mut drives, mut apps) = (drives::Drives::default(), apps::Apps::default());
     let (mut weather_due, mut ip_due) = (Due::default(), Due::default());
+    let mut heat = Heat::default();
     let mut fitted = None;
     let mut tick = 0u32;
     let mut next = Instant::now();
@@ -232,6 +233,7 @@ fn work(shared: &Shared) {
         let key = (want.settings.wants_public_ip() && new.net.state == State::Online).then(|| net.changes.to_string());
         new.net.public_ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
 
+        new.fried = heat.add(&new, |s| want.part(s, part::TEMPERATURE));
         remember(&want, &mut new);
         *open(&shared.now) = new;
         shared.wake.notify_all();

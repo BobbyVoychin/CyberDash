@@ -6,12 +6,19 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::w;
+use windows::core::{BOOL, w};
 
 pub fn pointer() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe { _ = GetCursorPos(&mut p) };
     (p.x, p.y)
+}
+
+/// False when the user told Windows to show no animations.
+pub fn may_move() -> bool {
+    let mut on = BOOL(1);
+    unsafe { _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut BOOL as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
 }
 
 /// The usable part of the screen nearest to a point, without the taskbar.

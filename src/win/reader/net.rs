@@ -168,17 +168,20 @@ fn ask_windows(list: &INetworkListManager, all: &mut [Adapter]) -> Option<()> {
     }
 }
 
-fn is_physical(l: Link) -> bool {
-    !matches!(l, Link::Vpn | Link::Virtual | Link::None)
-}
-
-fn state(a: &Adapter, tunnel: bool) -> State {
+/// `route` is the adapter everything for the internet goes through.
+fn state(a: &Adapter, tunnel: bool, route: Option<u32>) -> State {
     match a.internet {
         _ if !a.up => State::Disconnected,
         // a VPN that takes all traffic can hide that the connection under it works
-        Some(false) if !(tunnel && is_physical(a.link)) => State::Offline,
+        Some(false) if a.link.is_physical() && !tunnel => State::Offline,
+        // Tailscale or VMware often only reach their own network, and then they work as they should
+        Some(false) if !a.link.is_physical() && route == Some(a.index) => State::Offline,
         _ => State::Online,
     }
+}
+
+fn has_internet(a: &Adapter, tunnel: bool) -> bool {
+    a.up && (a.internet != Some(false) || tunnel && a.link.is_physical())
 }
 
 /// The adapter to show: with internet before without, connected before not, Wi-Fi before cable.
@@ -190,7 +193,7 @@ fn choose(all: &[Adapter], tunnel: bool) -> Option<&Adapter> {
         Link::Bluetooth => 2,
         _ => 1,
     };
-    let rank = |a: &Adapter| (state(a, tunnel) == State::Online, a.up && is_physical(a.link), is_physical(a.link), order(a.link));
+    let rank = |a: &Adapter| (has_internet(a, tunnel), a.up && a.link.is_physical(), a.link.is_physical(), order(a.link));
     // the first of two equal ones, so it does not jump
     all.iter().filter(|a| a.link != Link::Vpn).rev().max_by_key(|a| rank(a)).or(all.first())
 }
@@ -220,9 +223,9 @@ impl Net {
             state: State::Disconnected,
             ..Default::default()
         };
-        let now = main.map_or_else(missing, |a| fill(a, before(a.id), tunnel, &mut self.last, want.main(Section::Net)));
+        let now = main.map_or_else(missing, |a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Net)));
         let others = self.adapters.iter().filter(|a| Some(a.id) != id);
-        let others: Vec<_> = others.map(|a| fill(a, before(a.id), tunnel, &mut self.last, want.main(Section::Adapter(a.id)))).collect();
+        let others: Vec<_> = others.map(|a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Adapter(a.id)))).collect();
         if now.private_ip != old_ip && now.id == new.net.id {
             self.changes += 1;
         }
@@ -273,7 +276,7 @@ impl Net {
             }
         }
         // real ones first, then what programs made
-        let order = |a: &Adapter| (!is_physical(a.link), a.link == Link::Virtual, !a.up);
+        let order = |a: &Adapter| (!a.link.is_physical(), a.link == Link::Virtual, !a.up);
         all.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.title.cmp(&b.title)));
         self.last.retain(|id, _| all.iter().any(|a| a.id == *id));
         self.adapters = all;
@@ -281,11 +284,11 @@ impl Net {
 }
 
 /// The readings of one adapter. Speeds are only taken when they are shown.
-fn fill(a: &Adapter, mut out: readings::Net, tunnel: bool, last: &mut HashMap<u128, (u64, u64, Instant)>, shown: bool) -> readings::Net {
+fn fill(a: &Adapter, mut out: readings::Net, state: State, last: &mut HashMap<u128, (u64, u64, Instant)>, shown: bool) -> readings::Net {
     (out.id, out.title, out.link) = (a.id, a.title.clone(), a.link);
-    out.state = state(a, tunnel);
+    out.state = state;
     out.name = a.network.as_ref().map(|n| n.1.clone()).filter(|n| !n.is_empty());
-    out.network = a.network.as_ref().map(|n| n.0).filter(|_| is_physical(a.link));
+    out.network = a.network.as_ref().map(|n| n.0).filter(|_| a.link.is_physical());
     out.private_ip = a.ip.clone();
     // filled in later, for the main one only
     out.public_ip = None;
@@ -308,7 +311,7 @@ fn fill(a: &Adapter, mut out: readings::Net, tunnel: bool, last: &mut HashMap<u1
     }
     // the speed a tunnel or a made-up adapter claims to have means nothing
     let speed = row.ReceiveLinkSpeed.max(row.TransmitLinkSpeed);
-    out.speed = (is_physical(a.link) && speed > 0 && speed != u64::MAX).then_some(speed);
+    out.speed = (a.link.is_physical() && speed > 0 && speed != u64::MAX).then_some(speed);
     out
 }
 
@@ -317,13 +320,13 @@ mod tests {
     use super::*;
 
     fn one(id: u128, link: Link, up: bool, internet: bool) -> Adapter {
-        Adapter { id, link, up, internet: Some(internet), ..Adapter::default() }
+        Adapter { id, index: id as u32, link, up, internet: Some(internet), ..Adapter::default() }
     }
 
     fn picked(all: &[Adapter]) -> (u128, State) {
         let tunnel = all.iter().any(|a| a.link == Link::Vpn && a.up && a.internet == Some(true));
         let a = choose(all, tunnel).unwrap();
-        (a.id, state(a, tunnel))
+        (a.id, state(a, tunnel, None))
     }
 
     #[test]
@@ -344,7 +347,22 @@ mod tests {
         assert_eq!(picked(&[vpn, one(1, Link::Wifi, true, false)]), (1, State::Online));
         // a Hyper-V switch that sits on top of the real adapter
         assert_eq!(picked(&[one(2, Link::Virtual, true, true), wifi]), (2, State::Online));
-        assert_eq!(state(&Adapter { up: true, ..Adapter::default() }, false), State::Online, "Windows does not say");
+        assert_eq!(state(&Adapter { up: true, ..Adapter::default() }, false, None), State::Online, "Windows does not say");
+    }
+
+    #[test]
+    fn a_private_network_that_works_is_not_offline() {
+        let wifi = Some(1);
+        let tailscale = |up| one(3, Link::Vpn, up, false);
+        assert_eq!(state(&tailscale(true), false, wifi), State::Online, "reaches its own network, which is its job");
+        assert_eq!(state(&tailscale(false), false, wifi), State::Disconnected);
+        assert_eq!(state(&one(2, Link::Virtual, true, false), false, wifi), State::Online, "VMware, only with this PC");
+        // a VPN that takes all traffic
+        assert_eq!(state(&one(3, Link::Vpn, true, true), true, Some(3)), State::Online);
+        assert_eq!(state(&one(3, Link::Vpn, true, false), false, Some(3)), State::Offline);
+        assert_eq!(state(&one(1, Link::Wifi, true, false), false, wifi), State::Offline);
+        // and it is never shown before a real one
+        assert_eq!(picked(&[tailscale(true), one(1, Link::Wifi, true, true)]).0, 1);
     }
 
     #[test]

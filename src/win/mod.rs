@@ -10,7 +10,7 @@ mod system;
 mod tray;
 mod web;
 
-use crate::model::{SIZES, Section, Settings};
+use crate::model::{SIZES, Section, Settings, part};
 use crate::readings::{Held, Readings, State};
 use crate::settings;
 use crate::ui::canvas::Art;
@@ -20,6 +20,7 @@ use reader::{Reader, Want};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Instant;
 use surface::Surface;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
@@ -45,6 +46,11 @@ const WM_SPOKEN: u32 = WM_APP + 5;
 const TIMER_HINT: usize = 1;
 const TIMER_DESKTOP: usize = 2;
 const TIMER_SAVE: usize = 3;
+const TIMER_ALARM: usize = 4;
+
+/// The light around a section that got too hot swells three times, slowly, and then stays.
+const SWELL: f32 = 1.6;
+const SWELLS: f32 = 3.0;
 
 const CLASS: PCWSTR = w!("CyberDash");
 /// Space kept to the edge of the screen on the first start.
@@ -182,6 +188,8 @@ struct App {
     /// The About box or the question about the internet speed; one at a time.
     dialog: Option<Panel>,
     held_speed: Held,
+    /// When the last alarm for heat started, while its light still moves.
+    alarm: Option<Instant>,
     zones: Vec<crate::model::Zone>,
     tray: tray::Tray,
     covered: bool,
@@ -217,6 +225,7 @@ impl App {
             menu: None,
             dialog: None,
             held_speed: Held::default(),
+            alarm: None,
             zones: Vec::new(),
             tray: tray::Tray::new(dash),
             covered: false,
@@ -272,7 +281,11 @@ impl App {
         let most = fits(area.bottom - area.top, dash::height(&self.settings, &self.now)).min(fits(area.right - area.left, dash::WIDTH));
         self.largest = (most as u16).clamp(SMALLEST, *SIZES.end());
         self.scale = dpi * self.settings.size.min(self.largest) as f32 / 100.0;
-        let picture = dash::draw(&mut self.art, &self.settings, &self.now, self.scale);
+        let picture = {
+            let part = self.alarm.map_or(0.0, |a| a.elapsed().as_secs_f32() / SWELL);
+            let swell = if part < SWELLS { 1.0 + (part * std::f32::consts::PI).sin().powi(2) } else { 1.0 };
+            dash::draw(&mut self.art, &self.settings, &self.now, self.scale, swell)
+        };
         self.hints = picture.hints;
         let old = std::mem::replace(&mut self.size, (picture.pixmap.width() as i32, picture.pixmap.height() as i32));
         if self.chosen != self.settings.size && old != (0, 0) {
@@ -390,6 +403,15 @@ impl App {
                     unsafe { _ = KillTimer(Some(hwnd), TIMER_DESKTOP) };
                     self.layer();
                 }
+                TIMER_ALARM => {
+                    if self.covered || self.alarm.is_none_or(|a| a.elapsed().as_secs_f32() > SWELL * SWELLS) {
+                        unsafe { _ = KillTimer(Some(hwnd), TIMER_ALARM) };
+                        self.alarm = None;
+                    }
+                    if self.held.is_none() {
+                        self.draw();
+                    }
+                }
                 TIMER_SAVE => {
                     unsafe { _ = KillTimer(Some(hwnd), TIMER_SAVE) };
                     self.save();
@@ -425,7 +447,15 @@ impl App {
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
         let menu_changes = self.menu.is_some() && (names(&now) != names(&self.now) || now.net.network != self.now.net.network);
         let same = now == self.now;
+        let hot: Vec<_> = now.fried.iter().filter(|s| !self.now.fried.contains(s) && self.settings.shows(**s, part::TEMPERATURE)).copied().collect();
         self.now = now;
+        for s in &hot {
+            spoken::say(&self.spoken, &dash::alarm_words(*s, &self.now));
+        }
+        if !hot.is_empty() && !covered && desktop::may_move() {
+            self.alarm = Some(Instant::now());
+            unsafe { SetTimer(Some(self.dash), TIMER_ALARM, 66, None) };
+        }
         if !covered && (!same || uncovered) && self.held.is_none() {
             self.draw();
         }

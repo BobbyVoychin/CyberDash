@@ -64,6 +64,17 @@ static WIFI: &[Shape] = &[
 ];
 static CLOCK: &[Shape] =
     &[s(Ink::Tint, "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(1.5), "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(1.5), "M12 7v5l3.500 2")];
+static FLAME: &[Shape] = &[
+    s(
+        Ink::Tint,
+        "M12.500 2.500c.5 4 5.500 6 5.500 12a6 6 0 0 1-12 0c0-2.600 1.300-4.300 2.700-5.500 .1 1.700.8 2.700 1.800 3.200C10.200 8.500 10.500 5 12.500 2.500z",
+    ),
+    s(
+        Ink::Line(1.5),
+        "M12.500 2.500c.5 4 5.500 6 5.500 12a6 6 0 0 1-12 0c0-2.600 1.300-4.300 2.700-5.500 .1 1.700.8 2.700 1.800 3.200C10.200 8.500 10.500 5 12.500 2.500z",
+    ),
+    s(Ink::Line(1.5), "M9.800 17.200a2.300 2.300 0 0 0 4.400 0c.2-1.500-1.200-2-1.700-3.700-1 1.400-2.700 2-2.700 3.700z"),
+];
 static HAT: &[Shape] = &[
     s(Ink::Tint, "M12 3.500L18.500 17h-13z"),
     s(Ink::Line(1.5), "M12 3.500L18.500 17h-13z"),
@@ -280,10 +291,11 @@ pub enum Icon {
     Help,
     Speed,
     Hat,
+    Flame,
 }
 
 impl Icon {
-    pub const COUNT: usize = 44;
+    pub const COUNT: usize = 45;
 
     #[cfg(test)]
     pub const ALL: [Icon; Self::COUNT] = [
@@ -331,6 +343,7 @@ impl Icon {
         Icon::Help,
         Icon::Speed,
         Icon::Hat,
+        Icon::Flame,
     ];
 
     pub fn shapes(self) -> &'static [Shape] {
@@ -379,6 +392,7 @@ impl Icon {
             Icon::Help => HELP,
             Icon::Speed => SPEED,
             Icon::Hat => HAT,
+            Icon::Flame => FLAME,
         }
     }
 }

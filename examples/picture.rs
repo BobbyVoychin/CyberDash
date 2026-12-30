@@ -161,13 +161,13 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     let modes = Mode::ALL.map(|mode| {
         let mut s = base.clone();
         s.set_mode(mode, &sections);
-        dash::draw(art, &s, calm, SCALE).pixmap
+        dash::draw(art, &s, calm, SCALE, 1.0).pixmap
     });
     strip(&modes, SCALE).save_png(folder.join("modes.png")).unwrap();
     let mut mine = base.clone();
     let colours = [0x2de2e6, 0xf264cc, 0xffe14d, 0x5a9bff, 0xff8a3d, 0x5ff0b4];
     mine.custom = sections.iter().filter(|s| s.is_hardware()).copied().zip(colours.map(cyberdash::ui::canvas::Rgb)).collect();
-    let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE).pixmap);
+    let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE, 1.0).pixmap);
     strip(&themes, SCALE).save_png(folder.join("themes.png")).unwrap();
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
@@ -206,7 +206,7 @@ fn main() {
     }
     questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {
-        dash::draw(&mut art, s, r, scale).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+        dash::draw(&mut art, s, r, scale, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     };
     for mode in Mode::ALL {
         let mut s = base.clone();
@@ -347,6 +347,7 @@ fn main() {
     warm.gpu.temperature = Some(Temperature::new(100.0, Limits::CHIP, None));
     warm.drives[0].temperature = Some(Temperature::new(64.0, Limits::SSD, None));
     warm.drives[1].temperature = Some(Temperature::new(56.0, Limits::HARD_DISK, None));
+    warm.fried = vec![Section::Gpu, Section::Drive('D')];
     let mut mine = small.clone();
     mine.custom = sections
         .iter()
@@ -360,6 +361,14 @@ fn main() {
         }
     }
     save("warm-clear", &Settings { clear: 90, ..mine.clone() }, &warm, 1.5);
+    // heat beside high use: each alone and both together
+    for (name, used, celsius) in [("both", 100.0, 95.0), ("use", 100.0, 60.0), ("heat", 20.0, 95.0), ("spicy", 97.0, 84.0)] {
+        let mut hot = calm.clone();
+        hot.cpu.used = Some(used);
+        hot.cpu.temperature = Some(Temperature::new(celsius, Limits::CHIP, None));
+        hot.fried = if celsius > 90.0 { vec![Section::Cpu] } else { Vec::new() };
+        save(&format!("hot-{name}"), &base, &hot, 1.5);
+    }
 
     let mut picture = |name: &str, m: &mut Menu, s: &Settings, now: &Readings, most: f32| {
         m.draw(&mut art, s, now, 1.0, most).save_png(folder.join(format!("{name}.png"))).unwrap();
@@ -400,7 +409,7 @@ fn main() {
         s.set_mode(mode, &sections);
         let start = std::time::Instant::now();
         for _ in 0..100 {
-            dash::draw(&mut art, &s, &calm, 1.0);
+            dash::draw(&mut art, &s, &calm, 1.0, 1.0);
         }
         println!("{}: {:.2} ms", mode.title(), start.elapsed().as_secs_f64() * 10.0);
     }

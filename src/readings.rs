@@ -64,6 +64,22 @@ impl Temperature {
     }
 }
 
+/// Counts how long each section has been too hot, so a short spike raises no alarm.
+#[derive(Default)]
+pub struct Heat(Vec<(Section, u32)>);
+
+impl Heat {
+    /// Seconds.
+    const AFTER: u32 = 5;
+
+    /// Called once a second. `counts` leaves out what is not measured now.
+    pub fn add(&mut self, now: &Readings, counts: impl Fn(Section) -> bool) -> Vec<Section> {
+        let hot = now.sections().into_iter().filter(|s| counts(*s) && now.temperature(*s).is_some_and(|t| t.level == Level::Fried));
+        self.0 = hot.map(|s| (s, self.0.iter().find(|o| o.0 == s).map_or(0, |o| o.1.saturating_add(1)))).collect();
+        self.0.iter().filter(|h| h.1 >= Self::AFTER).map(|h| h.0).collect()
+    }
+}
+
 /// An app and how much it uses, already written out: ("Chrome", "9%").
 pub type TopApp = (String, String);
 
@@ -209,6 +225,11 @@ pub enum Link {
 }
 
 impl Link {
+    /// With hardware of its own, so it has a real speed and leads to a network outside this PC.
+    pub fn is_physical(self) -> bool {
+        !matches!(self, Link::Vpn | Link::Virtual | Link::None)
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Link::None => "Network",
@@ -429,6 +450,8 @@ pub struct Readings {
     /// All other adapters of this PC.
     pub adapters: Vec<Net>,
     pub history: History,
+    /// Sections that have been too hot for some seconds.
+    pub fried: Vec<Section>,
 }
 
 impl Readings {
@@ -443,6 +466,14 @@ impl Readings {
 
     pub fn drive(&self, s: Section) -> Option<&Drive> {
         s.letter().and_then(|l| self.drives.iter().find(|d| d.letter == l))
+    }
+
+    pub fn temperature(&self, s: Section) -> Option<Temperature> {
+        match s {
+            Section::Cpu => self.cpu.temperature,
+            Section::Gpu => self.gpu.temperature,
+            _ => self.drive(s)?.temperature,
+        }
     }
 
     pub fn adapter(&self, s: Section) -> Option<&Net> {
@@ -584,6 +615,27 @@ fn trim(s: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_lasting_heat_raises_the_alarm() {
+        let (mut heat, mut now) = (Heat::default(), Readings::default());
+        let mut at = |celsius: f32, seconds: u32| {
+            let mut last = Vec::new();
+            for _ in 0..seconds {
+                now.cpu.temperature = Some(Temperature::new(celsius, Limits::CHIP, now.cpu.temperature));
+                last = heat.add(&now, |_| true);
+            }
+            last
+        };
+        assert!(at(95.0, 5).is_empty(), "a spike");
+        assert!(at(70.0, 1).is_empty());
+        assert!(at(95.0, 5).is_empty(), "counts from the start again");
+        assert_eq!(at(95.0, 1), [Section::Cpu]);
+        assert_eq!(at(89.0, 60), [Section::Cpu], "ends 2 degrees below");
+        assert!(at(88.0, 1).is_empty());
+        at(95.0, 9);
+        assert!(heat.add(&now, |_| false).is_empty(), "not measured, so no alarm");
+    }
 
     #[test]
     fn temperatures_have_four_levels_that_do_not_flicker() {

@@ -15,11 +15,14 @@ const RIGHT: f32 = 248.0;
 const INSET: f32 = 47.0;
 const OFF: Colour = Colour { rgb: Rgb(0xffffff), alpha: 0.11 };
 const SMALL: f32 = 11.5;
-/// Warnings look the same in every theme: this, or `HOT`.
+/// Warnings look the same in every theme.
 const WARM: Rgb = Rgb(0xffb340);
-/// Text on a label filled with either of them.
+/// Heat has a red of its own, and shows in other places than high use: under the icon, and around
+/// the section when it is Fried.
+const HEAT: Rgb = Rgb(0xff4a36);
+/// Text on a label filled with it.
 const ON_LABEL: Rgb = Rgb(0x1a0d12);
-/// Its width and height, for the longest "100°" and "Spicy".
+/// The width and height of that label, for the longest "100°" and "Fried".
 const LABEL: (f32, f32) = (31.0, 26.0);
 
 /// Said about the small hat in the corner.
@@ -40,15 +43,16 @@ pub struct Picture {
 
 /// The height at normal size. Lays everything out without drawing.
 pub fn height(s: &Settings, now: &Readings) -> f32 {
-    Dash { c: None, s, now, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
+    Dash { c: None, s, now, swell: 1.0, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
 }
 
-pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32) -> Picture {
+/// `swell` is how bright the alarm around a hot section is; 1 is its steady light.
+pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32, swell: f32) -> Picture {
     let h = height(s, now);
     let mut canvas = Canvas::new(art, WIDTH, h, scale);
     canvas.text_shadow = s.clear > 50;
     canvas.fill(Area::new(0.0, 0.0, WIDTH, h), 18.0, s.look().panel.alpha(1.0 - s.clear as f32 / 100.0));
-    let mut dash = Dash { c: Some(canvas), s, now, hints: Vec::new(), words: Vec::new(), look: s.look() };
+    let mut dash = Dash { c: Some(canvas), s, now, swell, hints: Vec::new(), words: Vec::new(), look: s.look() };
     dash.rows();
     let Dash { c, hints, words, .. } = dash;
     Picture { pixmap: c.expect("set above").finish(), hints, words }
@@ -57,6 +61,7 @@ pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32) -> Picture 
 struct Dash<'a> {
     /// Nothing while only measuring.
     c: Option<Canvas<'a>>,
+    swell: f32,
     s: &'a Settings,
     now: &'a Readings,
     hints: Vec<Hint>,
@@ -65,6 +70,7 @@ struct Dash<'a> {
 }
 
 /// One detail in the lines under a bar.
+#[derive(Clone)]
 enum Cell {
     Text(String, &'static str),
     /// An app and what it uses. The name is shortened before the figure.
@@ -79,6 +85,7 @@ enum Cell {
     Empty,
 }
 
+#[derive(Clone)]
 enum Figure {
     None,
     Text(String),
@@ -137,6 +144,7 @@ impl Figure {
     }
 }
 
+#[derive(Clone)]
 struct Row {
     section: Section,
     icon: Icon,
@@ -147,6 +155,8 @@ struct Row {
     percent: Option<f32>,
     /// What the percentage is a share of, when that needs saying.
     share: String,
+    /// Not every section has something that can be full.
+    bar: bool,
     /// Empty when there is nothing to draw one from.
     graph: &'static str,
     /// Goes under the icon.
@@ -406,6 +416,7 @@ impl<'a> Dash<'a> {
             let (mut name, icon, kind) = n.label(section);
             let mut about = String::new();
             let mut share = String::new();
+            let mut bar = true;
             let mut temperature = None;
             let (figure, percent, graph, cells) = match section {
                 Section::Cpu => (
@@ -469,6 +480,7 @@ impl<'a> Dash<'a> {
                     temperature = d.temperature;
                     about = if d.name.is_empty() { kind.into() } else { format!("{}, {}", d.name, kind) };
                     name = format!("{}:", d.letter);
+                    bar = !d.paused;
                     if d.paused {
                         about += ". The tinfoil hat is on, so it is not asked for its space";
                     } else {
@@ -486,7 +498,7 @@ impl<'a> Dash<'a> {
                         d.full(),
                         if speeds { "Read and write speed" } else { "" },
                         vec![
-                            d.active.filter(|_| speeds).map(|v| Cell::Active(v, self.s.level(section, 0.0))),
+                            d.active.filter(|_| speeds).map(|v| Cell::Active(v, self.s.colour(section))),
                             d.full().map(|_| Cell::Text(format!("{} free", r::space(d.free)), "")),
                             d.response.map(|v| Cell::Text(format!("{} ms response", r::speed(v)), "How long the drive takes to answer")),
                             d.full().map(|_| Cell::Text(format!("{} total", r::space(d.size)), "")),
@@ -498,6 +510,8 @@ impl<'a> Dash<'a> {
                     about = if net.title.is_empty() || net.title == kind { kind.into() } else { format!("{}, {kind}", net.title) };
                     let internet = self.s.internet(net.network).filter(|_| section == Section::Net);
                     let link = net.speed.filter(|v| *v > 0).map(r::link);
+                    // nobody knows how much a tunnel or a made-up adapter could carry
+                    bar = net.link.is_physical() || net.link == r::Link::None;
                     if section == Section::Net {
                         name = kind.into();
                         share = match (internet, &link) {
@@ -534,7 +548,7 @@ impl<'a> Dash<'a> {
                 }
                 _ => continue,
             };
-            rows.push(Row { section, icon, about, name, figure, percent, share, graph, temperature, cells });
+            rows.push(Row { section, icon, about, name, figure, percent, share, bar, graph, temperature, cells });
         }
         rows
     }
@@ -543,12 +557,23 @@ impl<'a> Dash<'a> {
         let s = row.section;
         let (text, muted) = (self.look.text, self.look.muted);
         let hot = row.percent.is_some_and(|v| v.round() >= 90.0);
-        let colour = self.s.level(s, row.percent.unwrap_or(0.0));
+        // high use only colours the number and the bar
+        let (colour, used) = (self.s.colour(s), self.s.level(s, row.percent.unwrap_or(0.0)));
         let icon = self.on(s, part::ICON);
         let temperature = row.temperature.filter(|_| self.on(s, part::TEMPERATURE));
+        let fried = temperature.is_some() && self.now.fried.contains(&s);
+        if fried && let Some(c) = self.c.take() {
+            let quiet = Readings { fried: Vec::new(), ..self.now.clone() };
+            let bottom = Dash { c: None, swell: 1.0, s: self.s, now: &quiet, hints: Vec::new(), words: Vec::new(), look: self.s.look() }.row(y, row.clone());
+            self.c = Some(c);
+            self.alarm(y, bottom);
+        }
         let x = if icon || temperature.is_some() { INSET } else { LEFT };
         if icon && let Some(c) = &mut self.c {
-            c.icon(row.icon, LEFT, y + 1.0, 22.0, colour);
+            match fried {
+                true => c.icon(Icon::Flame, LEFT, y + 1.0, 22.0, HEAT),
+                false => c.icon(row.icon, LEFT, y + 1.0, 22.0, colour),
+            }
             if !row.about.is_empty() {
                 self.hint(Area::new(LEFT, y + 1.0, 22.0, 22.0), row.about.clone());
             }
@@ -573,8 +598,8 @@ impl<'a> Dash<'a> {
             }
         }
         let mut bottom = y + 18.2;
-        if self.on(s, part::BAR) && !matches!(row.figure, Figure::Paused) {
-            self.bar(Area::new(x, bottom + 5.0, RIGHT - x, 7.0), row.percent.unwrap_or(0.0), colour);
+        if self.on(s, part::BAR) && row.bar {
+            self.bar(Area::new(x, bottom + 5.0, RIGHT - x, 7.0), row.percent.unwrap_or(0.0), used);
             if row.percent.is_some() && !row.share.is_empty() {
                 self.hint(Area::new(x, bottom + 2.0, RIGHT - x, 12.0), row.share.clone());
             }
@@ -585,8 +610,8 @@ impl<'a> Dash<'a> {
             bottom += 28.0;
         }
         let mut words = vec![row.name.clone()];
-        let used = if s.letter().is_some() && !matches!(row.figure, Figure::Text(_)) { " space used" } else { "" };
-        words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(|v| percent(v) + used));
+        let what = if s.letter().is_some() && !matches!(row.figure, Figure::Text(_)) { " space used" } else { "" };
+        words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(|v| percent(v) + what));
         if live {
             words.extend(row.figure.words());
         }
@@ -594,7 +619,7 @@ impl<'a> Dash<'a> {
         let on: Vec<Cell> = row.cells.into_iter().zip(part::FIRST..).filter_map(|(cell, d)| cell.filter(|_| self.on(s, d))).collect();
         words.extend(on.iter().map(Cell::words).filter(|w| !w.is_empty()));
         for pair in on.chunks(2) {
-            self.cells(pair, x, bottom + 3.0, if hot { HOT } else { colour }, muted);
+            self.cells(pair, x, bottom + 3.0, colour, muted);
             bottom += 19.0;
         }
         let mut under = if icon { y + 23.0 } else { y };
@@ -608,17 +633,22 @@ impl<'a> Dash<'a> {
         bottom
     }
 
-    /// The number and its word, in the middle under the icon. Only a warning has a colour,
-    /// as a filled label, so it never clashes with the icon or looks like a part of it.
+    /// A frame with a red light inside, around the whole section and clear of the next one.
+    fn alarm(&mut self, top: f32, bottom: f32) {
+        let Some(c) = &mut self.c else { return };
+        let a = Area::new(6.0, top - 5.0, WIDTH - 12.0, bottom - top + 10.0);
+        c.ember(a, 10.0, 26.0, HEAT.alpha((0.42 * self.swell).min(0.85)), 0.07 * self.swell);
+        c.outline(a, 10.0, 1.5, HEAT.alpha((0.8 * self.swell).min(1.0)));
+    }
+
+    /// The number and its word, in the middle under the icon. Hot turns them red, and too hot puts
+    /// them on a filled label, so that never looks like a part of the icon.
     fn temperature(&mut self, t: Temperature, y: f32) {
         let (text, muted) = (self.look.text, self.look.muted);
         let Some(c) = &mut self.c else { return };
         let middle = LEFT + 11.0;
-        let label = match t.level {
-            Level::Chill | Level::Cosy => None,
-            Level::Spicy => Some(WARM),
-            Level::Fried => Some(HOT),
-        };
+        let label = (t.level == Level::Fried).then_some(HEAT);
+        let (text, muted) = if t.level == Level::Spicy { (HEAT, HEAT) } else { (text, muted) };
         let shadow = c.text_shadow;
         if let Some(colour) = label {
             c.fill(Area::new(middle - LABEL.0 / 2.0, y + 2.0, LABEL.0, LABEL.1), 5.0, colour);
@@ -803,6 +833,11 @@ impl<'a> Dash<'a> {
 }
 
 /// "62°, Cosy: normal and healthy"
+/// What a screen reader says when the alarm starts.
+pub fn alarm_words(s: Section, now: &Readings) -> String {
+    now.temperature(s).map_or(String::new(), |t| format!("{} {} degrees, {}: {}", s.title(), t.celsius.round(), t.level.word(), t.level.means()))
+}
+
 fn told(t: &Temperature) -> String {
     format!("{}, {}: {}", degrees(t), t.level.word(), t.level.means())
 }

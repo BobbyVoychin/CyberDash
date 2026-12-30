@@ -130,6 +130,16 @@ pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, 
     }
 }
 
+/// Says something once, without being asked.
+pub fn say(s: &Shared, words: &str) {
+    unsafe {
+        if UiaClientsAreListening().as_bool() {
+            let root: IRawElementProviderSimple = Root(s.clone()).into();
+            _ = UiaRaiseNotificationEvent(&root, NotificationKind_Other, NotificationProcessing_ImportantAll, &BSTR::from(words), &BSTR::from("heat"));
+        }
+    }
+}
+
 fn toggle(w: &Widget) -> ToggleState {
     if w.checked == Some(true) { ToggleState_On } else { ToggleState_Off }
 }
