@@ -409,8 +409,9 @@ impl<'a> Canvas<'a> {
         self.text(text, x, y, size, weight, colour);
     }
 
-    /// Text is drawn last, so its shadow can go under all of it at once.
-    fn flush(&mut self) {
+    /// Text is drawn last, so its shadow can go under all of it at once. What lies over earlier text
+    /// asks for this first.
+    pub fn flush(&mut self) {
         let runs = std::mem::take(&mut self.runs);
         if runs.is_empty() {
             return;

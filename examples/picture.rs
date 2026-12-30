@@ -8,6 +8,7 @@ use cyberdash::speedtest::Progress;
 use cyberdash::ui::canvas::Art;
 use cyberdash::ui::menu::Menu;
 use cyberdash::ui::speed::Ask;
+use cyberdash::ui::widgets::Action;
 use cyberdash::ui::{about, dash};
 use cyberdash::update::Update;
 use tiny_skia::*;
@@ -183,10 +184,6 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
-    m.turn(true);
-    let mut known = base.clone();
-    known.set_internet(1, Internet::new([500, 50]));
-    m.draw(art, &known, calm, 2.0, 2000.0).save_png(folder.join("settings.png")).unwrap();
 }
 
 /// The panel that asks for the internet speed, in all its states.
@@ -208,7 +205,7 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
     }
     let mut wrong = Ask::new(1, None, false, false, true);
     wrong.write(Some("67.5"));
-    wrong.focus = Some(cyberdash::ui::widgets::Action::UpBox);
+    wrong.focus = Some(Action::UpBox);
     wrong.write(Some("20"));
     assert!(wrong.save().is_none());
     wrong.keyboard = true;
@@ -411,12 +408,6 @@ fn main() {
     picture("menu-net", &mut m, &hat, &calm, 2000.0);
     hat.hat = true;
     picture("menu-hat", &mut m, &hat, &calm, 2000.0);
-    m.turn(true);
-    picture("menu-settings-hat", &mut m, &hat, &calm, 2000.0);
-    hat.hat = false;
-    picture("menu-settings", &mut m, &hat, &calm, 2000.0);
-    hat.hat = true;
-    m.turn(false);
     m.open = Some(Section::Drive('C'));
     picture("menu-drive", &mut m, &hat, &calm, 2000.0);
     let mut m = Menu::new(true);
@@ -426,7 +417,21 @@ fn main() {
     m.picker = true;
     m.open = Some(Section::Weather);
     m.towns = vec![Town::new("London, England, United Kingdom", 51.5, -0.1).unwrap()];
+    (m.focus, m.town_text) = (Some(Action::TownBox), "Lond".into());
     picture("menu-custom", &mut m, &custom, &calm, 2000.0);
+    let mut m = Menu::new(true);
+    picture("menu-plain", &mut m, &base, &calm, 2000.0);
+    m.towns = ["London, England, United Kingdom", "London, Ontario, Canada", "Londonderry, Northern Ireland, United Kingdom"]
+        .map(|t| Town::new(t, 51.5, -0.1).unwrap())
+        .into();
+    (m.focus, m.town_text) = (Some(Action::TownBox), "Lond".into());
+    picture("menu-typing", &mut m, &base, &calm, 2000.0);
+    m.focus = None;
+    let mut none = base.clone();
+    (none.town, none.zone) = (None, None);
+    m.hover = Some(Action::TownBox);
+    picture("menu-none", &mut m, &none, &calm, 2000.0);
+    picture("menu-hint", &mut m, &base, &calm, 2000.0);
     let mut m = Menu::new(true);
     (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);
     m.open = Some(Section::Net);

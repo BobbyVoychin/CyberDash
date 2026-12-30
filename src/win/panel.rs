@@ -144,6 +144,13 @@ impl Panel {
         }
     }
 
+    /// The pointer is over a link, or a place that a click turns into a box.
+    fn is_link(&mut self) -> bool {
+        let Some(over) = self.hover().clone() else { return false };
+        let place = self.menu().is_some_and(|m| m.is_place(&over));
+        place || self.widgets().iter().any(|w| w.action == over && w.role == Role::Link)
+    }
+
     fn focus(&mut self) -> &mut Option<Action> {
         match &mut self.kind {
             Kind::Menu(m) => &mut m.focus,
@@ -197,8 +204,7 @@ impl App {
         let Kind::Menu(m) = &mut p.kind else { return };
         m.largest = self.largest;
         let picture = m.draw(&mut self.art, &self.settings, &self.now, p.scale, most);
-        // both pages have their top in the same place, that of the longer one
-        let size = ((menu::WIDTH * p.scale) as i32, (m.seen.max(m.main) * p.scale) as i32);
+        let size = ((menu::WIDTH * p.scale) as i32, (m.seen * p.scale) as i32);
         // stays still under the pointer while the size slider moves
         if p.beside && p.pressed != Some(Action::Size) {
             let dash = RECT { left: self.at.0, top: self.at.1, right: self.at.0 + self.size.0, bottom: self.at.1 + self.size.1 };
@@ -370,9 +376,7 @@ impl App {
             }
             WM_SETCURSOR => {
                 let p = self.panel(menu)?;
-                let over = p.hover().clone()?;
-                p.widgets().iter().find(|w| w.action == over && w.role == Role::Link)?;
-                hand();
+                p.is_link().then(hand)?;
                 return Some(LRESULT(1));
             }
             WM_LBUTTONDOWN => self.panel_pressed(menu, point(l)),
@@ -453,9 +457,8 @@ impl App {
         }
         let under = p.under(x, y);
         if *p.hover() != under {
-            let link = p.widgets().iter().any(|w| Some(&w.action) == under.as_ref() && w.role == Role::Link);
             *p.hover() = under;
-            if link {
+            if p.is_link() {
                 hand();
             }
             self.draw_panel(menu);
@@ -680,9 +683,8 @@ impl App {
         let role = focus.as_ref().and_then(|f| p.widgets().iter().find(|w| w.action == *f)).map(|w| w.role);
         let next = match key {
             VK_ESCAPE => {
-                // from the settings back to the menu first
-                if let Some(m) = p.menu().filter(|m| m.settings) {
-                    m.turn(false);
+                // first out of a place that is being typed
+                if p.menu().is_some_and(Menu::leave) {
                     self.draw_menu();
                 } else {
                     self.close_panel(menu);

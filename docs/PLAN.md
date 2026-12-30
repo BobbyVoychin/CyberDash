@@ -72,12 +72,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
   A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
 - Hidden items are not measured, so hiding things also saves work.
-- Right-click menu: our own small window, drawn only while open. **Two pages, so it stays short** (owner, 30 December 2026): the main page has what is changed often, the settings page what is set once. Everything is one or two clicks away. Not in the mock-up. The main page, from top to bottom:
+- Right-click menu: our own small window, drawn only while open. One page with everything on it: a second page for the settings was tried and dropped (owner, 30 December 2026). From top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
-  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short.
-  - Settings: one line that turns to the second page. It says when the tinfoil hat is on. Under it Help and ideas, About and Quit.
-  - The settings page: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, weather, tinfoil hat, always on top and start with the computer (all three switches off by default). The line at its top goes back, and so does Esc; the main page is found as it was left. Both pages have their top in the same place.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
   - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
     - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
     - Weather is hidden and its place given back; town search, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
@@ -91,8 +89,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
-- Town and second time zone: each has its box in the first level of the menu, right under Weather and Clock, so one click is enough. Not in the mock-up. The box shows what is chosen; Enter or "Find" searches for a town, a city is found while typing. On a small screen the menu scrolls to the results.
-  - Choosing a second time zone also shows it, and "Remove" takes it away again. The box goes when its section is off, and that of the town under the tinfoil hat.
+- Town and second time zone: set in the lines of Weather and Clock themselves, one click away and without a line of their own (owner, 30 December 2026: "everything in single view"). Not in the mock-up. A small button there, with a pin or a globe, shows the town or city, or "Set town" and "Add time zone". These two lines show it in place of the number of details.
+  - A click turns it into a box in the same line. Enter or "Find" searches for a town, a city is found while typing. Esc, or a click elsewhere, changes nothing.
+  - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them.
+  - Choosing a second time zone also shows it, and the small x takes it away. The button goes when its section is off, and that of the town under the tinfoil hat.
   - Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
   - Nothing on the dashboard itself can be clicked (owner, 30 December 2026).
 - With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
@@ -102,7 +102,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - A network drive is only asked for its space while it is shown.
   - Slow drives are asked in the background, about once a minute, so they never hold up the dashboard. A sleeping hard disk is not woken.
 - Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
-  The menu says so in two places: the Weather line under Settings ("every 30 min, never when off", or "off, no updates"), and a sentence under the Weather section when it is open.
+  The menu says so in a sentence under the Weather section when it is open. The line about it under Settings went, to keep the menu short.
 - Mode icons are small faces: a baby with a dummy (Noob), a gamer with a headset (Player), a sweating one with a headband (Tryhard) and a horned skull (Nightmare).
 - Themes: Spectrum (the default: a different colour for each section), Gold (`#E2B04A`), Matrix and Custom.
 - Custom: pick "All" or one section, then a colour. 13 ready colours, plus any colour through a small picker of our own with a box for the colour code.

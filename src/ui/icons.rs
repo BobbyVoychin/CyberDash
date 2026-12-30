@@ -245,10 +245,9 @@ static HELP: &[Shape] = &[
     s(Ink::Line(2.0), "M12 17v.1"),
 ];
 
-static TUNE: &[Shape] = &[
-    s(Ink::Line(1.5), "M4 8h7M19 8h1M4 16h1M13 16h7"),
-    s(Ink::Line(1.5), "M12 8a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
-    s(Ink::Line(1.5), "M6 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
+static PLACE: &[Shape] = &[
+    s(Ink::Line(2.0), "M12 21.5C8.2 17 5.2 13.600 5.2 9.800A6.8 6.8 0 1 1 18.8 9.800C18.8 13.600 15.8 17 12 21.500Z"),
+    s(Ink::Solid, "M9.8 9.800A2.2 2.2 0 1 0 14.2 9.800A2.2 2.2 0 1 0 9.8 9.800Z"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -298,7 +297,7 @@ pub enum Icon {
     Speed,
     Hat,
     Flame,
-    Tune,
+    Place,
 }
 
 impl Icon {
@@ -351,7 +350,7 @@ impl Icon {
         Icon::Speed,
         Icon::Hat,
         Icon::Flame,
-        Icon::Tune,
+        Icon::Place,
     ];
 
     pub fn shapes(self) -> &'static [Shape] {
@@ -401,7 +400,7 @@ impl Icon {
             Icon::Speed => SPEED,
             Icon::Hat => HAT,
             Icon::Flame => FLAME,
-            Icon::Tune => TUNE,
+            Icon::Place => PLACE,
         }
     }
 }
