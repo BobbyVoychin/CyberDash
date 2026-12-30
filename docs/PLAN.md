@@ -262,3 +262,12 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 
 ## Order
 1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. 5. Weekly patch run. Mac is set aside.
+
+## For 1.6.1
+Not built yet, and nothing here holds up 1.6.0.
+- **CPU temperature limits that follow the model** (owner, 30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
+  - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
+  - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.
+  - AMD: probably a small list by model, from AMD's own pages.
+  - Check first: the maximum on a real Intel PC, the real figures for each AMD family, and that a chip which normally sits at its maximum does not raise the alarm all the time.
+  - The GPU stays as it is until one reports sensible limits. Drives already use their own where they report them.
