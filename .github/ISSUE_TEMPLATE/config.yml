@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Rather write an email?
+    url: https://github.com/BobbyVoychin/CyberDash#help-and-ideas
+    about: The address is in the README and in the app under "Help and ideas".
+  - name: A security problem
+    url: https://github.com/BobbyVoychin/CyberDash/security/advisories/new
+    about: Please report it here, so it stays private until it is fixed.

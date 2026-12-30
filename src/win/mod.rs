@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use surface::Surface;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -59,12 +59,27 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
+/// The installer asks for this before it replaces or removes the program.
+fn quit_the_running_one() {
+    unsafe {
+        let Ok(window) = FindWindowW(CLASS, w!("CyberDash")) else { return };
+        let mut id = 0;
+        GetWindowThreadProcessId(window, Some(&mut id));
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) else { return };
+        _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+        WaitForSingleObject(process, 5000);
+        _ = CloseHandle(process);
+    }
+}
+
 pub fn run() {
     let mut path = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         if a == "--settings" {
             path = args.next().map(PathBuf::from);
+        } else if a == "--quit" {
+            return quit_the_running_one();
         }
     }
     unsafe {

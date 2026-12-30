@@ -1,0 +1,9 @@
+name: An idea
+description: Something you would like CyberDash to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like, and what would you use it for?
+    validations: { required: true }

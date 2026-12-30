@@ -1,0 +1,21 @@
+name: Something is wrong
+description: A number that looks wrong, a crash, or something that does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture helps. Cover your IP address and network name first.
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: CyberDash version and Windows version
+      description: Right-click CyberDash, About, Copy details.
+    validations: { required: true }
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Noob, Player, Tryhard, Nightmare, My own mix]

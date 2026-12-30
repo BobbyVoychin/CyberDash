@@ -1,11 +1,13 @@
 //! Draws the sample dashboards of the mock-up into PNG files, to compare the two.
 //! cargo run --example picture -- <folder>
+//! With `readme` as a second word it draws only the pictures of the README.
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
 use cyberdash::ui::canvas::Art;
 use cyberdash::ui::menu::Menu;
 use cyberdash::ui::{about, dash};
+use tiny_skia::*;
 
 /// The same steady sample numbers as in the mock-up.
 fn history(seed: f64, v: f64, amp: f64) -> Vec<f32> {
@@ -127,6 +129,45 @@ fn sample(busy: bool) -> Readings {
     r
 }
 
+/// Several pictures beside each other on a dark background, as on a desktop.
+fn strip(pictures: &[Pixmap], scale: f32) -> Pixmap {
+    let gap = (22.0 * scale) as u32;
+    let width = pictures.iter().map(|p| p.width() + gap).sum::<u32>() + gap;
+    let height = pictures.iter().map(Pixmap::height).max().unwrap() + 2 * gap;
+    let mut all = Pixmap::new(width, height).unwrap();
+    let stop = |at, r, g, b| GradientStop::new(at, Color::from_rgba8(r, g, b, 255));
+    let stops = vec![stop(0.0, 0x2b, 0x2f, 0x55), stop(1.0, 0x5a, 0x35, 0x5f)];
+    let to = Point::from_xy(width as f32, height as f32);
+    let shader = LinearGradient::new(Point::zero(), to, stops, SpreadMode::Pad, Transform::identity()).unwrap();
+    let paint = Paint { shader, ..Paint::default() };
+    all.fill_rect(Rect::from_xywh(0.0, 0.0, to.x, to.y).unwrap(), &paint, Transform::identity(), None);
+    let mut x = gap;
+    for p in pictures {
+        all.draw_pixmap(x as i32, gap as i32, p.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        x += p.width() + gap;
+    }
+    all
+}
+
+fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
+    const SCALE: f32 = 1.5;
+    let sections = calm.sections();
+    let modes = Mode::ALL.map(|mode| {
+        let mut s = base.clone();
+        s.set_mode(mode, &sections);
+        dash::draw(art, &s, calm, SCALE).pixmap
+    });
+    strip(&modes, SCALE).save_png(folder.join("modes.png")).unwrap();
+    let mut mine = base.clone();
+    let colours = [0x2de2e6, 0xf264cc, 0xffe14d, 0x5a9bff, 0xff8a3d, 0x5ff0b4];
+    mine.custom = sections.iter().filter(|s| s.is_hardware()).copied().zip(colours.map(cyberdash::ui::canvas::Rgb)).collect();
+    let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE).pixmap);
+    strip(&themes, SCALE).save_png(folder.join("themes.png")).unwrap();
+    let mut m = Menu::new(false);
+    m.open = Some(Section::Cpu);
+    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
+}
+
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     let mut art = Art::new();
@@ -138,6 +179,9 @@ fn main() {
     let sections = calm.sections();
     let base =
         Settings { town: Town::new("London", 51.5, -0.1), zone: Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }), ..Default::default() };
+    if std::env::args().nth(2).is_some_and(|a| a == "readme") {
+        return readme(&mut art, &folder, &base, &calm);
+    }
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {
         dash::draw(&mut art, s, r, scale).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     };

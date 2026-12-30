@@ -145,9 +145,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.
 
 **On GitHub, automatic**
-- On every change and every week: known holes in libraries (Dependabot, cargo-audit), allowed sources and licences (cargo-deny),
-  code scanning (CodeQL), leaked secrets (secret scanning with push protection), and the tests on Windows and Mac.
-- Each installer is checked by several antivirus engines before release, and published with its SHA-256 and build attestation.
+- `.github/workflows/checks.yml`, on every change and every week: style, tests and build on Windows, installing, updating and removing the app, known holes in libraries (Dependabot and cargo-deny, which reads the same list as cargo-audit), allowed sources and licences (cargo-deny),
+  code scanning (CodeQL), leaked secrets (secret scanning with push protection). Mac tests join with the Mac app.
+- GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
+- `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. The owner publishes it by hand.
+- To do before the release: check the installer with several antivirus engines. The README may only mention it once done.
 - Actions pinned by commit, minimum permissions, locked library versions, a few days' wait before routine updates.
 - Library security fixes from Dependabot merge themselves once every check passes. Nobody else's changes ever merge without the owner.
 
@@ -158,6 +160,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - It reports when something cannot be fixed. Set it up once the first release works.
 
 ## Installing and updating
+- Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
+  It closes a running CyberDash first (`CyberDash.exe --quit`). Uninstalling removes the start-up entry and asks whether to delete the settings.
+- `SECURITY.md` says in plain words what is read, what goes online, and how to check a download. Keep it true with every change.
+- The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
 - Windows `.exe` and Mac `.dmg` on the Releases page. The README guide is a few plain steps for each, no technical words,
   including what to click when the system warns about an unknown developer.
 - Later: Microsoft Store, which signs the app and updates it. On Mac the app says when a new version is out (off when weather is off).
@@ -187,12 +193,13 @@ No outside code is accepted without a written agreement, so the owner stays free
 - When a screen is unplugged the dashboard moves to one that is there, and goes back when it returns.
 
 ## Measured
-On Windows 11, 8 cores, 30 December 2026, over 20 seconds, with other programs busy:
+On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with other programs busy:
 | | Target | Measured |
 | --- | --- | --- |
 | Size on disk | under 5 MB | 2.3 MB |
-| Memory (Task Manager) | under 30 MB | 9 MB in Nightmare |
-| CPU, Nightmare, in view | close to 0% | 0.2% of the whole CPU (14 to 16 ms a second on one core) |
+| Memory (Task Manager) | under 30 MB | 8 MB in Player, 10 MB in Nightmare |
+| CPU, Player, in view | close to 0% | 0.08% in Task Manager (13.5 ms a second) |
+| CPU, Nightmare, in view | close to 0% | 0.10% in Task Manager (15.4 ms a second) |
 | CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits
