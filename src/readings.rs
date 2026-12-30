@@ -396,12 +396,21 @@ pub struct Clock {
     /// The long date, written the way the PC writes it.
     pub date: String,
     pub weekday: String,
+    pub short: ShortDate,
     pub second: Option<Time>,
     /// How many minutes both clocks are ahead of UTC.
     pub from_utc: [i32; 2],
     /// Short names of the days in the language of the PC, Sunday first.
     pub days: [String; 7],
     pub fahrenheit: bool,
+}
+
+/// "Wed" and "30 Dec", or "Wed," and "Dec 30": the day of the week stands out, so it is apart.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct ShortDate {
+    pub weekday: String,
+    pub day: String,
+    pub weekday_last: bool,
 }
 
 /// The time the way the PC writes it.
@@ -447,6 +456,15 @@ pub fn utc(minutes: i32) -> String {
 }
 
 impl Clock {
+    /// The long date, always with the day of the week, which the PC may leave out.
+    pub fn full_date(&self) -> String {
+        match (self.date.contains(&self.weekday), self.short.weekday_last) {
+            (true, _) => self.date.clone(),
+            (false, false) => format!("{}, {}", self.weekday, self.date),
+            (false, true) => format!("{} {}", self.date, self.weekday),
+        }
+    }
+
     /// Degrees outside, in the unit of the PC's region.
     pub fn outside(&self, celsius: f32) -> String {
         // adding 0 turns "-0" into "0"

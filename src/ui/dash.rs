@@ -283,8 +283,7 @@ impl<'a> Dash<'a> {
             w.push(now.time.text());
         }
         if self.on(Section::Clock, part::DATE) {
-            w.push(now.date.clone());
-            w.extend(Some(now.weekday.clone()).filter(|d| !now.date.contains(d)));
+            w.push(now.full_date());
         }
         if let Some((town, t)) = self.second() {
             w.push(format!("{} {}", town.short(), t.text()));
@@ -355,7 +354,7 @@ impl<'a> Dash<'a> {
             let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
             let half = if t.half.is_empty() { 0.0 } else { width(&t.half, Regular, 8.0) + 2.0 };
             let long = width(&t.digits, Medium, 16.0) + half;
-            let city = self.fit(town.short(), 12.0, (RIGHT - end - 10.0).min(120.0));
+            let city = self.fit(town.short(), Regular, 12.0, (RIGHT - end - 10.0).min(120.0));
             let name = width(&city, Regular, 12.0);
             let degrees = self.there().map_or(String::new(), |w| now.outside(w.now));
             let wide = width(&degrees, Regular, 12.5);
@@ -380,19 +379,21 @@ impl<'a> Dash<'a> {
             return y + h;
         }
         let gap = if h > 0.0 { 3.0 } else { 0.0 };
-        let date = self.fit(&now.date, 13.0, RIGHT - LEFT);
-        self.text(&date, LEFT, text_top(y + h + gap, 16.9, 13.0), 13.0, Regular, muted);
-        // the PC's own way of writing the date may leave the day of the week out
-        if !now.date.contains(&now.weekday) {
-            self.hint(Area::new(LEFT, y + h + gap, 160.0, 16.9), now.weekday.clone());
-        } else if date != now.date {
-            self.hint(Area::new(LEFT, y + h + gap, RIGHT - LEFT, 16.9), now.date.clone());
-        }
+        let top = text_top(y + h + gap, 16.9, 13.0);
+        let width = |t: &str, w| self.c.as_ref().map_or(0.0, |c| c.width(t, w, 13.0));
+        let weekday = &now.short.weekday;
+        let wide = width(weekday, Medium) + 6.0;
+        let day = self.fit(&now.short.day, Regular, 13.0, RIGHT - LEFT - wide);
+        let long = width(&day, Regular);
+        let (a, b) = if now.short.weekday_last { (LEFT + long + 6.0, LEFT) } else { (LEFT, LEFT + wide) };
+        self.text(weekday, a, top, 13.0, Medium, text);
+        self.text(&day, b, top, 13.0, Regular, muted);
+        self.hint(Area::new(LEFT, y + h + gap, wide + long, 16.9), now.full_date());
         y + h + gap + 16.9
     }
 
-    fn fit(&self, t: &str, size: f32, room: f32) -> String {
-        self.c.as_ref().map_or(String::new(), |c| c.art.fonts.fit(t, Regular, size, room))
+    fn fit(&self, t: &str, w: Weight, size: f32, room: f32) -> String {
+        self.c.as_ref().map_or(String::new(), |c| c.art.fonts.fit(t, w, size, room))
     }
 
     fn town(&self) -> String {
@@ -409,12 +410,12 @@ impl<'a> Dash<'a> {
 
     fn sky_width(&self, room: f32) -> f32 {
         let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
-        (NOW + width(&self.degrees(), Medium, 24.0)).max(width(&self.fit(&self.town(), 12.0, room), Regular, 12.0))
+        (NOW + width(&self.degrees(), Medium, 24.0)).max(width(&self.fit(&self.town(), Medium, 12.0, room), Medium, 12.0))
     }
 
     /// Weather now and the town, at its left top corner. The town gets no more than `room`.
     fn sky(&mut self, x: f32, mut y: f32, room: f32) {
-        let (text, muted) = (self.look.text, self.look.muted);
+        let text = self.look.text;
         let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
         let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
         if let Some(c) = &mut self.c {
@@ -423,8 +424,13 @@ impl<'a> Dash<'a> {
         let t = self.degrees();
         self.text(&t, x + NOW, text_top(y + 2.5, 24.0, 24.0), 24.0, Medium, text);
         y += 29.0;
-        let town = self.fit(&self.town(), 12.0, room);
-        self.text(&town, x, text_top(y, 15.6, 12.0), 12.0, Regular, muted);
+        // stands out, unlike the town of the second clock
+        let town = self.fit(&self.town(), Medium, 12.0, room);
+        self.text(&town, x, text_top(y, 15.6, 12.0), 12.0, Medium, text);
+        if let (Some(c), Some(whole)) = (&self.c, &self.s.town) {
+            let area = Area::new(x, y, c.width(&town, Medium, 12.0), 15.6);
+            self.hint(area, whole.name.clone());
+        }
     }
 
     fn weather(&mut self, y: f32, now: bool, days: bool) -> f32 {
@@ -854,7 +860,7 @@ impl<'a> Dash<'a> {
         let area = Area::new(x, y, w, 16.0);
         match cell {
             Cell::Text(t, tip) => {
-                let short = self.fit(t, SMALL, w);
+                let short = self.fit(t, Regular, SMALL, w);
                 self.text(&short, x, y + 0.5, SMALL, Regular, muted);
                 if short != *t {
                     self.hint(area, t.clone());

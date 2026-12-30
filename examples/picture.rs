@@ -29,6 +29,10 @@ fn history(seed: f64, v: f64, amp: f64) -> Vec<f32> {
     a
 }
 
+fn short(weekday: &str, day: &str, weekday_last: bool) -> ShortDate {
+    ShortDate { weekday: weekday.into(), day: day.into(), weekday_last }
+}
+
 fn sample(busy: bool) -> Readings {
     let chip = |celsius| Some(Temperature::new(celsius, Limits::CHIP, None));
     let ssd = |celsius| Some(Temperature::new(celsius, Limits::SSD, None));
@@ -39,6 +43,7 @@ fn sample(busy: bool) -> Readings {
             time: Time::new("00:24", ""),
             date: "30 December 2026".into(),
             weekday: "Wednesday".into(),
+            short: short("Wed", "30 Dec", false),
             second: Some(Time::new("02:24", "")),
             from_utc: [0, 120],
             days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(String::from),
@@ -240,6 +245,20 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         let mut s = base.clone();
         hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
         dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
+    for (name, date, days, theme) in [
+        ("d-gb", short("Wed", "30 Dec", false), ["Thu", "Fri", "Sat"], Theme::Spectrum),
+        ("d-us", short("Wed,", "Dec 30", false), ["Thu", "Fri", "Sat"], Theme::Gold),
+        ("d-de", short("Mi,", "30. Dez", false), ["Do", "Fr", "Sa"], Theme::Matrix),
+        ("d-bg", short("ср", "30 дек", false), ["чт", "пт", "сб"], Theme::Custom),
+        ("d-jp", short("(水)", "12月30日", true), ["木", "金", "土"], Theme::Spectrum),
+        ("d-hu", short("Sze", "dec. 30.,", true), ["Cs", "P", "Szo"], Theme::Gold),
+    ] {
+        let (mut s, mut now) = (base.clone(), calm.clone());
+        s.theme = theme;
+        now.clock.short = date;
+        now.clock.days[4..].clone_from_slice(&days.map(String::from));
+        dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
     // the weather row at its widest: cold, hot in Fahrenheit, and a long name
     for (name, long, days, second, half, fahrenheit, celsius) in [
@@ -446,6 +465,7 @@ fn main() {
     long.clock.time = Time::new("12:59 PM", "PM");
     long.clock.second = Some(Time::new("10:59 PM", "PM"));
     long.clock.date = "Wednesday, September 30, 2026".into();
+    long.clock.short = short("Wed,", "Sep 30", false);
     long.clock.fahrenheit = true;
     long.cpu = Cpu {
         used: Some(100.0),
@@ -472,6 +492,7 @@ fn main() {
     korean.clock.second = Some(Time::new("오후 4:24", "오후"));
     korean.clock.date = "2026년 12월 30일 수요일".into();
     korean.clock.weekday = "수요일".into();
+    korean.clock.short = short("(수)", "12월 30일", true);
     korean.clock.days = ["일", "월", "화", "수", "목", "금", "토"].map(String::from);
     let mut small = base.clone();
     small.set_mode(Mode::Player, &sections);

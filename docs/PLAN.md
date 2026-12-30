@@ -34,7 +34,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The first start opens in Player. After that the app opens as the user left it.
   - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
   Ticking single details after that is fine; the menu then says "your own mix".
-- **Time and date are written the way Windows is set**, never our own way: 12 or 24 hours, AM and PM, the long date and its language, the short day names. No setting of ours for it. When the long date has no day of the week, pointing at the date shows it.
+- **Time and date are written the way Windows is set**, never our own way: 12 or 24 hours, AM and PM, the language, order and commas of the date, the short names of days and months. No setting of ours for it.
+  - The dashboard shows "Wed 30 Dec" without the year (30 December 2026), "Wed, Dec 30" in the US and "12月30日 (水)" in Japan. The day of the week is white and a little bolder. Pointing at it shows the whole date with the year, and screen readers read that one.
   The time format is that of the clock on the taskbar. The weather is in Fahrenheit where Windows measures the American way. Temperatures inside the PC stay in Celsius.
 - Letters the bundled font does not have, such as Korean or Arabic, are drawn by Windows, so there are never empty boxes.
 - Top and second app: the two apps using the most CPU, RAM and GPU. GPU per app comes from the `GPU Engine` counters, tested on Windows 11 without admin rights.
@@ -115,6 +116,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - A city from Windows' list comes without its place. Only when its weather is ticked is it looked up, once, by its name, and then kept in the settings. It counts only if it is a town, Windows says it is in exactly that time zone, and it is the first answer or has exactly that name. Else there is no weather and the menu says so, never a guess: "Alaska" would have shown Anchorage.
 - Settings from before 1.6.1 are taken over: the town, the second time zone and what was hidden. The old town had no time zone. It is looked up once by its name and rounded place, and until then the clock has the time of the PC. Where the weather was off it stays off.
 - The weather row and the second clock were made 10 to 15% bigger (30 December 2026), so they differ from the mock-up. The degrees of the next days get smaller only when they would touch, such as "-12° -18°", all three alike. A long town name is cut before the first day.
+- The town of the first clock, under its weather, is white and a little bolder; that of the second stays grey, so it is clear which is yours (30 December 2026). No pin beside it: the name needs the room. Pointing at it shows the whole name.
 - With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.

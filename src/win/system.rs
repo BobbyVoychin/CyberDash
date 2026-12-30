@@ -4,7 +4,7 @@
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
 use crate::model::{Choice, Section, Settings, Spot, Town};
-use crate::readings::{Clock, Time, utc};
+use crate::readings::{Clock, ShortDate, Time, utc};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
@@ -53,14 +53,40 @@ fn write_time(locale: PCWSTR, at: &SYSTEMTIME) -> Time {
     Time::new(&plain(&out), &regional(locale, if at.wHour < 12 { LOCALE_S1159 } else { LOCALE_S2359 }))
 }
 
+fn date_as(locale: PCWSTR, at: &SYSTEMTIME, flags: ENUM_DATE_FORMATS_FLAGS, format: PCWSTR) -> String {
+    let mut out = [0u16; 128];
+    unsafe { GetDateFormatEx(locale, flags, Some(at), format, Some(&mut out), None) };
+    plain(&out)
+}
+
 /// The long date, and the day of the week.
 fn write_date(locale: PCWSTR, at: &SYSTEMTIME) -> (String, String) {
-    let write = |flags, format: PCWSTR| {
-        let mut out = [0u16; 128];
-        unsafe { GetDateFormatEx(locale, flags, Some(at), format, Some(&mut out), None) };
-        plain(&out)
-    };
-    (write(DATE_LONGDATE, PCWSTR::null()), write(ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")))
+    (date_as(locale, at, DATE_LONGDATE, PCWSTR::null()), date_as(locale, at, ENUM_DATE_FORMATS_FLAGS(0), w!("dddd")))
+}
+
+/// The day of the week, the day and the month, without the year. Order and commas are those of the region.
+fn write_short_date(locale: PCWSTR, at: &SYSTEMTIME) -> ShortDate {
+    let write = |format: &str| date_as(locale, at, ENUM_DATE_FORMATS_FLAGS(0), PCWSTR(HSTRING::from(format).as_ptr()));
+    let mut weekday = write("ddd");
+    let day = regional(locale, LOCALE_SMONTHDAY);
+    // where an ending is joined to the month, only the whole month reads well
+    let day = if day.contains("MMMM'") { day } else { day.replace("MMMM", "MMM") };
+    let east = day.contains(['月', '월']);
+    // Swedish says "den 30 december", but "ons 30 dec"
+    let mut day = write(day.trim_start_matches("'den '"));
+    let long = regional(locale, LOCALE_SLONGDATE);
+    let (before, after) = long.split_once("dddd").unwrap_or_default();
+    let weekday_last = east || before.contains('M');
+    if weekday_last && before.trim_end().ends_with(',') {
+        day.push(',');
+    } else if !weekday_last && after.starts_with(',') {
+        weekday.push(',');
+    }
+    // "12月30日 (水)"
+    if east && weekday.chars().count() == 1 {
+        weekday = format!("({weekday})");
+    }
+    ShortDate { weekday, day, weekday_last }
 }
 
 /// The user's own language and region.
@@ -123,11 +149,12 @@ impl Clocks {
         let from_utc = [Some(now), second].map(|t| t.map_or(0, |t| minutes(&t) - minutes(&utc)));
         let second = second.map(|t| write_time(USER, &t));
         let (date, weekday) = write_date(USER, &now);
+        let short = write_short_date(USER, &now);
         // Windows starts its list with Monday
         let days = std::array::from_fn(|i| regional(USER, LOCALE_SABBREVDAYNAME1 + (i as u32 + 6) % 7));
         // 1 is the American way of measuring
         let fahrenheit = regional(USER, LOCALE_IMEASURE) == "1";
-        Clock { time: write_time(USER, &now), date, weekday, second, from_utc, days, fahrenheit }
+        Clock { time: write_time(USER, &now), date, weekday, short, second, from_utc, days, fahrenheit }
     }
 }
 
@@ -437,6 +464,30 @@ mod tests {
             // the user may have changed the format of their own language, so only the main parts are compared
             assert_eq!((write_time(locale, &at).text().as_str(), day.as_str()), (time, weekday));
             assert!(d == date || d.contains("2026"), "{d}");
+        }
+    }
+
+    #[test]
+    fn the_short_date_is_written_the_way_of_the_region() {
+        let at = SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 30, wDayOfWeek: 3, ..Default::default() };
+        for (locale, first, last) in [
+            (w!("en-GB"), "Wed", "30 Dec"),
+            (w!("en-US"), "Wed,", "Dec 30"),
+            (w!("de-DE"), "Mi,", "30. Dez"),
+            (w!("fr-FR"), "mer.", "30 déc."),
+            (w!("bg-BG"), "ср", "30 дек"),
+            (w!("sv-SE"), "ons", "30 dec"),
+            (w!("ja-JP"), "12月30日", "(水)"),
+            (w!("ko-KR"), "12월 30일", "(수)"),
+            (w!("zh-CN"), "12月30日", "周三"),
+            (w!("hu-HU"), "dec. 30.,", "Sze"),
+            (w!("tr-TR"), "30 Ara", "Çar"),
+        ] {
+            let d = write_short_date(locale, &at);
+            let (a, b) = if d.weekday_last { (d.day, d.weekday) } else { (d.weekday, d.day) };
+            // capitals and points differ between versions of Windows
+            let same = |a: &str, b: &str| a.to_lowercase().replace('.', "") == b.to_lowercase().replace('.', "");
+            assert!(same(&a, first) && same(&b, last), "{a} {b}");
         }
     }
 
