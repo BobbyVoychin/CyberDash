@@ -501,9 +501,14 @@ impl App {
             self.tell_reader();
             self.save_soon();
         }
+        let placed = self.settings.place_zone(now.placed.as_ref());
+        if placed {
+            self.tell_reader();
+            self.save_soon();
+        }
         // new drives or a first reading change the menu too
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
-        let menu_changes = self.menu.is_some() && (names(&now) != names(&self.now) || now.net.network != self.now.net.network);
+        let menu_changes = self.menu.is_some() && (placed || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
         let same = now == self.now;
         let hot: Vec<_> = now.fried.iter().filter(|s| !self.now.fried.contains(s) && self.settings.shows(**s, part::TEMPERATURE)).copied().collect();
         self.now = now;

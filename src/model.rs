@@ -37,10 +37,11 @@ pub mod part {
     /// Last, because a network has none.
     pub const TEMPERATURE: u8 = 9;
 
-    // the clock and the weather have three each
+    // the clock and the weather have their own
     pub const TIME: u8 = 0;
     pub const DATE: u8 = 1;
     pub const ZONE: u8 = 2;
+    pub const THERE: u8 = 3;
     pub const NOW: u8 = 0;
     pub const TOWN: u8 = 1;
     pub const DAYS: u8 = 2;
@@ -48,7 +49,7 @@ pub mod part {
 
 type Names = &'static [(&'static str, &'static str)];
 
-const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("zone", "Second time zone")];
+const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("zone", "Second time zone"), ("there", "Weather there")];
 const WEATHER: Names = &[("now", "Now"), ("town", "Town"), ("days", "Next 3 days")];
 
 macro_rules! details {
@@ -339,6 +340,19 @@ pub struct Zone {
     pub city: String,
     /// The operating system's own name for the zone.
     pub id: String,
+    pub spot: Spot,
+}
+
+/// Where the city of the second time zone is, for its weather.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Spot {
+    /// Not looked up yet.
+    #[default]
+    Unknown,
+    /// Looked up, and no town that is certainly the one.
+    Nowhere,
+    /// Rounded like that of a town.
+    At(f32, f32),
 }
 
 /// How fast the internet is behind one network, in megabits a second: download, then upload.
@@ -449,7 +463,13 @@ impl Settings {
     /// The section is on and has something left in it.
     pub fn has(&self, s: Section) -> bool {
         let v = self.section(s);
-        !v.off && v.hidden & s.all() != s.all()
+        !v.off && !Self::is_empty(s, v.hidden)
+    }
+
+    /// The weather of the second time zone is nothing without that zone.
+    fn is_empty(s: Section, hidden: u16) -> bool {
+        let extra = if s == Section::Clock { 1 << part::THERE } else { 0 };
+        (hidden | extra) & s.all() == s.all()
     }
 
     pub fn has_detail(&self, s: Section, detail: u8) -> bool {
@@ -459,12 +479,13 @@ impl Settings {
     /// Left out by the tinfoil hat, whatever is ticked: what comes from the internet, and the
     /// last line of a network.
     pub fn is_blocked(&self, s: Section, detail: u8) -> bool {
-        self.hat && (s == Section::Weather || s.is_net() && matches!(detail, part::THIRD | part::FOURTH))
+        self.hat && (s == Section::Weather || (s, detail) == (Section::Clock, part::THERE) || s.is_net() && matches!(detail, part::THIRD | part::FOURTH))
     }
 
     /// Section and detail are both visible.
     pub fn shows(&self, s: Section, detail: u8) -> bool {
-        self.has(s) && self.has_detail(s, detail) && !self.is_blocked(s, detail)
+        let alone = (s, detail) != (Section::Clock, part::THERE) || self.has_detail(s, part::ZONE);
+        self.has(s) && self.has_detail(s, detail) && alone && !self.is_blocked(s, detail)
     }
 
     /// A town is only looked for while the weather is on.
@@ -482,7 +503,7 @@ impl Settings {
             v.off = true;
         } else {
             v.off = false;
-            if v.hidden & s.all() == s.all() {
+            if Self::is_empty(s, v.hidden) {
                 v.hidden = self.mode.hides(s);
             }
         }
@@ -593,6 +614,22 @@ impl Settings {
     pub fn wants_weather(&self) -> bool {
         !self.hat && self.has(Section::Weather) && self.town.is_some()
     }
+    /// The second time zone, when its weather is shown. Without a town for the weather nothing is
+    /// asked for the zone either, so adding a time zone alone never goes online.
+    pub fn zone_with_weather(&self) -> Option<&Zone> {
+        self.zone.as_ref().filter(|_| self.wants_weather() && self.shows(Section::Clock, part::THERE))
+    }
+
+    /// Keeps where the city of the second time zone is. True when that is new.
+    pub fn place_zone(&mut self, found: Option<&Zone>) -> bool {
+        let (Some(z), Some(found)) = (&mut self.zone, found) else { return false };
+        let new = z.spot == Spot::Unknown && found.spot != Spot::Unknown && (&z.id, &z.city) == (&found.id, &found.city);
+        if new {
+            z.spot = found.spot;
+        }
+        new
+    }
+
     pub fn wants_public_ip(&self) -> bool {
         self.shows(Section::Net, part::FOURTH)
     }
@@ -753,6 +790,41 @@ mod tests {
         assert_eq!(s.count(Section::Net), 7);
         s.hat = false;
         assert_eq!(s, before, "and everything comes back");
+    }
+
+    #[test]
+    fn the_weather_of_the_zone_needs_the_zone_and_the_weather() {
+        let zone = Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown };
+        let on = Settings { town: Town::new("London", 51.5, -0.1), zone: Some(zone.clone()), ..Default::default() };
+        assert_eq!(on.zone_with_weather(), Some(&zone));
+        let off = |change: &dyn Fn(&mut Settings)| {
+            let mut s = on.clone();
+            change(&mut s);
+            s.zone_with_weather().is_none()
+        };
+        assert!(off(&|s| s.town = None), "adding a time zone alone never goes online");
+        assert!(off(&|s| s.hat = true));
+        assert!(off(&|s| s.toggle_section(Section::Weather)));
+        assert!(off(&|s| s.toggle_section(Section::Clock)));
+        assert!(off(&|s| s.toggle_detail(Section::Clock, part::ZONE)));
+        assert!(off(&|s| s.toggle_detail(Section::Clock, part::THERE)));
+        assert!(off(&|s| s.set_mode(Mode::Noob, &ALL)));
+        // the clock is empty without its own three
+        let mut s = on.clone();
+        [part::TIME, part::DATE, part::ZONE].iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
+        assert!(!s.has(Section::Clock) && s.count(Section::Clock) == 0);
+        s.toggle_section(Section::Clock);
+        assert_eq!(s.count(Section::Clock), 4, "everything back");
+    }
+
+    #[test]
+    fn only_the_zone_that_was_looked_up_is_placed() {
+        let zone = |city: &str, spot| Zone { id: "FLE Standard Time".into(), city: city.into(), spot };
+        let mut s = Settings { zone: Some(zone("Sofia", Spot::Unknown)), ..Default::default() };
+        assert!(!s.place_zone(None) && !s.place_zone(Some(&zone("Riga", Spot::At(56.9, 24.1)))), "changed in the meantime");
+        assert!(s.place_zone(Some(&zone("Sofia", Spot::At(42.7, 23.3)))));
+        assert!(!s.place_zone(Some(&zone("Sofia", Spot::Nowhere))), "once is enough");
+        assert_eq!(s.zone.unwrap().spot, Spot::At(42.7, 23.3));
     }
 
     #[test]

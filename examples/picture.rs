@@ -52,6 +52,7 @@ fn sample(busy: bool) -> Readings {
                 Day { weekday: 6, sky: Sky::Sun, high: 5.0, low: 0.0 },
             ],
         }),
+        there: Some(Weather { now: -1.3, sky: Sky::Fog, days: vec![] }),
         cpu: Cpu {
             used: Some(if busy { 94.0 } else { 23.0 }),
             ghz: Some(4.1),
@@ -224,8 +225,11 @@ fn main() {
     }
     let calm = sample(false);
     let sections = calm.sections();
-    let base =
-        Settings { town: Town::new("London", 51.5, -0.1), zone: Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }), ..Default::default() };
+    let base = Settings {
+        town: Town::new("London", 51.5, -0.1),
+        zone: Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::At(42.7, 23.3) }),
+        ..Default::default()
+    };
     if std::env::args().nth(2).is_some_and(|a| a == "readme") {
         return readme(&mut art, &folder, &base, &calm);
     }
@@ -337,7 +341,7 @@ fn main() {
     long.drives[0].response = Some(1240.0);
     long.net.name = Some("水曜日のネットワーク 5G".into());
     let mut far = wide.clone();
-    far.zone = Some(Zone { city: "Petropavlovsk-Kamchatsky".into(), id: String::new() });
+    far.zone = Some(Zone { city: "Petropavlovsk-Kamchatsky".into(), id: String::new(), spot: Spot::At(53.0, 158.7) });
     save("long", &far, &long, 1.0);
     save("long-small", &far, &long, 0.8);
     long.net.name = Some("Guest network of the third floor".into());
@@ -404,6 +408,10 @@ fn main() {
     picture("menu", &mut m, &base, &calm, 2000.0);
     m.scroll = 200.0;
     picture("menu-short", &mut m, &base, &calm, 600.0);
+    let mut m = Menu::new(false);
+    m.open = Some(Section::Clock);
+    picture("menu-clock", &mut m, &base, &calm, 2000.0);
+    picture("menu-clock-hat", &mut m, &Settings { hat: true, ..base.clone() }, &calm, 2000.0);
     let mut m = Menu::new(false);
     (m.open, m.help) = (Some(Section::Net), true);
     let mut hat = base.clone();

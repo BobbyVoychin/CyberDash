@@ -26,7 +26,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
 | **Drives** | space used, read and write speed | temperature\*, activity, free space, response time, history |
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
-| **Time and weather** | time, date, weather now | a second time zone, the next 3 days |
+| **Time and weather** | time, date, weather now | a second time zone with the weather there, the next 3 days |
 
 \* For the CPU temperature, tick its box in the installer. Drive temperatures show when the drive shares them.
 
@@ -58,7 +58,7 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How do I choose my town or a second time zone?** Right-click CyberDash and click **Set town** beside **Weather**, or **Add time zone** beside **Clock**. Type and press Enter.
+**How do I choose my town or a second time zone?** Right-click CyberDash and click **Set town** beside **Weather**, or **Add time zone** beside **Clock**. Type and press Enter. With both set, the second time zone gets a small icon with the weather there; point at it for the temperature. A region such as "Alaska" gets none, because it is not one place.
 
 **How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
 

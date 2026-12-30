@@ -4,16 +4,19 @@
 //! Weather and town search from Open-Meteo: which address to ask, and how to read the answer.
 
 use crate::json::Json;
-use crate::model::Town;
+use crate::model::{Spot, Town};
 use crate::readings::{Day, Sky, Weather};
 
 pub const WEATHER_HOST: &str = "api.open-meteo.com";
 pub const TOWN_HOST: &str = "geocoding-api.open-meteo.com";
 
-pub fn weather_path(t: &Town) -> String {
+/// One request for all places.
+pub fn weather_path(places: &[(f32, f32)]) -> String {
+    let all = |v: fn(&(f32, f32)) -> f32| places.iter().map(|p| format!("{:.1}", v(p))).collect::<Vec<_>>().join(",");
     format!(
-        "/v1/forecast?latitude={:.1}&longitude={:.1}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4",
-        t.lat, t.lon
+        "/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=4",
+        all(|p| p.0),
+        all(|p| p.1)
     )
 }
 
@@ -44,13 +47,41 @@ pub fn read_towns(text: &str) -> Option<Vec<Town>> {
     Some(towns.collect())
 }
 
+/// Where the city of a time zone is, out of the answer to a search for its name. `in_zone` tells
+/// whether a zone such as "Europe/Sofia" is the one the user picked. The names Windows uses are not
+/// all cities: "Alaska" finds Anchorage, and that would be a guess. So only a town counts, and only
+/// the first answer or one with exactly that name.
+pub fn read_spot(text: &str, city: &str, in_zone: impl Fn(&str) -> bool) -> Option<Spot> {
+    let json = Json::parse(text)?;
+    if !matches!(json, Json::Object(_)) || json.get("error").is_some() {
+        return None;
+    }
+    let all = json.get("results").map(Json::list).unwrap_or_default();
+    let found = all.iter().take(5).enumerate().find_map(|(i, r)| {
+        let word = |k| r.get(k).and_then(Json::text);
+        let named = i == 0 || word("name")?.to_lowercase() == city.to_lowercase();
+        if !named || !word("feature_code")?.starts_with("PPL") || !in_zone(word("timezone")?) {
+            return None;
+        }
+        crate::settings::place(r.get("latitude")?.number()? as f32, r.get("longitude")?.number()? as f32)
+    });
+    Some(found.map_or(Spot::Nowhere, |(lat, lon)| Spot::At(lat, lon)))
+}
+
 fn degrees(j: &Json) -> Option<f32> {
     let v = j.number()?;
     (-100.0..=70.0).contains(&v).then_some(v as f32)
 }
 
-pub fn read_weather(text: &str) -> Option<Weather> {
-    let json = Json::parse(text)?;
+/// The answer for one place is a forecast, for more places a list of them, in the order asked.
+pub fn read_weather(text: &str) -> Vec<Option<Weather>> {
+    match Json::parse(text) {
+        Some(Json::List(all)) => all.iter().map(forecast).collect(),
+        one => vec![one.as_ref().and_then(forecast)],
+    }
+}
+
+fn forecast(json: &Json) -> Option<Weather> {
     let now = json.get("current")?;
     let daily = json.get("daily")?;
     let column = |k| daily.get(k).map(Json::list).unwrap_or_default();
@@ -113,6 +144,7 @@ mod tests {
             r#"{"current":{"temperature_2m":5.6,"weather_code":3,"is_day":0},"daily":{"time":["2026-12-30","2026-12-31","2027-01-01","2027-01-02"],
             "weather_code":[3,61,2,0],"temperature_2m_max":[7,8.2,7.4,5],"temperature_2m_min":[3,4,1.6,-0.4]}}"#,
         )
+        .remove(0)
         .unwrap();
         assert_eq!((w.now, w.sky), (5.6, Sky::Cloud));
         assert_eq!(w.days[0], Day { weekday: 4, sky: Sky::Rain, high: 8.2, low: 4.0 });
@@ -121,8 +153,8 @@ mod tests {
 
     #[test]
     fn strange_forecasts_are_refused() {
-        assert_eq!(read_weather("{}"), None);
-        assert_eq!(read_weather(r#"{"current":{"temperature_2m":9999,"weather_code":3},"daily":{}}"#), None);
+        assert_eq!((read_weather("{}"), read_weather("<html>")), (vec![None], vec![None]));
+        assert_eq!(read_weather(r#"{"current":{"temperature_2m":9999,"weather_code":3},"daily":{}}"#), vec![None]);
         assert_eq!(weekday("2026-13-01"), None);
     }
 
@@ -132,6 +164,39 @@ mod tests {
         assert_eq!(t, vec![Town { name: "Sofia, Bulgaria".into(), lat: 42.7, lon: 23.3 }]);
         assert_eq!(read_towns(r#"{"generationtime_ms":0.5}"#), Some(vec![]));
         assert_eq!(town_path("a&b=ü"), "/v1/search?name=a%26b%3D%C3%BC&count=5&language=en&format=json");
+    }
+
+    #[test]
+    fn two_places_are_one_request() {
+        let path = weather_path(&[(51.5, -0.1), (42.7, 23.3)]);
+        assert!(path.starts_with("/v1/forecast?latitude=51.5,42.7&longitude=-0.1,23.3&"), "{path}");
+        let one = |t: f32, day: u8| format!(r#"{{"current":{{"temperature_2m":{t},"weather_code":0,"is_day":{day}}},"daily":{{}}}}"#);
+        let both = read_weather(&format!("[{},{}]", one(9.7, 0), one(-1.3, 1)));
+        let sky: Vec<_> = both.iter().flatten().map(|w| (w.now, w.sky)).collect();
+        assert_eq!(sky, [(9.7, Sky::Moon), (-1.3, Sky::Sun)], "night here, day there");
+        // one that cannot be read leaves the other
+        let half = read_weather(&format!("[{},{{}}]", one(9.7, 0)));
+        assert!(half[0].is_some() && half[1].is_none());
+    }
+
+    #[test]
+    fn the_city_of_a_zone_is_certain_or_nowhere() {
+        let town = |name: &str, zone: &str, code: &str| {
+            format!(r#"{{"name":"{name}","latitude":42.69,"longitude":23.32,"feature_code":"{code}","timezone":"{zone}"}}"#)
+        };
+        let find = |city: &str, all: &[String]| read_spot(&format!(r#"{{"results":[{}]}}"#, all.join(",")), city, |z| z == "Right/Zone").unwrap();
+        let right = Spot::At(42.7, 23.3);
+        assert_eq!(find("Sofia", &[town("Sofia", "Right/Zone", "PPLC")]), right);
+        assert_eq!(find("София", &[town("Sofia", "Right/Zone", "PPLC")]), right, "in the language of the PC");
+        let abroad = town("La Paz", "Other/Zone", "PPLA");
+        assert_eq!(find("La Paz", &[abroad.clone(), town("La Paz", "Right/Zone", "PPLG")]), right);
+        assert_eq!(find("La Paz", &[abroad]), Spot::Nowhere);
+        assert_eq!(find("Alaska", &[town("Alaska", "Other/Zone", "PPL"), town("Anchorage", "Right/Zone", "PPLA2")]), Spot::Nowhere);
+        assert_eq!(find("Azores", &[town("Azores", "Right/Zone", "ISLS")]), Spot::Nowhere, "not a town");
+        assert_eq!(read_spot(r#"{"generationtime_ms":0.5}"#, "Central America", |_| true), Some(Spot::Nowhere));
+        // no answer, so it is asked again
+        assert_eq!(read_spot("<html>", "Sofia", |_| true), None);
+        assert_eq!(read_spot(r#"{"error":true}"#, "Sofia", |_| true), None);
     }
 
     #[test]

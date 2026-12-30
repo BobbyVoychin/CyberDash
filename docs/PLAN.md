@@ -98,6 +98,12 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Choosing a second time zone also shows it, and the small x takes it away. The button goes when its section is off, and that of the town under the tinfoil hat.
   - Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
   - Nothing on the dashboard itself can be clicked (30 December 2026).
+- Weather of the second time zone: a small icon beside its time (30 December 2026). Not in the mock-up. Pointing at it says "Sofia now: fog, -1°". Its own tick under Clock, "Weather there", on by default. No weather, no icon and no gap.
+  - Beside the time and not the city, so a long city name is not cut any shorter.
+  - One request to Open-Meteo for both places, so it adds none to the 30 minutes.
+  - Only with Weather on and a town chosen: adding a time zone alone never goes online. Nothing is asked with the tinfoil hat on, or while the zone or its tick is off.
+  - Windows knows cities only by name. The city is looked up once by that name, and its place is kept in the settings. It counts only if it is a town, Windows says it is in exactly the chosen zone, and it is the first answer or has exactly that name. Else there is no icon, never a guess: "Alaska" would have shown Anchorage.
+  - So regions, a few cities whose zone Windows and the service see differently (Astana), and names in another alphabet have no icon. Reopen if: people with Windows in such a language ask for it; the search can take the language along.
 - With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
@@ -186,7 +192,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Four things use the internet. Two by themselves: weather, and the public IP if it is shown. Two only on a click: the speed test and the check for updates. Weather and public IP off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
+- Four things use the internet. Two by themselves: weather (of the town, and of the second time zone if shown), and the public IP if it is shown. Two only on a click: the speed test and the check for updates. Weather and public IP off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
   town the user typed.
 - Each connection ends with its answer. Windows would keep it open for another minute, also after the tinfoil hat goes on.

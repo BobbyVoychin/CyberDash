@@ -13,7 +13,7 @@ mod heat;
 mod net;
 mod ram;
 
-use super::system::Clocks;
+use super::system::{Clocks, is_same_zone};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
@@ -59,7 +59,8 @@ struct Shared {
     /// The last search; answers to older ones are dropped.
     search: Mutex<String>,
     update: Mutex<Update>,
-    weather: Arc<Online<Weather>>,
+    weather: Arc<Online<Forecasts>>,
+    spot: Arc<Online<Spot>>,
     public_ip: Arc<Online<String>>,
     wake: Condvar,
     window: isize,
@@ -87,6 +88,7 @@ impl Reader {
             search: Mutex::default(),
             update: Mutex::default(),
             weather: Arc::default(),
+            spot: Arc::default(),
             public_ip: Arc::default(),
             wake: Condvar::new(),
             window: window.0 as isize,
@@ -147,6 +149,9 @@ pub fn in_background(f: impl FnOnce() + Send + 'static) -> bool {
     std::thread::Builder::new().name("web".into()).stack_size(256 * 1024).spawn(f).is_ok()
 }
 
+/// The weather with the place it is for.
+type Forecasts = Vec<((f32, f32), Weather)>;
+
 /// Something from the internet that is asked again now and then.
 struct Online<T> {
     /// What it was asked for, such as the town, with the answer and its time.
@@ -168,9 +173,15 @@ struct Due {
 }
 
 impl<T: Clone + Send + 'static> Online<T> {
-    /// The newest answer. Asks again when it is time to, without waiting for it.
-    /// Nothing goes online when `key` is empty.
-    fn read(self: &Arc<Self>, due: &mut Due, key: Option<String>, [every, old]: [Duration; 2], ask: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    /// The newest answer, and whether it is for this key: the one before stays until then. Asks again
+    /// when it is time to, without waiting for it. Nothing goes online when `key` is empty.
+    fn read(
+        self: &Arc<Self>,
+        due: &mut Due,
+        key: Option<String>,
+        [every, old]: [Duration; 2],
+        ask: impl FnOnce() -> Option<T> + Send + 'static,
+    ) -> Option<(bool, T)> {
         let Some(key) = key else {
             *due = Due::default();
             *open(&self.answer) = None;
@@ -196,11 +207,12 @@ impl<T: Clone + Send + 'static> Online<T> {
         }
         let answer = open(&self.answer);
         // an old forecast is better than none for a while, for example on a train
-        let (_, v, when) = answer.as_ref().filter(|(k, _, t)| *k == key && now.duration_since(*t) < every + old)?;
-        if now.duration_since(*when) < Duration::from_secs(60) {
+        let (k, v, when) = answer.as_ref().filter(|a| now.duration_since(a.2) < every + old)?;
+        let same = *k == key;
+        if same && now.duration_since(*when) < Duration::from_secs(60) {
             due.next = Some(*when + every);
         }
-        Some(v.clone())
+        Some((same, v.clone()))
     }
 }
 
@@ -208,6 +220,8 @@ impl<T: Clone + Send + 'static> Online<T> {
 const WEATHER_EVERY: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(2 * 3600)];
 /// An address that could not be checked is hidden soon; two minutes leave time for a second try.
 const PUBLIC_IP_EVERY: [Duration; 2] = [Duration::from_secs(3600), Duration::from_secs(120)];
+/// A city stays where it is. Its place is kept in the settings as soon as it is known.
+const SPOT_EVERY: [Duration; 2] = [Duration::from_secs(24 * 3600), Duration::ZERO];
 /// Seconds between two looks at all running apps.
 const APPS_EVERY: u32 = 5;
 
@@ -217,7 +231,7 @@ fn work(shared: &Shared) {
     let mut clocks = Clocks::default();
     let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
     let (mut drives, mut apps) = (drives::Drives::default(), apps::Apps::default());
-    let (mut weather_due, mut ip_due) = (Due::default(), Due::default());
+    let (mut weather_due, mut spot_due, mut ip_due) = (Due::default(), Due::default(), Due::default());
     let mut heat = Heat::default();
     let mut fitted = None;
     let mut tick = 0u32;
@@ -250,12 +264,32 @@ fn work(shared: &Shared) {
         }
 
         let town = want.settings.town.clone().filter(|_| want.settings.wants_weather());
-        let key = town.as_ref().map(weather::weather_path);
+        let here = town.map(|t| (t.lat, t.lon));
+        let zone = want.settings.zone_with_weather().cloned();
+        let there = zone.as_ref().and_then(|z| if let Spot::At(lat, lon) = z.spot { Some((lat, lon)) } else { None });
+        let places: Vec<_> = here.into_iter().chain(there).collect();
+        let key = here.map(|_| weather::weather_path(&places));
         let path = key.clone().unwrap_or_default();
-        new.weather = shared.weather.read(&mut weather_due, key, WEATHER_EVERY, move || weather::read_weather(&web::get(weather::WEATHER_HOST, &path)?));
+        let answer = shared.weather.read(&mut weather_due, key, WEATHER_EVERY, move || {
+            let all = weather::read_weather(&web::get(weather::WEATHER_HOST, &path)?);
+            // the town counts; the other place may fail
+            all.first()?.as_ref()?;
+            Some(places.into_iter().zip(all).filter_map(|(p, w)| Some((p, w?))).collect())
+        });
+        let at = |place: Option<(f32, f32)>| answer.as_ref()?.1.iter().find(|(p, _)| Some(*p) == place).map(|(_, w)| w.clone());
+        (new.weather, new.there) = (at(here), at(there));
+        let lost = zone.filter(|z| z.spot == Spot::Unknown);
+        let key = lost.as_ref().map(|z| format!("{}, {}", z.id, z.city));
+        let ask = lost.clone();
+        let spot = shared.spot.read(&mut spot_due, key, SPOT_EVERY, move || {
+            let z = ask?;
+            weather::read_spot(&web::get(weather::TOWN_HOST, &weather::town_path(&z.city))?, &z.city, |world| is_same_zone(world, &z.id))
+        });
+        new.placed = lost.zip(spot.filter(|s| s.0)).map(|(z, (_, spot))| Zone { spot, ..z });
         // asked again when the connection changes, since the address then changes too
         let key = (want.settings.wants_public_ip() && new.net.state == State::Online).then(|| net.changes.to_string());
-        new.net.public_ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
+        let ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
+        new.net.public_ip = ip.filter(|a| a.0).map(|a| a.1);
 
         new.fried = heat.add(&new, |s| want.part(s, part::TEMPERATURE));
         remember(&want, &mut new);

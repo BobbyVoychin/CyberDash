@@ -61,6 +61,7 @@ pub fn parse(text: &str) -> Settings {
     let mut hidden = Vec::new();
     // a damaged file must never take the hat off: only a clear "no" does
     let (mut on, mut off) = (false, false);
+    let mut spot = Spot::Unknown;
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
         if line.starts_with('#') {
@@ -81,7 +82,15 @@ pub fn parse(text: &str) -> Settings {
             "on-top" => s.on_top = value == "yes",
             "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse::<i32>().ok()?.clamp(-FAR, FAR), y.parse::<i32>().ok()?.clamp(-FAR, FAR)))),
             "town" => s.town = town(value),
-            "zone" => s.zone = pair(value).map(|(id, city)| Zone { id: name(id), city: name(city) }).filter(|z| !z.id.is_empty() && !z.city.is_empty()),
+            "zone" => {
+                s.zone = pair(value)
+                    .map(|(id, city)| Zone { id: name(id), city: name(city), spot: Spot::Unknown })
+                    .filter(|z| !z.id.is_empty() && !z.city.is_empty())
+            }
+            "zone-place" if value == "none" => spot = Spot::Nowhere,
+            "zone-place" => {
+                spot = pair(value).and_then(|(lat, lon)| place(lat.parse().ok()?, lon.parse().ok()?)).map_or(Spot::Unknown, |(lat, lon)| Spot::At(lat, lon))
+            }
             _ => {
                 if let Some(section) = key.strip_prefix("colour.").and_then(Section::from_key) {
                     if let Some(c) = colour(value).filter(|_| section.is_hardware()) {
@@ -100,6 +109,7 @@ pub fn parse(text: &str) -> Settings {
         }
     }
     s.hat = on || !off;
+    s.zone.iter_mut().for_each(|z| z.spot = spot);
     for (section, value) in hidden {
         let mut v = Shown::default();
         for word in value.split_whitespace() {
@@ -137,6 +147,11 @@ pub fn write(s: &Settings) -> String {
     }
     if let Some(z) = &s.zone {
         line("zone", &format!("{}, {}", z.id, z.city));
+        match z.spot {
+            Spot::Unknown => (),
+            Spot::Nowhere => line("zone-place", "none"),
+            Spot::At(lat, lon) => line("zone-place", &format!("{lat:.1}, {lon:.1}")),
+        }
     }
     for (network, v) in &s.internet {
         let [[down, up], [fast_down, fast_up]] = [v.typed, v.seen];
@@ -180,13 +195,18 @@ fn town(v: &str) -> Option<Town> {
     Town::new(&name(town), lat.parse().ok()?, lon.parse().ok()?)
 }
 
+/// Rounds a place on Earth, so the weather service never gets an exact location.
+pub fn place(lat: f32, lon: f32) -> Option<(f32, f32)> {
+    let ok = lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0;
+    let round = |v: f32| (v * 10.0).round() / 10.0;
+    ok.then(|| (round(lat), round(lon)))
+}
+
 impl Town {
-    /// Rounds the place, so the weather service never gets an exact location.
     pub fn new(town: &str, lat: f32, lon: f32) -> Option<Town> {
-        let ok = lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0;
-        let round = |v: f32| (v * 10.0).round() / 10.0;
+        let (lat, lon) = place(lat, lon)?;
         let town = name(town);
-        (ok && !town.is_empty()).then(|| Town { name: town, lat: round(lat), lon: round(lon) })
+        (!town.is_empty()).then_some(Town { name: town, lat, lon })
     }
 }
 
@@ -208,7 +228,7 @@ mod tests {
         let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, ..Default::default() };
         s.place = Some((-1200, 35));
         s.town = Town::new("Stoke-on-Trent, England", 53.0042, -2.1854);
-        s.zone = Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into() });
+        s.zone = Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::At(42.7, 23.3) });
         s.custom.insert(Section::Drive('D'), Rgb(0x00ff7f));
         s.toggle_detail(Section::Cpu, part::GRAPH);
         s.toggle_section(Section::Drive('C'));
@@ -220,6 +240,16 @@ mod tests {
         s.set_internet(0x78, Some(Internet { typed: [900, 900], seen: [940, 0] }));
         assert_eq!(parse(&write(&s)), s);
         assert_eq!(s.town.unwrap().lat, 53.0);
+    }
+
+    #[test]
+    fn the_place_of_the_zone_is_kept_and_may_be_missing() {
+        let spot = |more: &str| parse(&format!("zone = FLE Standard Time, Sofia\n{more}")).zone.unwrap().spot;
+        assert_eq!(spot(""), Spot::Unknown, "from before there was one");
+        assert_eq!(spot("zone-place = 42.71, 23.32"), Spot::At(42.7, 23.3));
+        assert_eq!(spot("zone-place = none"), Spot::Nowhere);
+        assert_eq!((spot("zone-place = 99, 0"), spot("zone-place = x")), (Spot::Unknown, Spot::Unknown));
+        assert_eq!(parse("zone-place = 42.7, 23.3").zone, None);
     }
 
     #[test]

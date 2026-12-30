@@ -447,6 +447,10 @@ impl Clock {
 pub struct Readings {
     pub clock: Clock,
     pub weather: Option<Weather>,
+    /// In the city of the second time zone.
+    pub there: Option<Weather>,
+    /// The second time zone with its place, just looked up.
+    pub placed: Option<crate::model::Zone>,
     pub cpu: Cpu,
     pub ram: Ram,
     pub gpu: Gpu,

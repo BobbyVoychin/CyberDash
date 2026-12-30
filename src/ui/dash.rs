@@ -274,8 +274,16 @@ impl<'a> Dash<'a> {
             && let (Some(z), Some(t)) = (&self.s.zone, &now.second)
         {
             w.push(format!("{} {}", z.city, t.text()));
+            if let Some(there) = self.there() {
+                w.push(format!("{} {}", now.outside(there.now), there.sky.word()));
+            }
         }
         w
+    }
+
+    /// The weather in the city of the second time zone.
+    fn there(&self) -> Option<&'a r::Weather> {
+        self.now.there.as_ref().filter(|_| self.on(Section::Clock, part::THERE) && self.s.zone.is_some())
     }
 
     fn weather_words(&self) -> Vec<String> {
@@ -325,6 +333,15 @@ impl<'a> Dash<'a> {
             self.right(&city, RIGHT, text_top(top, 15.6, 12.0), 12.0, Regular, muted);
             if self.s.zone.is_some() {
                 self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 16.0), 16.0, Medium, text);
+                let x = RIGHT - self.c.as_ref().map_or(0.0, |c| c.width(&at, Medium, 16.0)) - 22.0;
+                if let Some(w) = self.there().filter(|_| x > end + 6.0) {
+                    let area = Area::new(x, top + 17.6, 16.0, 16.0);
+                    if let Some(c) = &mut self.c {
+                        c.icon(w.sky.icon(), area.x, area.y, area.w, muted);
+                    }
+                    let name = self.s.zone.as_ref().map_or("", |z| z.city.as_str());
+                    self.hint(area.grow(3.0), format!("{name} now: {}, {}", w.sky.word(), self.now.clock.outside(w.now)));
+                }
             } else {
                 self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 12.0), 12.0, Regular, muted);
             }

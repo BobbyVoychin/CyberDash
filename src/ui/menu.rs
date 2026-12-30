@@ -728,6 +728,10 @@ impl Page<'_, '_> {
         }
         let mut end = y + h + 8.0;
         let lines = match s {
+            Section::Clock => match self.there_note() {
+                Some(lines) => lines,
+                None => return end,
+            },
             Section::Weather if self.s.has(s) => ["Updates every 30 minutes. Switch weather off and", "it stops updating and never goes online."],
             Section::Weather => ["Weather is off: it does not update or go online.", ""],
             _ if self.s.hat && s.is_net() => ["Tinfoil hat is on: nothing is asked online, and", "the last line of the network is left out."],
@@ -741,6 +745,21 @@ impl Page<'_, '_> {
         }
         end += 6.0;
         end
+    }
+
+    /// What the weather of the second time zone sends, or why there is none.
+    fn there_note(&self) -> Option<[&'static str; 2]> {
+        let zone =
+            self.s.zone.as_ref().filter(|_| self.s.has(Section::Clock) && [part::ZONE, part::THERE].iter().all(|d| self.s.has_detail(Section::Clock, *d)))?;
+        Some(if self.s.hat {
+            ["Tinfoil hat is on: no weather there.", ""]
+        } else if !self.s.wants_weather() {
+            ["Weather there needs Weather on, with a town.", ""]
+        } else if zone.spot == Spot::Nowhere {
+            ["Weather there: no certain place found for it.", ""]
+        } else {
+            ["Weather there: Open-Meteo gets the city's name", "once, and its rough place every 30 minutes."]
+        })
     }
 
     fn edit(&mut self, a: Action, label: &str, area: Area, text: &str, empty: &str) {
@@ -1232,7 +1251,7 @@ mod tests {
         // choosing a zone shows it, removing it hides it
         s.set_mode(Mode::Noob, &now.sections());
         m.focus = Some(Action::ZoneBox);
-        m.zones = vec![Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }];
+        m.zones = vec![Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }];
         m.act(&Action::Zone(0), &mut s, &now);
         assert!(s.shows(Section::Clock, part::ZONE) && s.zone.is_some());
         m.draw(&mut art, &s, &now, 1.0, 5000.0);
@@ -1261,7 +1280,7 @@ mod tests {
         }
         // the same for the second time zone
         m.focus = Some(Action::ZoneBox);
-        m.zones = (0..5).map(|_| Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }).collect();
+        m.zones = (0..5).map(|_| Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }).collect();
         for (scale, most) in [(1.0, 300.0), (1.0, 450.0), (2.0, 300.0), (2.0, 600.0)] {
             m.scroll = 0.0;
             m.draw(&mut art, &s, &now, scale, most);

@@ -188,12 +188,41 @@ mod tests {
         use crate::weather::*;
         allow(true);
         let town = crate::model::Town::new("London", 51.5, -0.1).unwrap();
-        for (host, path) in [(WEATHER_HOST, weather_path(&town)), (TOWN_HOST, town_path("Sofia")), ("1.1.1.1", "/cdn-cgi/trace".into())] {
+        for (host, path) in
+            [(WEATHER_HOST, weather_path(&[(town.lat, town.lon), (51.5, -0.1)])), (TOWN_HOST, town_path("Sofia")), ("1.1.1.1", "/cdn-cgi/trace".into())]
+        {
             for _ in 0..2 {
                 let from = Instant::now();
                 let answer = ask(host, &path);
                 println!("{host}: {:?}, {} ms", answer.as_ref().map(String::len).map_err(|e| e.code()), from.elapsed().as_millis());
             }
+        }
+    }
+
+    /// Run with: cargo test cities_are_found -- --ignored --nocapture
+    #[test]
+    #[ignore = "goes online"]
+    fn cities_are_found() {
+        use crate::weather::*;
+        use crate::{model::Spot, win::system::is_same_zone};
+        allow(true);
+        let find = |city: &str, id: &str| read_spot(&get(TOWN_HOST, &town_path(city)).unwrap(), city, |z| is_same_zone(z, id)).unwrap();
+        for (city, id) in [
+            ("Sofia", "FLE Standard Time"),
+            ("La Paz", "SA Western Standard Time"),
+            ("New York", "Eastern Standard Time"),
+            ("München", "W. Europe Standard Time"),
+        ] {
+            let spot = find(city, id);
+            println!("{city}: {spot:?}");
+            assert!(matches!(spot, Spot::At(..)), "{city}");
+        }
+        assert_eq!(find("Alaska", "Alaskan Standard Time"), Spot::Nowhere);
+        assert_eq!(find("Hawaii", "Hawaiian Standard Time"), Spot::Nowhere);
+        // the same place twice is still two answers
+        for places in [[(51.5, -0.1), (42.7, 23.3)], [(42.7, 23.3); 2]] {
+            let both = read_weather(&get(WEATHER_HOST, &weather_path(&places)).unwrap());
+            assert!(both.len() == 2 && both.iter().all(Option::is_some));
         }
     }
 

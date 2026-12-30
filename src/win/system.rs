@@ -3,20 +3,21 @@
 
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
-use crate::model::Zone;
+use crate::model::{Spot, Zone};
 use crate::readings::{Clock, Time};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::*;
+use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Time::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, s, w};
 
 pub fn settings_path() -> Option<PathBuf> {
     unsafe {
@@ -114,7 +115,7 @@ pub fn cities() -> Vec<Zone> {
         }
         let shown = text(&shown);
         let names = shown.split_once(") ").map_or(shown.as_str(), |p| p.1);
-        all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(|c| Zone { city: c.into(), id: id.clone() }));
+        all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(|c| Zone { city: c.into(), id: id.clone(), spot: Spot::Unknown }));
         let more: &[&str] = match id.as_str() {
             "Eastern Standard Time" => &["New York", "Toronto", "Miami", "Boston"],
             "Central Standard Time" => &["Chicago", "Dallas", "Houston"],
@@ -128,11 +129,28 @@ pub fn cities() -> Vec<Zone> {
             "Romance Standard Time" => &["Barcelona", "Lyon"],
             _ => &[],
         };
-        all.extend(more.iter().filter(|c| !names.contains(**c)).map(|c| Zone { city: c.to_string(), id: id.clone() }));
+        all.extend(more.iter().filter(|c| !names.contains(**c)).map(|c| Zone { city: c.to_string(), id: id.clone(), spot: Spot::Unknown }));
     }
     all.sort_by(|a, b| a.city.cmp(&b.city));
     all.dedup();
     all
+}
+
+/// Whether "Europe/Sofia", as the rest of the world calls it, is what Windows calls "FLE Standard Time".
+/// The library of Windows that knows is large, so it is only there while it is asked.
+pub fn is_same_zone(world: &str, id: &str) -> bool {
+    type Ask = unsafe extern "C" fn(*const u16, i32, *mut u16, i32, *mut i32) -> i32;
+    unsafe {
+        let Ok(library) = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return false };
+        let same = GetProcAddress(library, s!("ucal_getWindowsTimeZoneID")).is_some_and(|f| {
+            let ask: Ask = std::mem::transmute(f);
+            let (mut name, mut error) = ([0u16; 128], 0);
+            let n = ask(HSTRING::from(world).as_ptr(), -1, name.as_mut_ptr(), name.len() as i32, &mut error);
+            error <= 0 && n > 0 && text(&name) == id
+        });
+        _ = FreeLibrary(library);
+        same
+    }
 }
 
 /// Cities that match the typed text, best first.
@@ -298,6 +316,10 @@ mod tests {
         let gap = (minutes(sofia) - minutes(london)).rem_euclid(720);
         assert!((119..=121).contains(&gap), "{gap}");
         assert_eq!(c.read(Some("no such zone")).second, None);
+        for (world, id) in [("Europe/Sofia", "FLE Standard Time"), ("Europe/London", "GMT Standard Time"), ("America/New_York", "Eastern Standard Time")] {
+            assert!(is_same_zone(world, id) && !is_same_zone(world, "Tokyo Standard Time"), "{world}");
+        }
+        assert!(!is_same_zone("", "") && !is_same_zone("No/Where", "FLE Standard Time"));
         assert!(!find_cities(&all, "new york").is_empty());
     }
 

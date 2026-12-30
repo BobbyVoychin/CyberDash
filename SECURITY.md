@@ -57,6 +57,7 @@ Only these four things, all over an encrypted connection. The first two repeat w
 | What | Who is asked | What they see | When | How to switch it off |
 | --- | --- | --- | --- | --- |
 | Weather | [Open-Meteo](https://open-meteo.com) | the town's place, rounded to about 10 km, and your public IP, as with any website | every 30 minutes, once you have chosen a town; after a failed answer, again a minute later. The town name you type is sent when you search for it. | switch Weather off in the menu |
+| Weather in the city of your second time zone | Open-Meteo, in the same request | the city's name once, to find it; then its place, rounded the same way | only with the second time zone shown, Weather on and a town chosen | untick "Weather there" under Clock in the menu |
 | Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes; after a failed answer, again a minute later. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. | untick Public IP under Network in the menu |
 | Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again" | do not click it, or type your speed |
 | Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window | do not click it |
@@ -91,7 +92,7 @@ Tested on 30 December 2026: ten minutes in Nightmare with everything switched on
 ## What it saves
 
 One text file with your settings: `%APPDATA%\CyberDash\settings.txt`. You can open and read it.
-It holds the town, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
+It holds the town, the second time zone with its city and rounded place, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
 If you choose "Start with the computer", also one start-up entry for your user, which Task Manager shows.
 
 To remove everything: Windows Settings, Apps, CyberDash, Uninstall. It asks whether to delete your settings too.
