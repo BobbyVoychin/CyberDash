@@ -172,9 +172,18 @@ fn ask_windows(list: &INetworkListManager, all: &mut [Adapter]) -> Option<()> {
 fn state(a: &Adapter, tunnel: bool, route: Option<u32>) -> State {
     match a.internet {
         _ if !a.up => State::Disconnected,
+        // a VPN is on or off, and that is all Windows knows: some leave an adapter without an
+        // address behind. Nothing is sent to find out more.
+        _ if a.link == Link::Vpn => {
+            if a.ip.is_some() {
+                State::Online
+            } else {
+                State::Disconnected
+            }
+        }
         // a VPN that takes all traffic can hide that the connection under it works
         Some(false) if a.link.is_physical() && !tunnel => State::Offline,
-        // Tailscale or VMware often only reach their own network, and then they work as they should
+        // VMware and others often only reach this PC, and then they work as they should
         Some(false) if !a.link.is_physical() && route == Some(a.index) => State::Offline,
         _ => State::Online,
     }
@@ -225,7 +234,16 @@ impl Net {
         };
         let now = main.map_or_else(missing, |a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Net)));
         let others = self.adapters.iter().filter(|a| Some(a.id) != id);
-        let others: Vec<_> = others.map(|a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Adapter(a.id)))).collect();
+        let mut others: Vec<_> = others.map(|a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Adapter(a.id)))).collect();
+        // some VPNs take their adapter away with them
+        let gone = want.settings.vpns.iter().filter(|(id, _)| self.adapters.iter().all(|a| a.id != **id) && now.id != **id);
+        others.extend(gone.map(|(id, title)| readings::Net {
+            id: *id,
+            title: title.clone(),
+            link: Link::Vpn,
+            state: State::Disconnected,
+            ..Default::default()
+        }));
         if now.private_ip != old_ip && now.id == new.net.id {
             self.changes += 1;
         }
@@ -320,7 +338,7 @@ mod tests {
     use super::*;
 
     fn one(id: u128, link: Link, up: bool, internet: bool) -> Adapter {
-        Adapter { id, index: id as u32, link, up, internet: Some(internet), ..Adapter::default() }
+        Adapter { id, index: id as u32, link, up, internet: Some(internet), ip: up.then(|| "192.0.2.1".into()), ..Adapter::default() }
     }
 
     fn picked(all: &[Adapter]) -> (u128, State) {
@@ -359,7 +377,9 @@ mod tests {
         assert_eq!(state(&one(2, Link::Virtual, true, false), false, wifi), State::Online, "VMware, only with this PC");
         // a VPN that takes all traffic
         assert_eq!(state(&one(3, Link::Vpn, true, true), true, Some(3)), State::Online);
-        assert_eq!(state(&one(3, Link::Vpn, true, false), false, Some(3)), State::Offline);
+        assert_eq!(state(&one(3, Link::Vpn, true, false), false, Some(3)), State::Online, "connected; nobody asks further");
+        assert_eq!(state(&Adapter { ip: None, ..tailscale(true) }, false, wifi), State::Disconnected, "left behind without an address");
+        assert_eq!(state(&one(2, Link::Virtual, true, false), false, Some(2)), State::Offline, "all traffic goes through it");
         assert_eq!(state(&one(1, Link::Wifi, true, false), false, wifi), State::Offline);
         // and it is never shown before a real one
         assert_eq!(picked(&[tailscale(true), one(1, Link::Wifi, true, true)]).0, 1);

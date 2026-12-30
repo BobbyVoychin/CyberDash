@@ -155,6 +155,8 @@ struct Row {
     percent: Option<f32>,
     /// What the percentage is a share of, when that needs saying.
     share: String,
+    /// Said in the place of the percentage, and why.
+    note: Option<(&'static str, &'static str)>,
     /// Not every section has something that can be full.
     bar: bool,
     /// Empty when there is nothing to draw one from.
@@ -417,6 +419,7 @@ impl<'a> Dash<'a> {
             let mut about = String::new();
             let mut share = String::new();
             let mut bar = true;
+            let mut note = None;
             let mut temperature = None;
             let (figure, percent, graph, cells) = match section {
                 Section::Cpu => (
@@ -512,6 +515,9 @@ impl<'a> Dash<'a> {
                     let link = net.speed.filter(|v| *v > 0).map(r::link);
                     // nobody knows how much a tunnel or a made-up adapter could carry
                     bar = net.link.is_physical() || net.link == r::Link::None;
+                    if net.link == r::Link::Vpn && net.state == State::Online {
+                        note = Some(("connected", "Windows says the adapter of this VPN is connected. CyberDash does not test the tunnel"));
+                    }
                     if section == Section::Net {
                         name = kind.into();
                         share = match (internet, &link) {
@@ -548,7 +554,7 @@ impl<'a> Dash<'a> {
                 }
                 _ => continue,
             };
-            rows.push(Row { section, icon, about, name, figure, percent, share, bar, graph, temperature, cells });
+            rows.push(Row { section, icon, about, name, figure, percent, share, note, bar, graph, temperature, cells });
         }
         rows
     }
@@ -587,6 +593,12 @@ impl<'a> Dash<'a> {
                 self.hint(Area::new(end + 5.0, y, RIGHT - end - 5.0, 18.0), row.share.clone());
             }
         }
+        if let Some((word, why)) = row.note
+            && let Some(c) = &mut self.c
+        {
+            end = c.text_right(word, RIGHT, y + 3.0, SMALL, Regular, muted) - 9.0;
+            self.hint(Area::new(end + 5.0, y, RIGHT - end - 5.0, 18.0), why);
+        }
         let live = self.on(s, part::FIGURE) || matches!(row.figure, Figure::Alert(_) | Figure::Paused);
         if let Some(c) = &mut self.c {
             // a long adapter name leaves room for the speeds
@@ -612,6 +624,7 @@ impl<'a> Dash<'a> {
         let mut words = vec![row.name.clone()];
         let what = if s.letter().is_some() && !matches!(row.figure, Figure::Text(_)) { " space used" } else { "" };
         words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(|v| percent(v) + what));
+        words.extend(row.note.map(|n| n.0.to_string()));
         if live {
             words.extend(row.figure.words());
         }

@@ -86,6 +86,10 @@ pub fn parse(text: &str) -> Settings {
                     }
                 } else if let Some(network) = key.strip_prefix("internet.").and_then(|id| u128::from_str_radix(id, 16).ok()) {
                     s.set_internet(network, internet(value));
+                } else if let Some(id) = key.strip_prefix("vpn.").and_then(|id| u128::from_str_radix(id, 16).ok()) {
+                    if !name(value).is_empty() && s.vpns.len() < Internet::NETWORKS {
+                        s.vpns.insert(id, name(value));
+                    }
                 } else if let Some(section) = key.strip_prefix("hide.").and_then(Section::from_key) {
                     hidden.push((section, value.to_string()));
                 }
@@ -134,6 +138,9 @@ pub fn write(s: &Settings) -> String {
     for (network, v) in &s.internet {
         let [[down, up], [fast_down, fast_up]] = [v.typed, v.seen];
         line(&format!("internet.{network:032x}"), &format!("{down}, {up}, {fast_down}, {fast_up}"));
+    }
+    for (id, title) in &s.vpns {
+        line(&format!("vpn.{id:032x}"), title);
     }
     for (section, c) in &s.custom {
         line(&format!("colour.{}", section.key()), &format!("#{:06x}", c.0));
@@ -215,11 +222,11 @@ mod tests {
     #[test]
     fn bad_lines_are_ignored() {
         let s = parse(
-            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\ninternet.zz = 1, 1\ninternet.1 = 0, 5\ninternet.2 = 5\ninternet.3 = 5, 5, 4294967296, 1\ninternet.4 = 9999999, 1\n\0",
+            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\ninternet.zz = 1, 1\ninternet.1 = 0, 5\ninternet.2 = 5\ninternet.3 = 5, 5, 4294967296, 1\ninternet.4 = 9999999, 1\nvpn.x = A\nvpn.1 = \n\0",
         );
         assert_eq!(s.mode, Mode::Tryhard);
         assert_eq!((s.clear, s.place, s.town.clone()), (15, None, None));
-        assert!(s.custom.is_empty() && s.internet.is_empty());
+        assert!(s.custom.is_empty() && s.internet.is_empty() && s.vpns.is_empty());
         assert_eq!((s.size, s.adapter.clone()), (200, None));
         assert!(!s.has_detail(Section::Cpu, part::GRAPH));
         assert_eq!(s.shown.len(), 1);

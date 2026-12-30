@@ -11,7 +11,7 @@ mod tray;
 mod web;
 
 use crate::model::{SIZES, Section, Settings, part};
-use crate::readings::{Held, Readings, State};
+use crate::readings::{Held, Link, Readings, State};
 use crate::settings;
 use crate::ui::canvas::Art;
 use crate::ui::dash;
@@ -481,6 +481,11 @@ impl App {
         }
         let now = self.reader.latest();
         self.correct_speed(&now);
+        let vpns = now.adapters.iter().filter(|a| a.link == Link::Vpn).map(|a| (a.id, a.title.as_str()));
+        if self.settings.keep_vpns(vpns) {
+            self.tell_reader();
+            self.save_soon();
+        }
         // new drives or a first reading change the menu too
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
         let menu_changes = self.menu.is_some() && (names(&now) != names(&self.now) || now.net.network != self.now.net.network);
@@ -492,7 +497,7 @@ impl App {
         }
         if !hot.is_empty() && !covered && desktop::may_move() {
             self.alarm = Some(Instant::now());
-            unsafe { SetTimer(Some(self.dash), TIMER_ALARM, 66, None) };
+            unsafe { SetTimer(Some(self.dash), TIMER_ALARM, 100, None) };
         }
         if !covered && (!same || uncovered) && self.held.is_none() {
             self.draw();

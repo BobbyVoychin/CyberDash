@@ -157,6 +157,9 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     const SCALE: f32 = 1.5;
     // only what the app can really show
     let calm = &Readings { cpu: Cpu { temperature: None, ..calm.cpu.clone() }, ..calm.clone() };
+    let mut base = base.clone();
+    base.set_internet(1, Internet::new([500, 50]));
+    let base = &base;
     let sections = calm.sections();
     let modes = Mode::ALL.map(|mode| {
         let mut s = base.clone();
@@ -169,6 +172,11 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     mine.custom = sections.iter().filter(|s| s.is_hardware()).copied().zip(colours.map(cyberdash::ui::canvas::Rgb)).collect();
     let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE, 1.0).pixmap);
     strip(&themes, SCALE).save_png(folder.join("themes.png")).unwrap();
+    let mut hot = calm.clone();
+    hot.gpu.used = Some(64.0);
+    hot.gpu.temperature = Some(Temperature::new(94.0, Limits::CHIP, None));
+    hot.fried = vec![Section::Gpu];
+    dash::draw(art, base, &hot, 2.0, 1.0).pixmap.save_png(folder.join("fried.png")).unwrap();
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
@@ -252,12 +260,13 @@ fn main() {
     let other = |id, title: &str, link, state| Net { id, title: title.into(), link, state, private_ip: Some("192.168.56.1".into()), ..Net::default() };
     many.adapters = vec![
         other(2, "Wi-Fi", Link::Wifi, State::Disconnected),
-        other(3, "Tailscale", Link::Vpn, State::Offline),
-        other(4, "VMware Network Adapter VMnet8", Link::Virtual, State::Offline),
+        Net { down: Some(8.5), up: Some(1234.0), ..other(3, "Tailscale for the office", Link::Vpn, State::Online) },
+        other(5, "WireGuard", Link::Vpn, State::Disconnected),
+        Net { down: Some(0.0), up: Some(0.0), ..other(4, "VMware Network Adapter VMnet8", Link::Virtual, State::Online) },
     ];
     let mut wide = base.clone();
     wide.set_mode(Mode::Nightmare, &sections);
-    for s in [Section::Extra('E'), Section::Extra('G'), Section::Adapter(2), Section::Adapter(4)] {
+    for s in [Section::Extra('E'), Section::Extra('G'), Section::Adapter(2), Section::Adapter(3), Section::Adapter(4), Section::Adapter(5)] {
         wide.toggle_section(s);
     }
     save("extras", &wide, &many, 1.0);

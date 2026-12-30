@@ -398,6 +398,9 @@ pub struct Settings {
     pub adapter: Option<(u128, String)>,
     /// For each network, by the number Windows gave it.
     pub internet: BTreeMap<u128, Internet>,
+    /// Names of the VPN adapters on the dashboard. Some are gone while the VPN is off, and are
+    /// then still shown as disconnected.
+    pub vpns: BTreeMap<u128, String>,
     /// The first start asked for the internet speed, and the user answered or skipped it.
     pub asked: bool,
     /// The tinfoil hat: CyberDash sends nothing over the network.
@@ -421,6 +424,7 @@ impl Default for Settings {
             size: 100,
             adapter: None,
             internet: BTreeMap::new(),
+            vpns: BTreeMap::new(),
             asked: false,
             hat: false,
             clear: 15,
@@ -572,6 +576,16 @@ impl Settings {
         }
     }
 
+    /// Remembers the names of the VPN adapters that are shown, and only of those. True when that
+    /// changed something.
+    pub fn keep_vpns<'a>(&mut self, seen: impl Iterator<Item = (u128, &'a str)>) -> bool {
+        let before = self.vpns.clone();
+        self.vpns.extend(seen.filter(|v| !v.1.is_empty()).map(|(id, name)| (id, name.to_string())));
+        let shown = &self.shown;
+        self.vpns.retain(|id, _| shown.get(&Section::Adapter(*id)).is_some_and(|v| !v.off));
+        self.vpns != before
+    }
+
     /// Anything on the internet that is allowed right now.
     pub fn wants_weather(&self) -> bool {
         !self.hat && self.has(Section::Weather) && self.town.is_some()
@@ -613,6 +627,17 @@ mod tests {
         assert_eq!((s.internet(None), s.internet(Some(999))), (None, None));
         s.set_internet(149, None);
         assert_eq!(s.internet(Some(149)), None);
+    }
+
+    #[test]
+    fn only_shown_vpns_are_remembered() {
+        let mut s = Settings::default();
+        s.toggle_section(Section::Adapter(7));
+        assert!(s.keep_vpns([(7, "Tailscale"), (8, "OpenVPN")].into_iter()));
+        assert_eq!(s.vpns.len(), 1);
+        assert!(!s.keep_vpns([].into_iter()), "stays while it is gone");
+        s.toggle_section(Section::Adapter(7));
+        assert!(s.keep_vpns([(7, "Tailscale")].into_iter()) && s.vpns.is_empty());
     }
 
     #[test]

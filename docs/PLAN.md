@@ -5,7 +5,7 @@ Look: open `docs/mockup/index.html` in a browser. The first design; where this p
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## What it does
-- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (activity, % full) and network. Always in this order.
+- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (space used, activity) and network. Always in this order.
 - **Every hardware section is built the same way**, so all are the same height. The first line is what you would act on, the second the runner-up and the technical detail:
 
 | | Main number and bar | Beside the name | Graph | First line | | Second line | |
@@ -13,9 +13,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 | CPU | use | speed | use | top app | busiest core | second app | cores and threads |
 | RAM | use | used of total | use | top app | free | second app | type and speed |
 | GPU | use | memory used of total | use | top app | free memory | second app | speed, "0.8 of 1.9 GHz" |
-| Drive | activity | read and write speed | read and write | % full, small bar, red from 90% | free space | response time | total space |
-| Network | share of the link in use | down and up | down and up | network name | private IP | link speed | public IP |
+| Drive | space used | read and write speed | read and write | activity, small bar | free space | response time | total space |
+| Network | share of the internet speed in use | down and up | down and up | network name | private IP | internet speed | public IP |
 
+- Drives: how full one is matters, how busy it is hardly ever does, so space used is the big number. Activity is always written with its word ("29% active"), and its small bar never turns red, because busy is normal.
 - The temperature of CPU, GPU and drives goes **under the icon**, the number and its word. Without a reading the place stays empty and nothing else moves.
 - Left out on purpose: RAM slots, the name of the graphics card (it shows when pointing at the icon), swap, and top apps for drives and network, which Windows gives only with admin rights.
 - Read and write are spelled out ("read 120 write 45 MB/s"); down and up use arrows. Numbers are bright. The first word or arrow has the colour of the solid graph line, the second the paler colour of the dashed one.
@@ -40,9 +41,19 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - CPU, RAM and GPU graphs run from 0 to 100%. Drive and network graphs scale to the highest speed in the range, written beside the top of the graph ("24 MB/s").
   - Each graph has 60 points: one a second for 1 minute, one every 30, 60 or 120 seconds for the longer ranges. Each point keeps its average and its highest value, so short bursts still count in the peak.
   - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
-- Network: says Wi-Fi or Ethernet, with its icon, the network name and private IP; Nightmare adds link speed and public IP.
+- Network: says Wi-Fi or Ethernet, with its icon, the network name and private IP; Nightmare adds internet speed and public IP.
+  - **The percentage is a share of the real internet speed**, not of the link, which says little. Download and upload are compared with their own speed and the fuller one counts.
+    The user types both speeds, once for each network. On the first start a small panel asks for them by itself: "Type your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead." It can be skipped and does not ask again; the menu has it under Network adapter.
+    A faster speed counts when it was held for 5 seconds, is more than 2% above, and is not above the link. Never corrected downwards. Until a speed is typed, the share is that of the link.
+    Kept under the number Windows gives the network, never its name.
+  - No "Measure for me" button. The two free speed services were checked on 30 December 2026: Cloudflare does not say that other apps may use its test servers, and M-Lab publishes the IP addresses of those who test. Reopen if: Cloudflare says yes in writing, or the owner agrees to run a small test server of our own (Cloudflare's terms name no ban on that; the free plan allows 100,000 requests a day).
+    If it comes: one click is one test, the first one too. Never at start, on a timer, after a network change, after sleep or as a retry, and refused under the tinfoil hat.
+  - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
   - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
+    A made-up adapter (VMware) that only reaches this PC is doing its job, so it is never "offline" for that.
+  - **A VPN says "connected" or "disconnected"**, because people want to be sure of it. "connected" stands where others have the percentage. It comes from Windows alone: the adapter is up and has an address. No ping, no lookup, and the VPN program is not asked, so it does not prove that the tunnel works; pointing at it says so.
+    Some VPNs take their adapter away when they are off. A shown one then stays as "disconnected", so its name is kept in the settings file.
   - Every other adapter can be added as a section of its own, off by default, with its private IP. Virtual and VPN adapters are marked in the menu.
   - Windows tells the app when an adapter or address changes, so it hardly ever has to look.
   - Name: from the Windows Network List Manager, which also names wired networks. Tested on Windows 11: gives the Wi-Fi name without admin rights. Do not use the Wi-Fi calls, which can need location permission.
@@ -60,15 +71,25 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Right-click menu: our own small window, drawn only while open. From top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
-  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter, always on top and start with the computer (both off by default). Help and ideas, About and Quit.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, weather, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
+  - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
+    - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
+    - Weather is hidden and its place given back; town search and the public IP are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
+    - Typing the internet speed still works, and so do the live speeds, which are Windows' own counters.
+    - Network and cloud drives are not asked for their space, since that can go over the network. They say "paused".
+    - Links and email are not opened. The address is shown with a Copy button.
+    - The first panel offers it too. Without a settings file nothing goes online until that panel is answered or a setting is changed.
+    - Only a clear `tinfoil-hat = no` in the settings file takes it off. A damaged file, or one without that line, means on. The single line `tinfoil-hat = yes` is enough to set up many PCs.
+    - A small hat in the top corner of the dashboard shows that it is on. It moves nothing.
   - It opens beside the dashboard, never on top of it: the side with more room, then above or below, always whole on the same screen. From the tray icon it opens at the tray.
   - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
-- Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme.
+- Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
 - Town and second time zone: chosen in the menu, a box in the open Weather section and a list in the open Clock section. Not in the mock-up. Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
-  - A drive without a disk behind it shows how full it is instead of its activity.
+  - A drive without a disk behind it has no activity.
+  - A network drive is only asked for its space while it is shown.
   - Slow drives are asked in the background, about once a minute, so they never hold up the dashboard. A sleeping hard disk is not woken.
 - Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
   The menu says so in two places: the Weather line under Settings ("every 30 min, never when off", or "off, no updates"), and a sentence under the Weather section when it is open.
@@ -104,12 +125,16 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 | --- | --- | --- | --- | --- | --- |
 | **Chill** | plain | barely working | below 60 C | below 45 C | below 40 C |
 | **Cosy** | plain | normal and healthy | from 60 C | from 45 C | from 40 C |
-| **Spicy** | amber label | hot, keep an eye on it | from 80 C | from 60 C | from 50 C |
-| **Fried** | red label | too hot, do something | from 90 C | from 70 C | from 55 C |
+| **Spicy** | red text | hot, keep an eye on it | from 80 C | from 60 C | from 50 C |
+| **Fried** | alarm | too hot, do something | from 90 C | from 70 C | from 55 C |
 
 - Pointing at it gives the plain meaning and the limits, so the joke never hides a warning.
 - Chill and Cosy have no colour of their own: the number is bright and the word muted, like the text beside it, so they never clash with the icon.
-  Spicy and Fried put dark text on a filled label, the same in every theme. So colour under an icon always means "look at this". Nothing blinks and nothing moves when a label appears.
+- Spicy only turns the number and word red. Many PCs get there in an ordinary game, so more would soon be ignored.
+- Fried makes the whole section look alarming: a frame with a red light inside, a flame instead of the icon, and dark text on a filled red label.
+  - It starts after 5 seconds, so a short spike raises no alarm. The light swells slowly three times and then stays; no swelling when Windows is set to show no animations. A screen reader says it once: "CPU 95 degrees, Fried: too hot".
+  - **It cannot be taken for high use**, which only colours the number and the bar. Heat has a red of its own and never touches those two. So "100% at 60 degrees" and "20% at 95 degrees" look nothing alike.
+  - No temperature shown means no alarm, so there is none in Noob.
 - It goes up a level at once, and down only when 2 degrees below it, so the word does not flicker.
 - Use the device's own limits instead when it reports sensible ones.
 - GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.
@@ -142,14 +167,17 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Only two things use the internet: weather, and the public IP if it is shown. Both off, as on the first start, means no network traffic at all.
+- Only two things use the internet: weather, and the public IP if it is shown. Both off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
   town the user typed.
+- Tests feed spoiled, cut off, random and oversized data to everything that reads from outside. Certificates that are expired, for another site or made at home are refused (`cargo test bad_certificates -- --ignored`, goes online).
+- Names from outside lose hidden and direction-changing letters and are cut to 80, so none can pass for another or hold up the drawing.
 - Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.
 
 **On GitHub, automatic**
 - `.github/workflows/checks.yml`, on every change and every week: style, tests and build on Windows, installing, updating and removing the app, known holes in libraries (Dependabot and cargo-deny, which reads the same list as cargo-audit), allowed sources and licences (cargo-deny),
-  code scanning (CodeQL), leaked secrets (secret scanning with push protection). Mac tests join with the Mac app.
+  leaked secrets (secret scanning with push protection). Mac tests join with the Mac app.
+- `.github/workflows/scan.yml`: code scanning (CodeQL). On its own, because a release calls the checks and may not hand them more rights than it has.
 - GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
 - `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. The owner publishes it by hand.
 - To do before the release: check the installer with several antivirus engines. The README may only mention it once done.
@@ -164,7 +192,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## Installing and updating
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
-  It closes a running CyberDash first (`CyberDash.exe --quit`). Uninstalling removes the start-up entry and asks whether to delete the settings.
+  It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up entry and asks whether to delete the settings.
 - `SECURITY.md` says in plain words what is read, what goes online, and how to check a download. Keep it true with every change.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
 - Windows `.exe` and Mac `.dmg` on the Releases page. The README guide is a few plain steps for each, no technical words,
@@ -183,7 +211,7 @@ No outside code is accepted without a written agreement, so the owner stays free
 ## Small choices made while building (30 December 2026)
 - Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing.
 - Starting CyberDash a second time opens the menu of the running one.
-- Drives take turns with the drive colours of the theme. Network turns red at 90% of the link, like everything else.
+- Drives take turns with the drive colours of the theme. Network turns red at 90%, like everything else.
 - When the two details of a line do not fit, the longer one is shortened. Pointing at it shows all of it.
 - An app name is shortened before its figure. App lines keep their place while no app is busy.
 - On a very small screen the size may go below 80%, down to 60%, so the whole dashboard fits.

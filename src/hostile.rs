@@ -92,7 +92,7 @@ fn read_all(text: &str) {
     assert!(SIZES.contains(&s.size) && s.clear <= 90 && s.internet.len() <= Internet::NETWORKS);
     assert!(s.internet.values().all(|v| v.speed().iter().all(|n| (1..=Internet::MOST).contains(n))));
     assert!(s.town.iter().all(|t| is_plain(&t.name)) && s.zone.iter().all(|z| is_plain(&z.city) && is_plain(&z.id)));
-    assert!(s.adapter.iter().all(|a| is_plain(&a.1)));
+    assert!(s.adapter.iter().all(|a| is_plain(&a.1)) && s.vpns.values().all(|v| is_plain(v)) && s.vpns.len() <= Internet::NETWORKS);
     // what was understood is written and read back the same
     assert_eq!(settings::parse(&settings::write(&s)), s);
 }

@@ -6,7 +6,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights, no account, no tracking. Nothing goes online until you choose a town for the weather or show your public IP. [Every detail](SECURITY.md).
+- **Harmless.** No admin rights, no account, no tracking. Nothing goes online until you choose a town for the weather or show your public IP. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install
@@ -24,13 +24,15 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **CPU** | use, speed now and at most | temperature\*, busiest apps, busiest core, cores and threads, history |
 | **RAM** | use, amount used | free memory, busiest apps, type and speed, history |
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
-| **Drives** | activity, read and write speed | temperature\*, space, response time, history |
-| **Network** | download and upload | network name, private and public IP, link speed, history |
+| **Drives** | space used, read and write speed | temperature\*, activity, free space, response time, history |
+| **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
 | **Time and weather** | time, date, weather now | a second time zone, the next 3 days |
 
 \* The CPU temperature is not there yet: Windows does not give it to ordinary apps. Drive temperatures show when the drive shares them.
 
-Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy gets an amber label and Fried a red one, so you notice.
+Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy turns red. Fried sets off an alarm around the whole section: red light, a frame and a flame.
+
+<img src="docs/pictures/fried.png" alt="CyberDash warning that the graphics card is too hot, with a red frame and a flame" width="264">
 
 | Mode | For |
 | --- | --- |
@@ -55,6 +57,10 @@ Measured over 60 seconds on 30 December 2026, version 1.6.0, always in view: Win
 Covered by another window, it hardly works at all.
 
 ## Questions
+
+**How does it know my internet speed?** You type it once, when CyberDash first starts. If it ever sees a faster speed, it uses that instead. It runs no speed tests.
+
+**Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
 
 **Is it safe?** It only reads, needs no admin rights and has no tracking. [SECURITY.md](SECURITY.md) lists every reading and both things that go online.
 
