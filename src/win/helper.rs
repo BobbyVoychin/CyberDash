@@ -106,8 +106,11 @@ fn serve(stop: HANDLE) -> windows::core::Result<()> {
         }
         let number = &*(view.Value as *const AtomicU64);
         let wake = CreateEventW(Some(&rights(WHO_WAKES)?), false, false, WAKE)?;
+        let turns = CreateMutexW(Some(&rights(WHO_TAKES_TURNS)?), false, TURNS)?;
         let mut driver: Option<Driver> = None;
-        let mut failed: Option<(Trouble, Instant)> = None;
+        // why the driver could not be opened, and when
+        let mut closed: Option<(Trouble, Instant)> = None;
+        let mut missed = 0;
         loop {
             match WaitForMultipleObjects(&[stop, wake], false, LET_GO_AFTER) {
                 WAIT_TIMEOUT => {
@@ -118,14 +121,20 @@ fn serve(stop: HANDLE) -> windows::core::Result<()> {
                 w if w.0 != WAIT_OBJECT_0.0 + 1 => break,
                 _ => {}
             }
-            let answer = match (&driver, failed) {
-                (None, Some((trouble, at))) if at.elapsed() < TRY_AGAIN => Err(trouble),
-                (None, _) => Driver::open().and_then(|d| driver.insert(d).read()),
-                (Some(d), _) => d.read(),
+            if driver.is_none() && closed.is_none_or(|c| c.1.elapsed() >= TRY_AGAIN) {
+                match Driver::open(turns) {
+                    Ok(d) => (driver, closed) = (Some(d), None),
+                    Err(trouble) => closed = Some((trouble, Instant::now())),
+                }
+            }
+            let answer = match &driver {
+                Some(d) => d.read(),
+                None => Err(closed.map_or(Trouble::NoAnswer, |c| c.0)),
             };
-            failed = answer.err().map(|t| (t, failed.filter(|f| f.1.elapsed() < TRY_AGAIN).map_or_else(Instant::now, |f| f.1)));
-            if answer.is_err() {
-                driver = None;
+            // one miss is nothing, for another program may just be reading
+            missed = if answer.is_ok() { 0 } else { missed + 1 };
+            if missed > 5 {
+                (driver, missed) = (None, 0);
             }
             number.store(heat::pack(answer, second()), Relaxed);
             if WaitForSingleObject(stop, AT_MOST_EVERY) != WAIT_TIMEOUT {
@@ -152,10 +161,7 @@ struct Driver {
 
 impl Drop for Driver {
     fn drop(&mut self) {
-        unsafe {
-            _ = CloseHandle(self.file);
-            _ = CloseHandle(self.turns);
-        }
+        unsafe { _ = CloseHandle(self.file) };
     }
 }
 
@@ -180,7 +186,7 @@ fn processor() -> (Option<Maker>, String) {
 }
 
 impl Driver {
-    fn open() -> Result<Self, Trouble> {
+    fn open(turns: HANDLE) -> Result<Self, Trouble> {
         let (maker, name) = processor();
         let maker = maker.ok_or(Trouble::Unknown)?;
         // signed by the maker of the driver, which refuses any other
@@ -194,11 +200,6 @@ impl Driver {
             let access = (GENERIC_READ | GENERIC_WRITE).0;
             let file = CreateFileW(&path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
                 .map_err(|_| Trouble::NoDriver)?;
-            let turns = rights(WHO_TAKES_TURNS).and_then(|r| CreateMutexW(Some(&r), false, TURNS));
-            let Ok(turns) = turns else {
-                _ = CloseHandle(file);
-                return Err(Trouble::NoAnswer);
-            };
             let driver = Driver { file, turns, maker, name };
             DeviceIoControl(file, LOAD, Some(part.as_ptr() as _), part.len() as u32, None, 0, None, None).map_err(|_| Trouble::Refused)?;
             Ok(driver)

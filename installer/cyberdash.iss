@@ -33,6 +33,8 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
+; a box ticked once is no yes for ever: the helper may have been removed for a game
+UsePreviousTasks=no
 
 [Tasks]
 Name: "temperature"; Description: "Show the CPU temperature"; GroupDescription: "Windows gives it only to a driver, so this installs the signed PawnIO driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver."; Flags: unchecked; Check: NoHelper
@@ -58,11 +60,14 @@ const
   Run = 'Software\Microsoft\Windows\CurrentVersion\Run';
   { where Task Manager keeps that the user switched it off }
   Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+  Driver = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO';
   Helper = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#HelperId}_is1';
 
 function NoHelper: Boolean;
 begin
-  Result := not RegKeyExists(HKLM64, Helper);
+  { written only when all of it went well; and the driver can be removed on its own }
+  Result := not RegValueExists(HKLM64, 'Software\CyberDash', 'Helper') or
+    not (RegKeyExists(HKLM64, Driver) or RegKeyExists(HKLM32, Driver));
 end;
 
 { the box is ticked, or an update brings a newer helper to somebody who has it already }
@@ -73,7 +78,7 @@ begin
   if NoHelper then
     Result := WizardIsTaskSelected('temperature')
   else
-    Result := RegQueryStringValue(HKLM64, Helper, 'DisplayVersion', Version) and (Version <> '{#HelperVersion}');
+    Result := RegQueryStringValue(HKLM64, 'Software\CyberDash', 'Helper', Version) and (Version <> '{#HelperVersion}');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

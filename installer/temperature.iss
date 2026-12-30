@@ -43,6 +43,7 @@ Source: "..\target\parts\PawnIO_setup.exe"; Flags: dontcopy
 const
   Service = 'CyberDashHelper';
   Driver = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO';
+  { "Helper" is there only after everything went well }
   Ours = 'Software\CyberDash';
   DriverVersion = '2.2.0';
 
@@ -100,6 +101,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  RegDeleteValue(HKLM64, Ours, 'Helper');
   RemoveService;
   Result := '';
 end;
@@ -118,7 +120,14 @@ begin
   if Sc('privs ' + Service + ' SeChangeNotifyPrivilege/SeCreateGlobalPrivilege') <> 0 then
     exit;
   Sc('failure ' + Service + ' reset= 86400 actions= restart/60000/restart/60000/""/0');
-  Failed := Sc('start ' + Service) <> 0;
+  Sc('failureflag ' + Service + ' 1');
+  if Sc('start ' + Service) <> 0 then
+    exit;
+  { it answers only if it is still running }
+  Sleep(1500);
+  Failed := Sc('interrogate ' + Service) <> 0;
+  if not Failed then
+    RegWriteStringValue(HKLM64, Ours, 'Helper', '{#HelperVersion}');
 end;
 
 function GetCustomSetupExitCode: Integer;
@@ -134,10 +143,9 @@ var
   Command: String;
   Code: Integer;
 begin
-  if CurUninstallStep = usUninstall then
-    RemoveService;
-  if CurUninstallStep <> usPostUninstall then
+  if CurUninstallStep <> usUninstall then
     exit;
+  RemoveService;
   Command := DriverValue('QuietUninstallString');
   if RegQueryDWordValue(HKLM64, Ours, 'BroughtDriver', Brought) and (Command <> '') then
     if SuppressibleMsgBox('Remove the PawnIO driver too?'#13#10#13#10'CyberDash installed it. Keep it if another program, such as one for fans, uses it now.', mbConfirmation, MB_YESNO, IDYES) = IDYES then
@@ -147,5 +155,6 @@ begin
       Log(Format('Removing the driver: %s said %d', [Command, Code]));
     end;
   RegDeleteValue(HKLM64, Ours, 'BroughtDriver');
+  RegDeleteValue(HKLM64, Ours, 'Helper');
   RegDeleteKeyIfEmpty(HKLM64, Ours);
 end;

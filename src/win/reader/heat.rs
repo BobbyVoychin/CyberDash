@@ -3,9 +3,12 @@
 use crate::heat::{Answer, unpack};
 use crate::win::helper::{NUMBER, WAKE, second};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+
+const HOLD: Duration = Duration::from_secs(5);
 
 struct Helper {
     wake: HANDLE,
@@ -46,11 +49,20 @@ pub struct Heat {
     silent: u32,
     /// Seconds until the helper is looked for again.
     wait: u32,
+    last: Option<(f32, Instant)>,
 }
 
 impl Heat {
+    /// Degrees. A miss of a few seconds keeps the last ones, so the number does not blink.
+    pub fn read(&mut self) -> Option<f32> {
+        if let Some(Ok(celsius)) = self.ask() {
+            self.last = Some((celsius, Instant::now()));
+        }
+        self.last.filter(|l| l.1.elapsed() < HOLD).map(|l| l.0)
+    }
+
     /// What the helper wrote after the question of a second ago. Then asks for the next.
-    pub fn read(&mut self) -> Option<Answer> {
+    fn ask(&mut self) -> Option<Answer> {
         if self.helper.is_none() {
             if self.wait > 0 {
                 self.wait -= 1;
@@ -85,9 +97,9 @@ mod tests {
         let mut heat = Heat::default();
         let mut last = None;
         for _ in 0..6 {
-            last = heat.read();
+            last = heat.ask();
             println!("{last:?}");
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs(1));
         }
         assert!(last.is_some(), "no answer");
         unsafe {

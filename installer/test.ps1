@@ -64,7 +64,8 @@ $helper = Get-Process cyberdash-helper
 Install
 Check 'an update leaves the helper alone' ((Get-Process cyberdash-helper).Id -eq $helper.Id)
 $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-Start-Sleep 5
+for ($i = 0; $i -lt 30 -and (Test-Path "$folder\cyberdash-helper.exe"); $i++) { Start-Sleep 1 }
 Check 'the uninstaller ends well' ($p.ExitCode -eq 0)
 Check 'the helper is gone' (-not (Get-Service CyberDashHelper -ErrorAction SilentlyContinue) -and -not (Test-Path "$folder\cyberdash-helper.exe"))
 Check 'the driver is gone' (-not (Test-Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO))
+Check 'nothing is left in the registry' (-not (Test-Path HKLM:\SOFTWARE\CyberDash))
