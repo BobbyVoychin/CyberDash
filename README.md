@@ -30,7 +30,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
 | **Drives** | space used, read and write speed | temperature\*, activity, free space, response time, history |
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
-| **Time and weather** | time and date of the PC or of a town you choose | weather now and the next 3 days, a second clock for another town with the weather there |
+| **Time and weather** | time and date of the PC or of a town you choose | weather now and the next 3 days, a second clock for another town with the weather there. Without a second clock the weather moves up beside the time. |
 
 \* For the CPU temperature, tick its box in the installer. Drive temperatures show when the drive shares them.
 
@@ -55,9 +55,9 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 | --- | --- | --- |
 | Memory in Task Manager | 9 MB | 10 MB |
 | CPU | 0.08% | 0.11% |
-| Size of the program | 2.3 MB | the same |
+| Size of the program | 2.4 MB | the same |
 
-Measured over 60 seconds on 30 December 2026, version 1.6.0, always in view: Windows 11 26H2, AMD Ryzen 7 3700X (8 cores, 16 threads), 64 GB of RAM, Radeon RX 5700 XT.
+Measured over 60 seconds on 30 December 2026, version 1.6.1, always in view: Windows 11 26H2, AMD Ryzen 7 3700X (8 cores, 16 threads), 64 GB of RAM, Radeon RX 5700 XT.
 Covered by another window, it hardly works at all.
 
 ## Questions

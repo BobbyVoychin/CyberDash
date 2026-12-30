@@ -3,7 +3,7 @@
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
 **Mac is set aside** (30 December 2026), as nothing is built for it. What this plan says about Mac is research, kept for later. Reopen if: enough people ask for it.
-Look: open `docs/mockup/index.html` in a browser. The first design; where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
+Look: open `docs/mockup/index.html` in a browser. The first design. The app has moved on since: for the clocks, the date and the weather look at `docs/pictures`, and where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## What it does
@@ -95,7 +95,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
-- **Two clocks, one town each** (30 December 2026). The menu starts with "Clock" and "Second clock". There is no Weather line any more: weather belongs to a clock. This replaces the second time zone under Clock, and the mock-up does not show it yet.
+- **Two clocks, one town each** (30 December 2026). The menu starts with "Clock" and "Second clock". There is no Weather line any more: weather belongs to a clock. This replaces the second time zone under Clock, which the mock-up still shows.
   - One town gives a clock both its time and its weather. The two can never be set apart, so the weather of one place never stands beside the time of another.
   - Clock has the ticks Time, Date, Weather and Next 3 days. Second clock has Weather. Under them stands the time zone, such as "Time zone of Sofia: UTC+2".
   - The first clock follows its town, also when the PC travels. Without a town it has the time of the PC and no weather. Its list offers "No town: the time of this PC" to go back.
@@ -267,13 +267,13 @@ GNU GPL, version 3 only, copyright Bobby Voychin, since 30 December 2026. Before
 - When a screen is unplugged the dashboard moves to one that is there, and goes back when it returns.
 
 ## Measured
-On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with other programs busy:
+On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with other programs busy (version 1.6.1; covered by a window: 1.6.0):
 | | Target | Measured |
 | --- | --- | --- |
-| Size on disk | under 5 MB | 2.3 MB |
-| Memory (Task Manager) | under 30 MB | 8 MB in Player, 10 MB in Nightmare |
-| CPU, Player, in view | close to 0% | 0.08% in Task Manager (13.5 ms a second) |
-| CPU, Nightmare, in view | close to 0% | 0.10% in Task Manager (15.4 ms a second) |
+| Size on disk | under 5 MB | 2.4 MB |
+| Memory (Task Manager) | under 30 MB | 9 MB in Player, 10 MB in Nightmare |
+| CPU, Player, in view | close to 0% | 0.08% in Task Manager (13.0 ms a second) |
+| CPU, Nightmare, in view | close to 0% | 0.11% in Task Manager (17.4 ms a second) |
 | CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits

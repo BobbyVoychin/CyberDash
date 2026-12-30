@@ -75,6 +75,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-l
 @media(prefers-reduced-motion:reduce){.menu *{transition:none!important}}
 </style>
 <h1><img src="../../assets/logo.svg" alt="" width="34" height="34">CyberDash mock-up</h1>
+<p class="note">The first design. The app is the reference now: the two clocks, the date and the weather look different there, see <a style="color:inherit" href="../pictures/modes.png">how it looks today</a>.</p>
 <p class="note">Sample numbers. Drag the first dashboard around the wallpaper. Right-click any dashboard for its settings, including your own colours. Red means 90% or more.</p>
 <div class="wall" id="w"><canvas id="c"></canvas></div>
 <div class="stage" id="s"></div>
@@ -194,7 +195,7 @@ const f=document.createElement('figure');f.innerHTML=`<figcaption>Right-click me
 const f2=document.createElement('figure');f2.innerHTML=`<figcaption>Choosing your own colours</figcaption><div class="menu still"><h3>Theme</h3>${(x=>x.slice(x.indexOf('<div class="themes'),x.indexOf('<h3>Settings')))(menu({t:'custom',for:'gpu',hide:[...VIEW.player[1]],col:{...D.at(-1).col}}))}</div>`;s.append(f2);
 const ab=document.createElement('figure');ab.innerHTML=`<figcaption>About window</figcaption><div class="about" id="about"><header>
 <img src="../../assets/logo.svg" alt="" width="56" height="56">
-<div><h2>CyberDash 1.6.0 (64-bit)</h2><p>30 December 2026</p><p>Developed by Bobby Voychin</p></div></header>
+<div><h2>CyberDash 1.6.1 (64-bit)</h2><p>30 December 2026</p><p>Developed by Bobby Voychin</p></div></header>
 <dl><dt>Website</dt><dd><a href="#about">CyberDash on GitHub</a></dd><dt>Licence</dt><dd><a href="#about">Read the licence</a></dd><dt>System</dt><dd>Windows 11 Pro 26H2, 64-bit</dd><dt>Settings</dt><dd><a href="#about">Open the settings file</a></dd><dt>Weather</dt><dd><a href="#about">Open-Meteo.com</a></dd></dl>
 <footer><button>Copy details</button><button>Close</button></footer></div>`;s.append(ab);
 addEventListener('resize',()=>{paint();D.forEach(o=>o.wall&&place(o))});addEventListener('click',close);addEventListener('keydown',e=>e.key=='Escape'&&close());
