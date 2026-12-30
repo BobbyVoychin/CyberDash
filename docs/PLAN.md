@@ -26,8 +26,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   If both speeds of a pair are 10,000 or more, leave the unit out so the line fits.
 - Ten tick boxes for CPU, GPU and drives: icon, main number, bar, live figure, graph, temperature, and the four in the two lines. RAM and network have nine, without a temperature.
 - Four ready-made modes, each adding to the one before:
-  - **Noob**: icon, main number, bar and live figure. Time and date. Of the weather only now.
-  - **Player** (the default): adds the temperature and the first line. The next 3 days, where the weather is on.
+  - **Noob**: icon, main number, bar and live figure. Time and date. The weather now and the next 3 days, where the weather is on (the days since 30 December 2026).
+  - **Player** (the default): adds the temperature and the first line.
   - **Tryhard**: adds the history graphs.
   - **Nightmare**: adds the second line.
   - No mode switches the weather or the second clock on: the one goes online, the other needs a town. They stay as the user left them.
@@ -117,7 +117,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Settings from before 1.6.1 are taken over: the town, the second time zone and what was hidden. The old town had no time zone. It is looked up once by its name and rounded place, and until then the clock has the time of the PC. Where the weather was off it stays off.
 - The weather row and the second clock were made 10 to 15% bigger (30 December 2026), so they differ from the mock-up. The degrees of the next days get smaller only when they would touch, such as "-12° -18°", all three alike. A long town name is cut before the first day.
 - The town of the first clock, under its weather, is white and a little bolder; that of the second stays grey, so it is clear which is yours (30 December 2026). No pin beside it: the name needs the room. Pointing at it shows the whole name.
-- With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
+- **Without a second clock the weather stands beside the first one** (30 December 2026), which makes the dashboard 50 px shorter:
+  - The next 3 days are at the right, the high above the low, so frost and Fahrenheit fit with AM and PM. The weather now is a line under the date: icon, degrees, town.
+  - With the second clock on, or without the time, the weather has a row of its own under the clock. Without the next days the weather now stands beside the clock.
+- In the row under the clock, with the next days shown, "Now" stands above the current weather, on the line of the weekdays.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
   - A drive without a disk behind it has no activity.

@@ -260,6 +260,46 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         now.clock.days[4..].clone_from_slice(&days.map(String::from));
         dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    // without a second clock the weather stands beside the first one
+    for (i, (name, half, celsius, change)) in [
+        ("u-usual", "", 8.0, ""),
+        ("u-frost", "AM", -18.4, ""),
+        ("u-hot", "first", 44.0, "long"),
+        ("u-long", "", 8.0, "long"),
+        ("u-none", "", 8.0, "none"),
+        ("u-hat", "AM", 8.0, "hat"),
+        ("u-days", "", 8.0, "days"),
+        ("u-no-date", "", 8.0, "no-date"),
+        ("u-no-time", "", 8.0, "no-time"),
+        ("u-words", "words", 8.0, ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (mut s, mut now) = (base.clone(), calm.clone());
+        s.theme = Theme::ALL[i % 4];
+        s.toggle_section(Section::Second);
+        now.clock.time = match half {
+            "AM" => Time::new("12:24 AM", "AM"),
+            "first" => Time::new("오후 12:24", "오후"),
+            "words" => Time::new("12:24 before noon", "before noon"),
+            _ => now.clock.time,
+        };
+        now.clock.fahrenheit = celsius > 40.0;
+        let w = now.weather.as_mut().unwrap();
+        w.now = celsius;
+        w.days.iter_mut().filter(|_| celsius != 8.0).for_each(|d| (d.high, d.low) = (celsius + 6.0, celsius));
+        match change {
+            "long" => s.town = Some(town("Petropavlovsk-Kamchatsky, Russia")),
+            "none" => now.weather = None,
+            "hat" => s.hat = true,
+            "days" => s.toggle_detail(Section::Clock, part::SKY),
+            "no-date" => s.toggle_detail(Section::Clock, part::DATE),
+            "no-time" => s.toggle_detail(Section::Clock, part::TIME),
+            _ => {}
+        }
+        dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
     // the weather row at its widest: cold, hot in Fahrenheit, and a long name
     for (name, long, days, second, half, fahrenheit, celsius) in [
         ("w-usual", false, true, true, false, false, 6.0),

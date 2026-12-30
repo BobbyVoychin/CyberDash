@@ -565,7 +565,6 @@ impl Settings {
             let hidden = match s {
                 Section::Second => hidden,
                 Section::Clock if hidden & weather == weather => weather,
-                Section::Clock if mode == Mode::Noob => 1 << part::DAYS,
                 Section::Clock => 0,
                 _ => mode.hides(s),
             };
@@ -888,13 +887,13 @@ mod tests {
     }
 
     #[test]
-    fn modes_leave_the_second_clock_alone_and_noob_shows_no_next_days() {
+    fn modes_leave_the_second_clock_alone_and_show_the_next_days() {
         let mut s = two_clocks();
         s.toggle_detail(Section::Second, part::THERE);
         let second = s.section(Section::Second);
-        for (mode, days) in [(Mode::Noob, false), (Mode::Player, true), (Mode::Nightmare, true)] {
+        for mode in Mode::ALL {
             s.set_mode(mode, &ALL);
-            assert_eq!((s.shows(Section::Clock, part::SKY), s.shows(Section::Clock, part::DAYS)), (true, days), "{mode:?}");
+            assert_eq!((s.shows(Section::Clock, part::SKY), s.shows(Section::Clock, part::DAYS)), (true, true), "{mode:?}");
             assert_eq!((s.section(Section::Second), s.matching_mode(&ALL)), (second, Some(mode)));
         }
     }

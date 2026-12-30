@@ -186,6 +186,9 @@ const DEGREES: f32 = 18.0;
 /// Where the degrees start beside the icon of the weather now, and the size of the next days' degrees.
 const NOW: f32 = 36.0;
 const RANGE: f32 = 13.5;
+/// Where the next days start beside the clock, and how wide each is.
+const DAYS: f32 = 140.5;
+const DAY: f32 = 37.0;
 
 /// Where the weather of the second clock starts, at the right edge, and whether the degrees, this
 /// wide, fit beside the icon. The time goes before it and must not pass `left`: with a long way of
@@ -216,17 +219,22 @@ impl<'a> Dash<'a> {
         let days = self.on(Section::Clock, part::DAYS);
         // a short weather line fits beside the clock
         let beside = weather_now && !days && clock && !second;
+        // and so do the next days, with the weather now under the date
+        let up = days && !second && self.on(Section::Clock, part::TIME);
         if clock {
             let top = y;
-            y = self.clock(y, beside);
+            y = self.clock(y, beside, if up { DAYS - 1.0 } else { RIGHT });
+            if up {
+                y = self.weather_up(top, y, weather_now);
+            }
             gap = 12.0;
             let mut words = self.clock_words();
-            if beside {
+            if beside || up {
                 words.extend(self.weather_words());
             }
             self.say(Action::Section(Section::Clock), top, y, words);
         }
-        if (weather_now || days) && !beside {
+        if (weather_now || days) && !beside && !up {
             let top = y + gap;
             y = self.weather(top, weather_now, days);
             gap = 12.0;
@@ -316,7 +324,8 @@ impl<'a> Dash<'a> {
         w
     }
 
-    fn clock(&mut self, y: f32, beside: bool) -> f32 {
+    /// The clocks and the date. The first clock ends before `limit`.
+    fn clock(&mut self, y: f32, beside: bool, limit: f32) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
         let second = self.s.has(Section::Second);
         // its icon and degrees have some room above them, so it may start a little higher
@@ -325,16 +334,19 @@ impl<'a> Dash<'a> {
         let h = f32::max(if time { 36.0 } else { 0.0 }, if second { 31.0 } else { sky_h });
         let now = &self.now.clock;
         let mut end = LEFT;
+        // a few languages have long words for AM and PM
+        let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
+        let noon = self.fit(&now.time.half, Regular, 10.0, limit - LEFT - 3.0 - width(&now.time.digits, Light, 36.0));
         if time && let Some(c) = &mut self.c {
             let top = text_top(y + h - 36.0, 36.0, 36.0);
             let t = &now.time;
             // AM and PM are small, on the same line as the big digits
-            let half = |c: &mut Canvas, x| c.text(&t.half, x, on_line(top + 34.0, 10.0), 10.0, Regular, muted);
-            if t.half_first && !t.half.is_empty() {
+            let half = |c: &mut Canvas, x| c.text(&noon, x, on_line(top + 34.0, 10.0), 10.0, Regular, muted);
+            if t.half_first && !noon.is_empty() {
                 end = half(c, end) + 3.0;
             }
             end = c.text(&t.digits, end, top, 36.0, Light, text);
-            if !t.half_first && !t.half.is_empty() {
+            if !t.half_first && !noon.is_empty() {
                 end = half(c, end + 3.0);
             }
             if let Some(town) = self.s.town.as_ref().filter(|t| !t.zone.is_empty()) {
@@ -383,7 +395,7 @@ impl<'a> Dash<'a> {
         let width = |t: &str, w| self.c.as_ref().map_or(0.0, |c| c.width(t, w, 13.0));
         let weekday = &now.short.weekday;
         let wide = width(weekday, Medium) + 6.0;
-        let day = self.fit(&now.short.day, Regular, 13.0, RIGHT - LEFT - wide);
+        let day = self.fit(&now.short.day, Regular, 13.0, limit - LEFT - wide);
         let long = width(&day, Regular);
         let (a, b) = if now.short.weekday_last { (LEFT + long + 6.0, LEFT) } else { (LEFT, LEFT + wide) };
         self.text(weekday, a, top, 13.0, Medium, text);
@@ -424,13 +436,49 @@ impl<'a> Dash<'a> {
         let t = self.degrees();
         self.text(&t, x + NOW, text_top(y + 2.5, 24.0, 24.0), 24.0, Medium, text);
         y += 29.0;
-        // stands out, unlike the town of the second clock
+        self.first_town(x, text_top(y, 15.6, 12.0), room);
+    }
+
+    /// The town of the first clock stands out, unlike that of the second.
+    fn first_town(&mut self, x: f32, y: f32, room: f32) {
         let town = self.fit(&self.town(), Medium, 12.0, room);
-        self.text(&town, x, text_top(y, 15.6, 12.0), 12.0, Medium, text);
+        self.text(&town, x, y, 12.0, Medium, self.look.text);
         if let (Some(c), Some(whole)) = (&self.c, &self.s.town) {
             let area = Area::new(x, y, c.width(&town, Medium, 12.0), 15.6);
             self.hint(area, whole.name.clone());
         }
+    }
+
+    /// The next 3 days beside the clock that starts at `top`, and the weather now under what ends at `y`.
+    fn weather_up(&mut self, top: f32, mut y: f32, now: bool) -> f32 {
+        let (text, muted) = (self.look.text, self.look.muted);
+        if now {
+            let line = y + 18.6;
+            let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
+            let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
+            let degrees = self.degrees();
+            let mut x = LEFT + 22.0;
+            if let Some(c) = &mut self.c {
+                c.icon(icon, LEFT - 2.0, y + 3.0, 20.0, text.alpha(dim));
+                x = c.text(&degrees, x, on_line(line, 17.0), 17.0, Medium, text) + 6.0;
+            }
+            self.first_town(x, on_line(line, 12.0), DAYS - 1.0 - x);
+            y += 24.1;
+        }
+        let clock = &self.now.clock;
+        for i in 0..3 {
+            let day = self.now.weather.as_ref().and_then(|w| w.days.get(i));
+            let name = self.fit(day.map_or("-", |d| clock.day(d.weekday)), Regular, 12.0, DAY);
+            let Some(c) = &mut self.c else { continue };
+            let middle = DAYS + (i as f32 + 0.5) * DAY;
+            c.text_middle(&name, middle, text_top(top, 15.6, 12.0), 12.0, Regular, muted);
+            c.icon(day.map_or(Icon::Cloud, |d| d.sky.icon()), middle - 12.5, top + 17.0, 25.0, text.alpha(if day.is_some() { 1.0 } else { 0.35 }));
+            // one under the other, so frost and Fahrenheit fit too
+            let [high, low] = day.map_or(["-".into(), "-".into()], |d| [d.high, d.low].map(|v| clock.outside(v)));
+            c.text_middle(&high, middle, text_top(top + 43.0, 17.6, RANGE), RANGE, Medium, text);
+            c.text_middle(&low, middle, text_top(top + 61.0, 15.6, 12.0), 12.0, Regular, muted);
+        }
+        y.max(top + 77.0)
     }
 
     fn weather(&mut self, y: f32, now: bool, days: bool) -> f32 {
