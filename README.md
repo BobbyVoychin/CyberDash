@@ -6,7 +6,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights, no account, no tracking. See [what it reads and what goes online](SECURITY.md).
+- **Harmless.** No admin rights, no account, no tracking. Only the weather and your public IP come from the internet, and both can be switched off. [Every detail](SECURITY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install
@@ -25,7 +25,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **RAM** | use, amount used | free memory, busiest apps, type and speed, history |
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
 | **Drives** | activity, read and write speed | temperature\*, space, response time, history |
-| **Network** | download and upload | network name, link speed, private and public IP, history |
+| **Network** | download and upload | private and public IP, network name, link speed, history |
 | **Time and weather** | time, date, weather now | a second time zone, the next 3 days |
 
 \* The CPU temperature is not there yet: Windows does not give it to ordinary apps. Drive temperatures show when the drive shares them.
@@ -35,7 +35,7 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 | Mode | For |
 | --- | --- |
 | **Noob** | the basics |
-| **Player** | temperatures, the busiest app and free space. This is how it starts. |
+| **Player** | temperatures, the busiest app, free space and IP addresses. This is how it starts. |
 | **Tryhard** | history graphs as well |
 | **Nightmare** | everything |
 
@@ -56,7 +56,7 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**Is it safe?** It only reads, needs no admin rights and sends nothing about you. [SECURITY.md](SECURITY.md) lists every reading and both things that go online.
+**Is it safe?** It only reads, and needs no admin rights. To show your public IP it asks Cloudflare, from the first start; untick it in the menu and it stops. [SECURITY.md](SECURITY.md) lists every reading and both things that go online.
 
 **Is it free?** Yes, for personal and other non-commercial use. Using it in a business needs a [licence from the author](#help-and-ideas).
 

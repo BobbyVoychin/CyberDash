@@ -479,14 +479,18 @@ impl<'a> Dash<'a> {
                         },
                         net.share(),
                         "Download and upload",
-                        vec![
-                            net.name.clone().map(|v| Cell::Text(v, "Network name")),
-                            net.speed
-                                .filter(|v| *v > 0)
-                                .map(|v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use")),
-                            net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP")),
-                            net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
-                        ],
+                        {
+                            let mut cells = vec![net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP"))];
+                            if section == Section::Net {
+                                // its place stays free until the answer comes, so nothing jumps
+                                let waiting = net.private_ip.as_ref().map(|_| Cell::Empty);
+                                cells.push(net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")).or(waiting));
+                            }
+                            cells.push(net.name.clone().map(|v| Cell::Text(v, "Network name")));
+                            let link = |v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use");
+                            cells.push(net.speed.filter(|v| *v > 0).map(link));
+                            cells
+                        },
                     )
                 }
                 _ => continue,
