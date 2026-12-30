@@ -10,7 +10,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
+- **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md) and the [privacy policy](PRIVACY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install

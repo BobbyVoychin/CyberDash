@@ -183,6 +183,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
     | Ordinary installer, no driver inside | 4 of 69: Arctic Wolf, DeepInstinct, SecureAge, Skyhigh |
     | Installer for the CPU temperature | 4 of 68: the same four |
   - The same four flag both installers, with and without the driver, and the app on its own (1.6.1) was flagged by Bkav alone. That points at the unsigned installer around the files, not at the driver. Not proven: no signed installer was tried. So the docs do not blame the driver for virus alarms.
+  - **The two installers stay apart** (settled 30 December 2026). The file that held both is the only one Microsoft's scanner flagged, and whoever does not want the temperature gets no admin prompt and no trouble with anti-cheat tools. Open: whether the ordinary installer goes once the page in the Store is live.
   - The packaged app wakes the helper and reads its number like any other program: tried on 30 December 2026.
   - **No link to it in the app.** The Store allows add-ons, "excluding non-Microsoft drivers or NT services" (policy 10.1.5), and no app that depends on one (10.2.4). Without it the temperature is simply not there, so CyberDash does not depend on it. Only the README explains it.
   - What the README has to say about it: one admin prompt; SmartScreen and Smart App Control, while it is unsigned; a few virus scanners; some anti-cheat tools.
@@ -238,6 +239,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## Installing and updating
 - **Microsoft Store** (30 December 2026): the same program as an MSIX package, made by `installer/store.ps1` from `installer/store.xml`. The Store signs it for free, so there is no SmartScreen warning, and keeps it up to date. Not submitted yet: it needs an account in the owner's name, which gives the final name and publisher of the package, and his yes.
+  - The texts for it are in `docs/store/submission.md`: why it needs `runFullTrust`, and the note about the helper. The Store asks for a privacy policy (10.5.1): `PRIVACY.md`. Keep it true with every change, like `SECURITY.md`.
+  - `installer/store-check.ps1` runs Microsoft's own check, the App Certification Kit. It needs admin rights and a test signature the PC trusts, so it runs only on GitHub's machine, and only on `windows-app`, as it takes some minutes.
   - What differs is in `src/win/store.rs` and is found out while running, so there is one program and not two: "Start with the computer" is a task of the package, and "Updates" in About says that the Store does it.
   - Settings: those of an installed copy are used on and saved in the same place, so nothing is lost and only one of the two runs at a time. A new user gets the file in the folder of the package, because Windows hides anything new a package writes in `%APPDATA%` from other programs, Notepad too.
   - Switched off in Task Manager, Windows lets no app switch its start back on. CyberDash then opens the page of Windows Settings where the user can.

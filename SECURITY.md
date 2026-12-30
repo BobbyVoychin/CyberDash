@@ -52,6 +52,8 @@ If another program brought the driver, it stays; it is in the same list as **Paw
 
 ## What goes online
 
+The same as a [privacy policy](PRIVACY.md), in plain words.
+
 Only these things, all over an encrypted connection. The weather and your public IP repeat while they are switched on. The others happen once for each click, never by themselves.
 
 | What | Who is asked | What they see | When | How to switch it off |
@@ -93,7 +95,7 @@ Tested on 30 December 2026: ten minutes in Nightmare with everything switched on
 ## What it saves
 
 One text file with your settings: `%APPDATA%\CyberDash\settings.txt`. You can open and read it.
-It holds the towns of both clocks with their time zones and rounded places, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
+It holds the towns of both clocks with their time zones and rounded places, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters and VPNs you picked.
 If you choose "Start with the computer", also one start-up entry for your user, which Task Manager shows.
 
 The CyberDash of the Microsoft Store uses the settings of an installed one, if there are any. Else its file is in its own folder, `%LOCALAPPDATA%\Packages`, and it starts with the computer through a task of its own instead of the entry. Windows removes both with the app.
