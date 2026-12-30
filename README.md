@@ -58,7 +58,7 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How do I choose my town?** Click **choose a town** on the dashboard, type it and press Enter. Later, click the town to change it.
+**How do I choose my town or a second time zone?** Right-click CyberDash: the boxes are right under **Weather** and **Clock**. Type and press Enter.
 
 **How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
 

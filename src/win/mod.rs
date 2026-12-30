@@ -15,12 +15,10 @@ mod web;
 use crate::model::{SIZES, Section, Settings, part};
 use crate::readings::{Held, Link, Readings, State};
 use crate::settings;
-use crate::ui::canvas::{Area, Art};
+use crate::ui::canvas::Art;
 use crate::ui::dash;
-use crate::ui::widgets::Action;
 use panel::Panel;
 use reader::{Reader, Want};
-use spoken::Wish;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
@@ -235,9 +233,6 @@ struct App {
     held: Option<(i32, i32)>,
     dragged: bool,
     pointer: Option<(f32, f32)>,
-    /// Where a click opens the search for a town, and whether the pointer is there.
-    town: Option<Area>,
-    over_town: bool,
     tip: Option<(HWND, Surface)>,
     menu: Option<Panel>,
     /// The About box or the question about the internet speed; one at a time.
@@ -276,8 +271,6 @@ impl App {
             held: None,
             dragged: false,
             pointer: None,
-            town: None,
-            over_town: false,
             tip: None,
             menu: None,
             dialog: None,
@@ -341,10 +334,9 @@ impl App {
         let picture = {
             let part = self.alarm.map_or(0.0, |a| a.elapsed().as_secs_f32() / SWELL);
             let swell = if part < SWELLS { 1.0 + (part * std::f32::consts::PI).sin().powi(2) } else { 1.0 };
-            dash::draw(&mut self.art, &self.settings, &self.now, self.scale, swell, self.over_town)
+            dash::draw(&mut self.art, &self.settings, &self.now, self.scale, swell)
         };
         self.hints = picture.hints;
-        self.town = picture.town;
         let old = std::mem::replace(&mut self.size, (picture.pixmap.width() as i32, picture.pixmap.height() as i32));
         if self.chosen != self.settings.size && old != (0, 0) {
             self.keep_corner(old);
@@ -420,15 +412,12 @@ impl App {
                     if self.dragged {
                         self.settings.place = Some(self.at);
                         self.save_soon();
-                    } else if msg == WM_LBUTTONUP && self.is_town(point(l)) {
-                        self.open_town();
                     }
                     self.draw(); // the new screen may have another scale
                 }
             }
             WM_MOUSELEAVE => {
                 self.pointer = None;
-                self.point_at_town(false);
                 self.hide_tip();
             }
             WM_RBUTTONUP => {
@@ -452,7 +441,7 @@ impl App {
                         _ => "",
                     };
                     menu.towns = found.unwrap_or_default();
-                    self.draw_menu();
+                    self.draw_found();
                 }
             }
             WM_SPEED_TEST => self.test_moved(),
@@ -487,16 +476,8 @@ impl App {
                 return None;
             }
             WM_ENDSESSION => self.save(),
-            WM_SETCURSOR if self.over_town && l.0 as u32 & 0xffff == HTCLIENT => {
-                hand();
-                return Some(LRESULT(1));
-            }
-            // the town is the only thing on the dashboard that can be pressed
-            WM_SPOKEN => {
-                if self.spoken.wishes().contains(&Wish::Press(Action::TownBox)) {
-                    self.open_town();
-                }
-            }
+            // nothing on the dashboard can be pressed or filled in
+            WM_SPOKEN => drop(self.spoken.wishes()),
             _ if msg == self.tray.restarted => self.tray.add(),
             _ => return None,
         }
@@ -559,12 +540,7 @@ impl App {
     fn moved(&mut self, (x, y): (i32, i32)) {
         if let Some((hx, hy)) = self.held {
             let (px, py) = desktop::pointer();
-            let to = (px - hx, py - hy);
-            // a hand that shakes a little while clicking does not drag
-            if !self.dragged && (to.0 - self.at.0).abs().max((to.1 - self.at.1).abs()) < 4 {
-                return;
-            }
-            let to = desktop::keep_visible(to, self.size);
+            let to = desktop::keep_visible((px - hx, py - hy), self.size);
             self.dragged |= to != self.at;
             self.at = to;
             unsafe { _ = SetWindowPos(self.dash, None, self.at.0, self.at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
@@ -578,25 +554,9 @@ impl App {
         if self.pointer != Some(at) {
             self.pointer = Some(at);
             self.hide_tip();
-            self.point_at_town(self.is_town((x, y)));
             if self.hints.iter().any(|h| h.area.has(at.0, at.1)) {
                 unsafe { SetTimer(Some(self.dash), TIMER_HINT, 450, None) };
             }
-        }
-    }
-
-    fn is_town(&self, (x, y): (i32, i32)) -> bool {
-        self.town.is_some_and(|t| t.has(x as f32 / self.scale, y as f32 / self.scale))
-    }
-
-    /// Shows that the town can be clicked.
-    fn point_at_town(&mut self, over: bool) {
-        if over != self.over_town {
-            self.over_town = over;
-            if over {
-                hand();
-            }
-            self.draw();
         }
     }
 

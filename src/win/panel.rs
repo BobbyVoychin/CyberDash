@@ -47,8 +47,7 @@ impl Drop for Panel {
 
 impl Panel {
     fn new(kind: Kind, at: (i32, i32), title: PCWSTR, extra: WINDOW_EX_STYLE) -> Option<Self> {
-        let name = match &kind {
-            Kind::Menu(m) if m.only_town => "Town for the weather",
+        let name = match kind {
             Kind::Menu(_) => "CyberDash menu",
             Kind::About { .. } => "About CyberDash",
             Kind::Speed(_) => "CyberDash internet speed",
@@ -165,19 +164,8 @@ impl Panel {
 impl App {
     /// Opens beside the dashboard, or at a point such as the icon beside the clock.
     pub fn open_menu(&mut self, at: Option<(i32, i32)>) {
-        self.show_menu(Menu::new(system::starts_with_computer()), at);
-    }
-
-    /// Only the search for a town, beside the dashboard.
-    pub fn open_town(&mut self) {
-        if self.settings.shows_town_box() {
-            self.hide_tip();
-            self.show_menu(Menu::for_town(), None);
-        }
-    }
-
-    fn show_menu(&mut self, menu: Menu, at: Option<(i32, i32)>) {
         self.close_menu();
+        let menu = Menu::new(system::starts_with_computer());
         self.menu = Panel::new(Kind::Menu(Box::new(menu)), at.unwrap_or(self.at), w!("CyberDash menu"), WS_EX_TOPMOST);
         if let Some(p) = &mut self.menu {
             p.beside = at.is_none();
@@ -223,6 +211,14 @@ impl App {
         // in the menu, places are counted before scrolling
         let corner = (at.0 as f32, at.1 as f32 - m.scroll * p.scale);
         spoken::update(&p.spoken, &m.widgets, m.focus.as_ref(), corner, (menu::WIDTH, m.full), p.scale);
+    }
+
+    /// Draws the menu, and moves a list of results into view if it is below the screen.
+    pub fn draw_found(&mut self) {
+        self.draw_menu();
+        if self.menu.as_mut().and_then(Panel::menu).is_some_and(Menu::show_found) {
+            self.draw_menu();
+        }
     }
 
     pub fn open_about(&mut self) {
@@ -528,13 +524,7 @@ impl App {
             m.focus = Some(a.clone());
         }
         match m.act(a, &mut self.settings, &self.now) {
-            After::Changed => {
-                let done = m.only_town;
-                self.changed();
-                if done {
-                    return self.close_menu();
-                }
-            }
+            After::Changed => self.changed(),
             After::Redraw => {}
             After::FindTown(name) => {
                 self.fresh = false;
@@ -678,7 +668,7 @@ impl App {
         if changed {
             self.changed();
         }
-        self.draw_menu();
+        self.draw_found();
     }
 
     fn panel_key(&mut self, menu: bool, key: VIRTUAL_KEY) -> Option<LRESULT> {

@@ -14,6 +14,8 @@ pub const WIDTH: f32 = 316.0;
 pub const MARGIN: f32 = 40.0;
 const X: f32 = 13.0;
 const W: f32 = WIDTH - 2.0 * X;
+/// Where the names of the sections start; the boxes under them too.
+const UNDER: f32 = X + 31.0;
 
 /// Beside everything the tinfoil hat keeps off.
 const HAT_OFF: &str = "off: Tinfoil hat";
@@ -32,8 +34,6 @@ pub struct Menu {
     pub full: f32,
     pub seen: f32,
     pub widgets: Vec<Widget>,
-    /// Only the search for a town, opened from the dashboard.
-    pub only_town: bool,
     pub town_text: String,
     pub towns: Vec<Town>,
     /// "Looking...", "Nothing found" and the like.
@@ -115,7 +115,6 @@ impl Menu {
             full: 0.0,
             seen: 0.0,
             widgets: Vec::new(),
-            only_town: false,
             town_text: String::new(),
             towns: Vec::new(),
             town_note: "",
@@ -130,11 +129,6 @@ impl Menu {
             more_networks: false,
             help: false,
         }
-    }
-
-    /// The small box beside the dashboard, ready for typing.
-    pub fn for_town() -> Self {
-        Menu { only_town: true, focus: Some(Action::TownBox), ..Menu::new(false) }
     }
 
     /// `most` is the height that fits on the screen.
@@ -191,6 +185,16 @@ impl Menu {
             self.scroll = area.y + area.h + 8.0 - self.seen;
         }
         self.scroll = self.scroll.clamp(0.0, (self.full - self.seen).max(0.0));
+    }
+
+    /// Scrolls so that what was found can be seen, but never past the box itself. True if it moved.
+    pub fn show_found(&mut self) -> bool {
+        let is_list = |a: &Action| matches!(a, Action::Town(_) | Action::Zone(_));
+        let Some(last) = self.widgets.iter().rfind(|w| is_list(&w.action)) else { return false };
+        let place = if matches!(last.action, Action::Town(_)) { Action::TownBox } else { Action::ZoneBox };
+        let Some(top) = self.find(&place).map(|w| w.area.y - 8.0) else { return false };
+        let to = self.scroll.max(last.area.y + last.area.h + 8.0 - self.seen).min(top.max(self.scroll.min(top)));
+        std::mem::replace(&mut self.scroll, to.clamp(0.0, (self.full - self.seen).max(0.0))) != self.scroll
     }
 
     fn paint(&mut self, s: &mut Settings, now: &Readings, c: Rgb) {
@@ -279,6 +283,18 @@ impl Menu {
             Action::Zone(i) => {
                 if let Some(z) = self.zones.get(*i) {
                     s.zone = Some(z.clone());
+                }
+                // choosing one is asking to see it
+                if s.zone.is_some() && !s.has_detail(Section::Clock, part::ZONE) {
+                    s.toggle_detail(Section::Clock, part::ZONE);
+                }
+                self.zone_text.clear();
+                self.zones.clear();
+            }
+            Action::NoZone => {
+                s.zone = None;
+                if s.has_detail(Section::Clock, part::ZONE) {
+                    s.toggle_detail(Section::Clock, part::ZONE);
                 }
                 self.zone_text.clear();
                 self.zones.clear();
@@ -422,6 +438,11 @@ impl Menu {
     }
 }
 
+/// In a box: what is chosen, and that typing changes it.
+fn changes(name: &str) -> String {
+    format!("{} (type to change)", name.split(',').next().unwrap_or(name))
+}
+
 /// Shares out a row between buttons: equal parts, but never less than each needs.
 fn share_out(total: f32, needs: &[f32]) -> Vec<f32> {
     let mut fixed = vec![false; needs.len()];
@@ -478,11 +499,6 @@ impl Page<'_, '_> {
     }
 
     fn all(&mut self) -> f32 {
-        if self.m.only_town {
-            let y = self.heading("Town for the weather", 13.0);
-            self.town(y);
-            return y + self.town_height() + 10.0;
-        }
         let mut y = self.heading("How much to show", 15.0);
         y = self.modes(y);
         y = self.heading("Sections", y + 14.0);
@@ -599,6 +615,11 @@ impl Page<'_, '_> {
         let dim = if on { 1.0 } else { 0.5 };
         self.opens(Action::Open(s), (icon, spectrum(s).alpha(dim)), [&label, &note], say, (dim, open), go);
         self.switch(Action::Section(s), &format!("Show {label}"), y, on);
+        let y = y + match s {
+            Section::Weather if on => self.town(y + 32.0),
+            Section::Clock if on => self.zone(y + 32.0),
+            _ => 0.0,
+        };
         if open { self.details(s, y + 33.0) } else { y + 31.0 }
     }
 
@@ -629,13 +650,7 @@ impl Page<'_, '_> {
     fn details(&mut self, s: Section, y: f32) -> f32 {
         let list = s.details();
         let rows = list.len().div_ceil(2) as f32;
-        let mut h = 10.0 + rows * 24.25 + (rows - 1.0);
-        let extra = match s {
-            Section::Weather if self.s.has(s) => self.town_height(),
-            Section::Clock => 34.0 + self.m.zones.len() as f32 * 25.0,
-            _ => 0.0,
-        };
-        h += extra;
+        let h = 10.0 + rows * 24.25 + (rows - 1.0);
         if let Some(c) = &mut self.c {
             c.fill(Area::new(X, y, W, h), 10.0, Rgb(0).alpha(0.27));
         }
@@ -666,12 +681,6 @@ impl Page<'_, '_> {
             }
             c.text(label, area.x + 26.0, area.y + 5.0, 12.5, Regular, if on { BRIGHT } else { DIM });
         }
-        let below = y + h - extra + 1.0;
-        match s {
-            Section::Weather if self.s.has(s) => self.town(below),
-            Section::Clock => self.zone(below),
-            _ => {}
-        }
         let mut end = y + h + 8.0;
         let lines = match s {
             Section::Weather if self.s.has(s) => ["Updates every 30 minutes. Switch weather off and", "it stops updating and never goes online."],
@@ -697,42 +706,53 @@ impl Page<'_, '_> {
         self.widgets.push(Widget::new(a, Role::Edit, label, area).value(text));
     }
 
-    fn town_height(&self) -> f32 {
-        34.0 + self.m.towns.len() as f32 * 25.0 + if self.m.town_note.is_empty() { 0.0 } else { 20.0 }
-    }
-
-    fn town(&mut self, y: f32) {
-        let empty = self.s.town.as_ref().map_or("Type your town".into(), |t| format!("{} (type to change)", t.name));
-        let empty = self.c.as_ref().map_or(empty.clone(), |c| c.art.fonts.fit(&empty, Regular, 12.5, W - 82.0));
-        self.edit(Action::TownBox, "Town", Area::new(X + 5.0, y, W - 64.0, 28.0), &self.m.town_text, &empty);
-        let find = Area::new(X + W - 55.0, y, 50.0, 28.0);
-        if let Some(c) = &mut self.c {
-            c.fill(find, 8.0, Rgb(0xffffff).alpha(0.09));
-            c.text_middle("Find", find.middle().0, y + 7.0, 12.5, Regular, BRIGHT);
-        }
-        self.add(Widget::new(Action::FindTown, Role::Button, "Find town", find), true);
+    /// The box under Weather, with what was found. Gives its height.
+    fn town(&mut self, y: f32) -> f32 {
+        let empty = self.s.town.as_ref().map_or("Type your town".into(), |t| changes(&t.name));
+        self.search((Action::TownBox, "Town"), &self.m.town_text, &empty, Some((Action::FindTown, "Find", "Find town")), y);
         let mut at = y + 31.0;
         if !self.m.town_note.is_empty() {
-            self.text(self.m.town_note, X + 10.0, at + 2.0, 12.0, Regular, SOFT);
+            self.text(self.m.town_note, UNDER + 9.0, at + 2.0, 12.0, Regular, SOFT);
             at += 20.0;
         }
-        for (i, t) in self.m.towns.iter().enumerate() {
-            self.choice(Action::Town(i), &t.name, at + i as f32 * 25.0);
+        for t in 0..self.m.towns.len() {
+            self.choice(Action::Town(t), &self.m.towns[t].name, at);
+            at += 25.0;
         }
+        at - y + 1.0
     }
 
-    fn zone(&mut self, y: f32) {
-        let empty = self.s.zone.as_ref().map_or("Second time zone: type a city".into(), |z| format!("{} (type to change)", z.city));
-        self.edit(Action::ZoneBox, "City of the second time zone", Area::new(X + 5.0, y, W - 10.0, 28.0), &self.m.zone_text, &empty);
-        for (i, z) in self.m.zones.iter().enumerate() {
-            self.choice(Action::Zone(i), &z.city, y + 31.0 + i as f32 * 25.0);
+    /// The box under Time and date.
+    fn zone(&mut self, y: f32) -> f32 {
+        let chosen = self.s.zone.as_ref().filter(|_| self.s.has_detail(Section::Clock, part::ZONE));
+        let empty = chosen.map_or("Add a second time zone: type a city".into(), |z| changes(&z.city));
+        let remove = chosen.map(|_| (Action::NoZone, "Remove", "Remove the second time zone"));
+        self.search((Action::ZoneBox, "City of the second time zone"), &self.m.zone_text, &empty, remove, y);
+        for z in 0..self.m.zones.len() {
+            self.choice(Action::Zone(z), &self.m.zones[z].city, y + 31.0 + z as f32 * 25.0);
         }
+        32.0 + self.m.zones.len() as f32 * 25.0
+    }
+
+    /// A box to type in under a section, with a button beside it.
+    fn search(&mut self, (a, label): (Action, &str), text: &str, empty: &str, button: Option<(Action, &str, &str)>, y: f32) {
+        let wide = button.as_ref().map_or(0.0, |b| if b.1.len() > 4 { 64.0 } else { 50.0 });
+        let room = X + W - UNDER - if wide > 0.0 { wide + 5.0 } else { 0.0 };
+        let empty = self.c.as_ref().map_or(String::new(), |c| c.art.fonts.fit(empty, Regular, 12.5, room - 18.0));
+        self.edit(a, label, Area::new(UNDER, y, room, 28.0), text, &empty);
+        let Some((action, word, say)) = button else { return };
+        let area = Area::new(X + W - wide, y, wide, 28.0);
+        if let Some(c) = &mut self.c {
+            c.fill(area, 8.0, Rgb(0xffffff).alpha(0.09));
+            c.text_middle(word, area.middle().0, y + 7.0, 12.5, Regular, BRIGHT);
+        }
+        self.add(Widget::new(action, Role::Button, say, area), true);
     }
 
     fn choice(&mut self, a: Action, label: &str, y: f32) {
-        self.add(Widget::new(a, Role::Button, label, Area::new(X + 5.0, y, W - 10.0, 24.0)), true);
-        let short = self.c.as_ref().map(|c| c.art.fonts.fit(label, Regular, 12.5, W - 28.0));
-        self.text(&short.unwrap_or_default(), X + 14.0, y + 5.0, 12.5, Regular, BRIGHT);
+        self.add(Widget::new(a, Role::Button, label, Area::new(UNDER, y, X + W - UNDER, 24.0)), true);
+        let short = self.c.as_ref().map(|c| c.art.fonts.fit(label, Regular, 12.5, X + W - UNDER - 18.0));
+        self.text(&short.unwrap_or_default(), UNDER + 9.0, y + 5.0, 12.5, Regular, BRIGHT);
     }
 
     fn themes(&mut self, y: f32) -> f32 {
@@ -1104,5 +1124,36 @@ mod tests {
         assert!(m.set(&Action::Transparency, 42.0, &mut s, &now) && s.clear == 40);
         assert!(m.set(&Action::Shade, 50.0, &mut s, &now));
         assert!(!m.set(&Action::Quit, 1.0, &mut s, &now));
+    }
+
+    #[test]
+    fn town_and_zone_are_one_click_away() {
+        let (mut m, mut s, now, mut art) = (Menu::new(false), Settings::default(), Readings::default(), Art::new());
+        m.zones = vec![Zone { id: "FLE Standard Time".into(), city: "Sofia".into() }];
+        m.towns = (0..5).map(|_| Town::new("Sofia", 42.7, 23.3).unwrap()).collect();
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert!(m.find(&Action::TownBox).is_some() && m.find(&Action::ZoneBox).is_some() && m.find(&Action::NoZone).is_none());
+        // choosing a zone shows it, removing it hides it
+        s.set_mode(Mode::Noob, &now.sections());
+        m.act(&Action::Zone(0), &mut s, &now);
+        assert!(s.shows(Section::Clock, part::ZONE) && s.zone.is_some());
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert!(m.find(&Action::NoZone).is_some());
+        m.act(&Action::NoZone, &mut s, &now);
+        assert!(!s.shows(Section::Clock, part::ZONE) && s.zone.is_none());
+        // on a small screen the results scroll into view, and the box stays in sight
+        for most in [300.0, 450.0, 600.0] {
+            m.scroll = 0.0;
+            m.draw(&mut art, &s, &now, 1.0, most);
+            m.show_found();
+            m.draw(&mut art, &s, &now, 1.0, most);
+            let (top, last) = (m.find(&Action::TownBox).unwrap().area.y, m.find(&Action::Town(4)).unwrap().area);
+            assert!(top >= m.scroll && last.y + last.h <= m.scroll + m.seen, "{most}");
+        }
+        // nothing to type in for what is off
+        s.toggle_section(Section::Clock);
+        s.hat = true;
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert!(m.find(&Action::TownBox).is_none() && m.find(&Action::ZoneBox).is_none());
     }
 }

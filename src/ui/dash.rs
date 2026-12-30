@@ -39,34 +39,29 @@ pub struct Picture {
     pub hints: Vec<Hint>,
     /// Each section in words, for screen readers.
     pub words: Vec<Widget>,
-    /// Where a click opens the search for a town.
-    pub town: Option<Area>,
 }
 
 /// The height at normal size. Lays everything out without drawing.
 pub fn height(s: &Settings, now: &Readings) -> f32 {
-    Dash { c: None, s, now, swell: 1.0, lit: false, town: None, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
+    Dash { c: None, s, now, swell: 1.0, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
 }
 
 /// `swell` is how bright the alarm around a hot section is; 1 is its steady light.
-/// `lit` while the pointer is over the town.
-pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32, swell: f32, lit: bool) -> Picture {
+pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32, swell: f32) -> Picture {
     let h = height(s, now);
     let mut canvas = Canvas::new(art, WIDTH, h, scale);
     canvas.text_shadow = s.clear > 50;
     canvas.fill(Area::new(0.0, 0.0, WIDTH, h), 18.0, s.look().panel.alpha(1.0 - s.clear as f32 / 100.0));
-    let mut dash = Dash { c: Some(canvas), s, now, swell, lit, town: None, hints: Vec::new(), words: Vec::new(), look: s.look() };
+    let mut dash = Dash { c: Some(canvas), s, now, swell, hints: Vec::new(), words: Vec::new(), look: s.look() };
     dash.rows();
-    let Dash { c, hints, words, town, .. } = dash;
-    Picture { pixmap: c.expect("set above").finish(), hints, words, town }
+    let Dash { c, hints, words, .. } = dash;
+    Picture { pixmap: c.expect("set above").finish(), hints, words }
 }
 
 struct Dash<'a> {
     /// Nothing while only measuring.
     c: Option<Canvas<'a>>,
     swell: f32,
-    lit: bool,
-    town: Option<Area>,
     s: &'a Settings,
     now: &'a Readings,
     hints: Vec<Hint>,
@@ -372,14 +367,6 @@ impl<'a> Dash<'a> {
     /// Weather now and the town, at its left top corner.
     fn sky(&mut self, x: f32, mut y: f32) {
         let (text, muted) = (self.look.text, self.look.muted);
-        if let Some(c) = &self.c {
-            let area = Area::new(x, y, self.sky_width(c).min(100.0), self.sky_height()).grow(3.0);
-            self.town = Some(area);
-            let what = if self.s.town.is_some() { "Click to change town" } else { "Click to choose a town" };
-            self.hint(area, what);
-            let say = self.s.town.as_ref().map_or("Choose a town for the weather".into(), |t| format!("Change town, now {}", t.name));
-            self.words.push(Widget::new(Action::TownBox, Role::Button, say, area));
-        }
         if self.on(Section::Weather, part::NOW) {
             let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
             let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
@@ -392,15 +379,24 @@ impl<'a> Dash<'a> {
         }
         if self.on(Section::Weather, part::TOWN) {
             let town = self.fit(&self.town(), 11.0, 100.0);
-            self.text(&town, x, text_top(y, 14.3, 11.0), 11.0, Regular, if self.lit { text } else { muted });
+            self.text(&town, x, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
         }
     }
 
     fn weather(&mut self, y: f32, now: bool, days: bool) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
         let h = if days { 55.9 } else { self.sky_height() };
+        // with the days beside it, "Now" stands above it as the weekdays do above theirs
+        let heading = days && self.on(Section::Weather, part::NOW);
         if now {
-            self.sky(LEFT, y + h - self.sky_height());
+            self.sky(LEFT, if heading { y + 15.6 } else { y + h - self.sky_height() });
+        }
+        if heading {
+            let degrees = self.degrees();
+            if let Some(c) = &mut self.c {
+                let middle = LEFT + (34.0 + c.width(&degrees, Medium, 21.0)) / 2.0;
+                c.text_middle("Now", middle, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
+            }
         }
         if days {
             let (share, first) = if now { (220.0 / 4.5, LEFT + 220.0 / 3.0 + 4.0) } else { (224.0 / 3.0, LEFT) };
@@ -587,9 +583,7 @@ impl<'a> Dash<'a> {
         let fried = temperature.is_some() && self.now.fried.contains(&s);
         if fried && let Some(c) = self.c.take() {
             let quiet = Readings { fried: Vec::new(), ..self.now.clone() };
-            let bottom =
-                Dash { c: None, swell: 1.0, lit: false, town: None, s: self.s, now: &quiet, hints: Vec::new(), words: Vec::new(), look: self.s.look() }
-                    .row(y, row.clone());
+            let bottom = Dash { c: None, swell: 1.0, s: self.s, now: &quiet, hints: Vec::new(), words: Vec::new(), look: self.s.look() }.row(y, row.clone());
             self.c = Some(c);
             self.alarm(y, bottom);
         }

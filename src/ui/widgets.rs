@@ -36,6 +36,8 @@ pub enum Action {
     FindTown,
     Town(usize),
     ZoneBox,
+    /// No second time zone any more.
+    NoZone,
     Zone(usize),
     /// The switch that keeps the app from sending anything.
     Hat,
