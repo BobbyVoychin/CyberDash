@@ -1,7 +1,7 @@
 # Security
 
 CyberDash only looks at your PC. It changes nothing, needs no admin rights, and has no account and no tracking.
-Two things on it come from the internet: the weather and your public IP address. You can switch both off.
+As it starts, nothing goes online. Only two things can, and only when you want them: the weather and your public IP address.
 This page says exactly what it does, so you can check it.
 
 ## What it reads
@@ -23,10 +23,10 @@ Only these two things, both over an encrypted connection. With both off, CyberDa
 | What | Who is asked | What they see | When | How to switch it off |
 | --- | --- | --- | --- | --- |
 | Weather | [Open-Meteo](https://open-meteo.com) | the town's place, rounded to about 10 km, and your public IP, as with any website | every 30 minutes, once you have chosen a town. The town name you type is sent when you search for it. | switch Weather off in the menu |
-| Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | **from the first start**, then once an hour and when your network changes. In Player, Tryhard and Nightmare. Not in Noob, unless you tick it. | untick Public IP under Network in the menu, or choose Noob |
+| Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. | untick Public IP under Network in the menu |
 
 No PC knows its own public IP, so it has to be asked for. The request holds nothing else about you.
-Your public IP is then on your dashboard, so cover it before you share a picture.
+In Nightmare your public IP is on your dashboard, so cover it before you share a picture.
 
 "Get help" and "Suggest a feature" open your own email program. You see the message and decide whether to send it.
 

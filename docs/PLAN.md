@@ -14,7 +14,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 | RAM | use | used of total | use | top app | free | second app | type and speed |
 | GPU | use | memory used of total | use | top app | free memory | second app | speed, "0.8 of 1.9 GHz" |
 | Drive | activity | read and write speed | read and write | % full, small bar, red from 90% | free space | response time | total space |
-| Network | share of the link in use | down and up | down and up | private IP | public IP | network name | link speed |
+| Network | share of the link in use | down and up | down and up | network name | private IP | link speed | public IP |
 
 - The temperature of CPU, GPU and drives goes **under the icon**, the number and its word. Without a reading the place stays empty and nothing else moves.
 - Left out on purpose: RAM slots, the name of the graphics card (it shows when pointing at the icon), swap, and top apps for drives and network, which Windows gives only with admin rights.
@@ -40,16 +40,15 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - CPU, RAM and GPU graphs run from 0 to 100%. Drive and network graphs scale to the highest speed in the range, written beside the top of the graph ("24 MB/s").
   - Each graph has 60 points: one a second for 1 minute, one every 30, 60 or 120 seconds for the longer ranges. Each point keeps its average and its highest value, so short bursts still count in the peak.
   - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
-- Network: says Wi-Fi or Ethernet, with its icon, private IP and public IP, and in Nightmare the network name and link speed.
-  - An added adapter has no public IP of its own. Its name and link speed show only in Nightmare too.
+- Network: says Wi-Fi or Ethernet, with its icon, the network name and private IP; Nightmare adds link speed and public IP.
   - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
   - Every other adapter can be added as a section of its own, off by default, with its private IP. Virtual and VPN adapters are marked in the menu.
   - Windows tells the app when an adapter or address changes, so it hardly ever has to look.
   - Name: from the Windows Network List Manager, which also names wired networks. Tested on Windows 11: gives the Wi-Fi name without admin rights. Do not use the Wi-Fi calls, which can need location permission.
   - Private IP: from the operating system (`GetAdaptersAddresses`), for the same connection.
-  - Public IP: no PC knows its own, so it has to be asked for online. On in Player, Tryhard and Nightmare, so from the first start; off in Noob until ticked. Unticked, nothing is asked; the menu says so. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
-    With a VPN on, it shows the VPN's address. Without an answer its place stays empty, and offline no old one is shown. Never write addresses or network names to a log or to Copy details.
+  - Public IP: no PC knows its own, so it has to be asked for online. On in Nightmare mode, off in all others until the user ticks it. Unticked, nothing is asked; the menu says so. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
+    With a VPN on, it shows the VPN's address. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
 - RAM: type and running speed ("DDR4, 3200 MT/s").
 - CPU: speed now and at most ("4.1 of 4.4 GHz") in every mode. The highest speed comes from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
 - GPU: live and highest speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
@@ -143,7 +142,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Only two things use the internet: weather, once a town is chosen, and the public IP, which is on in the default mode. Both off means no network traffic at all. The README and `SECURITY.md` say so plainly.
+- Only two things use the internet: weather, and the public IP if it is shown. Both off, as on the first start, means no network traffic at all.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
   town the user typed.
 - Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.

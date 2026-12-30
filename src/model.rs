@@ -57,9 +57,6 @@ macro_rules! details {
 const TOP: (&str, &str) = ("top", "Top app");
 const SECOND: (&str, &str) = ("second", "Second app");
 const TEMPERATURE: (&str, &str) = ("temp", "Temperature");
-const PRIVATE: (&str, &str) = ("private", "Private IP");
-const NAME: (&str, &str) = ("name", "Network name");
-const LINK: (&str, &str) = ("link", "Link speed");
 
 const CPU: Names = details!(("speed", "Speed"), TOP, ("busiest", "Busiest core"), SECOND, ("cores", "Cores and threads"), TEMPERATURE);
 // memory tells its temperature only through a driver, so there is no box for it yet
@@ -67,10 +64,10 @@ const RAM: Names = details!(("used", "Amount used"), TOP, ("free", "Free RAM"), 
 const GPU: Names = details!(("memory", "Memory used"), TOP, ("free", "Free memory"), SECOND, ("speed", "Speed"), TEMPERATURE);
 const DRIVE: Names =
     details!(("speed", "Read and write"), ("full", "Space used"), ("free", "Free space"), ("response", "Response time"), ("size", "Total space"), TEMPERATURE);
-const NET: Names = details!(("speed", "Down and up"), PRIVATE, ("public", "Public IP"), NAME, LINK);
+const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"), ("public", "Public IP"));
+
 /// Only the adapter that carries the internet traffic has a public address.
-const ADAPTER: Names =
-    &[("icon", "Icon"), ("number", "Main number"), ("bar", "Bar"), ("speed", "Down and up"), ("graph", "History graph"), PRIVATE, NAME, LINK];
+const ADAPTER: Names = NET.split_at(8).0;
 
 impl Section {
     /// Setting name and label of each detail.
@@ -197,11 +194,7 @@ impl Mode {
     pub fn hides(self, s: Section) -> u16 {
         use part::*;
         let bit = |b: u8| 1u16 << b;
-        let second_line = match s {
-            // without a public address, name and link speed move up one place
-            Section::Adapter(_) => bit(SECOND) | bit(THIRD),
-            _ => bit(THIRD) | bit(FOURTH),
-        };
+        let second_line = bit(THIRD) | bit(FOURTH);
         // not every section has all of them
         s.all()
             & match (s, self) {
@@ -491,7 +484,7 @@ impl Settings {
         self.has(Section::Weather) && self.town.is_some()
     }
     pub fn wants_public_ip(&self) -> bool {
-        self.shows(Section::Net, part::SECOND)
+        self.shows(Section::Net, part::FOURTH)
     }
 }
 
@@ -513,16 +506,16 @@ mod tests {
     }
 
     #[test]
-    fn all_modes_but_noob_show_the_public_ip() {
+    fn only_nightmare_shows_the_public_ip_by_itself() {
         let mut s = Settings::default();
         for mode in Mode::ALL {
             s.set_mode(mode, &ALL);
-            assert_eq!(s.wants_public_ip(), mode != Mode::Noob, "{mode:?}");
+            assert_eq!(s.wants_public_ip(), mode == Mode::Nightmare, "{mode:?}");
         }
-        s.toggle_detail(Section::Net, part::SECOND);
+        s.toggle_detail(Section::Net, part::FOURTH);
         assert!(!s.wants_public_ip(), "unticked stays off");
-        s.set_mode(Mode::Noob, &ALL);
-        s.toggle_detail(Section::Net, part::SECOND);
+        s.set_mode(Mode::Player, &ALL);
+        s.toggle_detail(Section::Net, part::FOURTH);
         assert!(s.wants_public_ip(), "ticked in another mode");
     }
 
@@ -538,9 +531,9 @@ mod tests {
         assert_eq!(s.count(Section::Extra('G')), 10);
         assert_eq!(Section::Adapter(7).details().len(), 8, "no public address of its own");
         s.toggle_section(Section::Adapter(7));
-        for (mode, count) in [(Mode::Noob, 4), (Mode::Player, 5), (Mode::Tryhard, 6), (Mode::Nightmare, 8)] {
+        for (mode, count) in [(Mode::Noob, 4), (Mode::Player, 6), (Mode::Tryhard, 7), (Mode::Nightmare, 8)] {
             s.set_mode(mode, &all);
-            assert_eq!(s.count(Section::Adapter(7)), count, "name and link speed only in Nightmare, {mode:?}");
+            assert_eq!(s.count(Section::Adapter(7)), count, "link speed only in Nightmare, {mode:?}");
         }
         s.set_mode(Mode::Noob, &all);
         assert_eq!(s.count(Section::Extra('G')), 4);
@@ -579,10 +572,8 @@ mod tests {
     }
 
     #[test]
-    fn only_the_public_ip_goes_online_at_first_and_can_be_stopped() {
-        let mut s = Settings::default();
-        assert!(!s.wants_weather() && s.wants_public_ip());
-        s.toggle_detail(Section::Net, part::SECOND);
+    fn nothing_goes_online_until_the_user_asks() {
+        let s = Settings::default();
         assert!(!s.wants_weather() && !s.wants_public_ip());
     }
 

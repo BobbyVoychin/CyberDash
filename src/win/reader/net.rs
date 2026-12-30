@@ -227,7 +227,7 @@ impl Net {
         }
         // the public address belongs to the connection, not to the last second
         (new.net, new.adapters) = (now, others);
-        if !want.part(Section::Net, part::THIRD) {
+        if !want.part(Section::Net, part::FIRST) {
             new.net.name = None;
         }
     }

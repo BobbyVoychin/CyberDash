@@ -479,18 +479,14 @@ impl<'a> Dash<'a> {
                         },
                         net.share(),
                         "Download and upload",
-                        {
-                            let mut cells = vec![net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP"))];
-                            if section == Section::Net {
-                                // its place stays free until the answer comes, so nothing jumps
-                                let waiting = net.private_ip.as_ref().map(|_| Cell::Empty);
-                                cells.push(net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")).or(waiting));
-                            }
-                            cells.push(net.name.clone().map(|v| Cell::Text(v, "Network name")));
-                            let link = |v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use");
-                            cells.push(net.speed.filter(|v| *v > 0).map(link));
-                            cells
-                        },
+                        vec![
+                            net.name.clone().map(|v| Cell::Text(v, "Network name")),
+                            net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP")),
+                            net.speed
+                                .filter(|v| *v > 0)
+                                .map(|v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use")),
+                            net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
+                        ],
                     )
                 }
                 _ => continue,
@@ -666,8 +662,8 @@ impl<'a> Dash<'a> {
             (first, second) = (width(&pair[0], true), pair.get(1).map_or(0.0, |c| width(c, true)));
         }
         if first + second > room {
-            // an app name gives way first, then the longer one
-            let least = if matches!(pair[0], Cell::App(..)) { 60.0 } else { room / 2.0 };
+            // the name of an app, or a network beside its address, gives way first; then the longer one
+            let least = if matches!(pair, [Cell::App(..), _] | [_, Cell::Address(..)]) { 60.0 } else { room / 2.0 };
             first = first.min((room - second).max(least));
         }
         self.cell(&pair[0], x, first, y, colour, muted);

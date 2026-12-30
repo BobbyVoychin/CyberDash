@@ -264,6 +264,9 @@ fn main() {
     far.zone = Some(Zone { city: "Petropavlovsk-Kamchatsky".into(), id: String::new() });
     save("long", &far, &long, 1.0);
     save("long-small", &far, &long, 0.8);
+    long.net.name = Some("Guest network of the third floor".into());
+    long.net.private_ip = Some("192.168.100.200".into());
+    long.net.public_ip = Some("203.200.113.224".into());
     let mut korean = calm.clone();
     korean.clock.time = Time::new("오후 2:24", "오후");
     korean.clock.second = Some(Time::new("오후 4:24", "오후"));
