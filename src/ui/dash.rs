@@ -529,7 +529,7 @@ impl<'a> Dash<'a> {
                     bar = net.link.is_physical() || net.link == r::Link::None;
                     if net.link == r::Link::Vpn {
                         note = Some(match net.state {
-                            State::Online => ("connected", false, "Windows says the adapter of this VPN is connected. CyberDash does not test the tunnel"),
+                            State::Online => ("connected", false, "Windows says the adapter of this VPN is connected. Quitting a VPN program may leave it on, so disconnect in the program first. CyberDash does not test the tunnel"),
                             _ => (State::Disconnected.word(), true, "Windows says the adapter of this VPN is not connected"),
                         });
                     }

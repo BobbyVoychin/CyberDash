@@ -59,6 +59,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
     A made-up adapter (VMware) that only reaches this PC is doing its job, so it is never "offline" for that.
   - **A VPN says "connected" or "disconnected"**, because people want to be sure of it. Both stand on the right, where others have the percentage: "connected" in grey, "disconnected" in amber, never red. The word stays when the number is unticked. It comes from Windows alone: the adapter is up and has an address. No ping, no lookup, and the VPN program is not asked, so it does not prove that the tunnel works; pointing at it says so.
+    Quitting a VPN program is not always disconnecting: Tailscale set to run unattended stays connected without its icon, and then "connected" is the truth. Pointing at it says that too.
     Some VPNs take their adapter away when they are off. A shown one then stays as "disconnected", so its name is kept in the settings file.
   - Every other adapter can be added as a section of its own, off by default, with its private IP. Virtual and VPN adapters are marked in the menu.
   - Windows tells the app when an adapter or address changes, so it hardly ever has to look.

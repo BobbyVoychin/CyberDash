@@ -64,6 +64,8 @@ Covered by another window, it hardly works at all.
 
 **How do I update it?** Right-click, **About**, **Check for updates**. It looks only when you click. If there is a new version, download it and install it over the old one; your settings stay.
 
+**I quit my VPN and it still says connected?** Then the VPN is most likely still on. Some, such as Tailscale set to run unattended, keep working after you quit their icon. Choose **Disconnect** in the VPN program first.
+
 **Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
 
 **Is it safe?** It only reads and has no tracking. It needs no admin rights, except once if you want the CPU temperature. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
