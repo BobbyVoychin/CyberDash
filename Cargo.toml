@@ -1,0 +1,80 @@
+[package]
+name = "cyberdash"
+version = "1.6.0"
+edition = "2024"
+rust-version = "1.90"
+description = "A small, very light system dashboard for the desktop"
+authors = ["Bobby Voychin"]
+license-file = "LICENSE.md"
+publish = false
+default-run = "cyberdash"
+
+[dependencies]
+# Draws shapes and curves. No graphics card or web view needed.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# Reads letter shapes and spacing from the bundled Ubuntu font.
+ttf-parser = "0.25"
+
+[dev-dependencies]
+# PNG files, only for comparing the dashboard with the mock-up.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+# Microsoft's own bindings for the system calls.
+# The part of the same library that lets screen readers call into the app.
+windows-core = { version = "0.101", default-features = false, features = ["proc-macros"] }
+windows = { version = "0.101", default-features = false, features = [
+    "std",
+    "Wdk_Graphics_Direct3D",
+    "Wdk_System_SystemInformation",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_NetworkListManager",
+    "Win32_Networking_WinHttp",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_Variant",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Puts the icon, version and manifest into the .exe. Not part of the app.
+winresource = "0.1"
+
+# drawing is most of the work, so these are made for speed
+[profile.release.package.tiny-skia]
+opt-level = 3
+
+[profile.release.package.tiny-skia-path]
+opt-level = 3

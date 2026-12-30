@@ -1,0 +1,246 @@
+//! CyberDash's own two-tone icons, drawn on a 24 by 24 grid.
+
+use super::canvas::Rgb;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ink {
+    /// Outline of this width.
+    Line(f32),
+    /// Filled with the full colour.
+    Solid,
+    /// Filled with a faint tint of the colour.
+    Tint,
+}
+
+pub struct Shape {
+    pub ink: Ink,
+    /// A fixed colour, or none to use the colour of the section.
+    pub colour: Option<Rgb>,
+    pub d: &'static str,
+}
+
+const fn s(ink: Ink, d: &'static str) -> Shape {
+    Shape { ink, colour: None, d }
+}
+const fn c(ink: Ink, colour: u32, d: &'static str) -> Shape {
+    Shape { ink, colour: Some(Rgb(colour)), d }
+}
+
+static CPU: &[Shape] = &[
+    s(Ink::Tint, "M8.5 5H15.5A3.5 3.5 0 0 1 19 8.5V15.5A3.5 3.5 0 0 1 15.5 19H8.5A3.5 3.5 0 0 1 5 15.5V8.5A3.5 3.5 0 0 1 8.5 5Z"),
+    s(Ink::Line(1.5), "M8.5 5H15.5A3.5 3.5 0 0 1 19 8.5V15.5A3.5 3.5 0 0 1 15.5 19H8.5A3.5 3.5 0 0 1 5 15.5V8.5A3.5 3.5 0 0 1 8.5 5Z"),
+    s(Ink::Solid, "M10.7 9.2H13.3A1.5 1.5 0 0 1 14.8 10.7V13.3A1.5 1.5 0 0 1 13.3 14.8H10.7A1.5 1.5 0 0 1 9.2 13.3V10.7A1.5 1.5 0 0 1 10.7 9.2Z"),
+    s(Ink::Line(1.5), "M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"),
+];
+static RAM: &[Shape] = &[
+    s(Ink::Tint, "M4 6h16a2 2 0 012 2v8H2V8a2 2 0 012-2z"),
+    s(Ink::Line(1.5), "M4 6h16a2 2 0 012 2v8H2V8a2 2 0 012-2zM6 16v3M10 16v3M14 16v3M18 16v3"),
+    s(Ink::Solid, "M5.500 9h3v4h-3zM10.500 9h3v4h-3zM15.500 9h3v4h-3z"),
+];
+static GPU: &[Shape] = &[
+    s(Ink::Tint, "M6.5 6H19.5A2.5 2.5 0 0 1 22 8.5V14.5A2.5 2.5 0 0 1 19.5 17H6.5A2.5 2.5 0 0 1 4 14.5V8.5A2.5 2.5 0 0 1 6.5 6Z"),
+    s(Ink::Line(1.5), "M2 4v16"),
+    s(Ink::Line(1.5), "M6.5 6H19.5A2.5 2.5 0 0 1 22 8.5V14.5A2.5 2.5 0 0 1 19.5 17H6.5A2.5 2.5 0 0 1 4 14.5V8.5A2.5 2.5 0 0 1 6.5 6Z"),
+    s(Ink::Line(1.5), "M6.7 11.5A2.8 2.8 0 1 0 12.3 11.5A2.8 2.8 0 1 0 6.7 11.5Z"),
+    s(Ink::Line(1.5), "M13.9 11.5A2.8 2.8 0 1 0 19.5 11.5A2.8 2.8 0 1 0 13.9 11.5Z"),
+    s(Ink::Solid, "M8.6 11.5A0.9 0.9 0 1 0 10.4 11.5A0.9 0.9 0 1 0 8.6 11.5Z"),
+    s(Ink::Solid, "M15.8 11.5A0.9 0.9 0 1 0 17.6 11.5A0.9 0.9 0 1 0 15.8 11.5Z"),
+    s(Ink::Line(1.5), "M7 17v2.500h7V17"),
+];
+static D: &[Shape] = &[
+    s(Ink::Tint, "M5.500 5h13L22 13v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4z"),
+    s(Ink::Line(1.5), "M2 13l3.500-8h13L22 13M4 13h16a2 2 0 012 2v2a2 2 0 01-2 2H4a2 2 0 01-2-2v-2a2 2 0 012-2z"),
+    s(Ink::Solid, "M16.8 16A1.2 1.2 0 1 0 19.2 16A1.2 1.2 0 1 0 16.8 16Z"),
+    s(Ink::Line(1.5), "M6 16h6"),
+];
+static NET: &[Shape] = &[
+    s(Ink::Tint, "M2.5 12A9.5 9.5 0 1 0 21.5 12A9.5 9.5 0 1 0 2.5 12Z"),
+    s(Ink::Line(1.5), "M2.5 12A9.5 9.5 0 1 0 21.5 12A9.5 9.5 0 1 0 2.5 12Z"),
+    s(Ink::Line(1.5), "M2.500 12h19M12 2.500c5.500 6 5.500 13 0 19M12 2.500c-5.500 6-5.500 13 0 19"),
+];
+static WIFI: &[Shape] = &[
+    s(Ink::Line(1.5), "M3 9.500a13 13 0 0118 0M6.200 13a8.500 8.500 0 0111.600 0M9.300 16.300a4 4 0 015.400 0"),
+    s(Ink::Solid, "M10.6 19.5A1.4 1.4 0 1 0 13.4 19.5A1.4 1.4 0 1 0 10.6 19.5Z"),
+];
+static CLOCK: &[Shape] =
+    &[s(Ink::Tint, "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(1.5), "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(1.5), "M12 7v5l3.500 2")];
+static HOME: &[Shape] = &[s(Ink::Line(1.5), "M4 11l8-7 8 7v8.500H4z")];
+static CHEV: &[Shape] = &[s(Ink::Line(2.5), "M9 5l7 7-7 7")];
+static NOOB: &[Shape] = &[
+    s(Ink::Tint, "M3.5 13A8.5 8.5 0 1 0 20.5 13A8.5 8.5 0 1 0 3.5 13Z"),
+    s(Ink::Line(1.5), "M3.5 13A8.5 8.5 0 1 0 20.5 13A8.5 8.5 0 1 0 3.5 13Z"),
+    s(Ink::Line(1.5), "M12 4.500c-.3-2 2.600-2.600 2.600-.9"),
+    s(Ink::Solid, "M7.4 11.5A1.2 1.2 0 1 0 9.8 11.5A1.2 1.2 0 1 0 7.4 11.5Z"),
+    s(Ink::Solid, "M14.2 11.5A1.2 1.2 0 1 0 16.6 11.5A1.2 1.2 0 1 0 14.2 11.5Z"),
+    s(Ink::Solid, "M9 16.2A3 1.7 0 1 0 15 16.2A3 1.7 0 1 0 9 16.2Z"),
+    s(Ink::Line(1.5), "M10.3 18.7A1.7 1.7 0 1 0 13.7 18.7A1.7 1.7 0 1 0 10.3 18.7Z"),
+];
+static PLAYER: &[Shape] = &[
+    s(Ink::Tint, "M4 12.5A8 8 0 1 0 20 12.5A8 8 0 1 0 4 12.5Z"),
+    s(Ink::Line(1.5), "M4 12.5A8 8 0 1 0 20 12.5A8 8 0 1 0 4 12.5Z"),
+    s(Ink::Line(2.0), "M3.500 12.500a8.500 9.500 0 0117 0"),
+    s(Ink::Solid, "M3.5 10.8H3.9A1.7 1.7 0 0 1 5.6 12.5V15.1A1.7 1.7 0 0 1 3.9 16.8H3.5A1.7 1.7 0 0 1 1.8 15.1V12.5A1.7 1.7 0 0 1 3.5 10.8Z"),
+    s(Ink::Solid, "M20.1 10.8H20.5A1.7 1.7 0 0 1 22.2 12.5V15.1A1.7 1.7 0 0 1 20.5 16.8H20.1A1.7 1.7 0 0 1 18.4 15.1V12.5A1.7 1.7 0 0 1 20.1 10.8Z"),
+    s(Ink::Solid, "M8.1 11.7A1.2 1.2 0 1 0 10.5 11.7A1.2 1.2 0 1 0 8.1 11.7Z"),
+    s(Ink::Solid, "M13.5 11.7A1.2 1.2 0 1 0 15.9 11.7A1.2 1.2 0 1 0 13.5 11.7Z"),
+    s(Ink::Line(1.5), "M9 15.300c1.600 1.800 4.400 1.800 6 0M4.500 17c.8 3 3 4.300 6 4.500"),
+];
+static TRYHARD: &[Shape] = &[
+    s(Ink::Tint, "M2.5 13A8.5 8.5 0 1 0 19.5 13A8.5 8.5 0 1 0 2.5 13Z"),
+    s(Ink::Line(1.5), "M2.5 13A8.5 8.5 0 1 0 19.5 13A8.5 8.5 0 1 0 2.5 13Z"),
+    s(Ink::Solid, "M3 9.200c5-1.700 11-1.700 16 0l-.6-2.400c-4.700-1.600-10-1.600-14.800 0z"),
+    s(Ink::Line(1.5), "M19 8l3.300-2.500M19 8.500l3.300 1.200M7 11.300l2.800 1.400M15 11.300l-2.800 1.400"),
+    s(Ink::Line(1.5), "M8.3 15.3H13.7A1 1 0 0 1 14.7 16.3V17.5A1 1 0 0 1 13.7 18.5H8.3A1 1 0 0 1 7.3 17.5V16.3A1 1 0 0 1 8.3 15.3Z"),
+    s(Ink::Line(1.1), "M9.800 15.300v3.200M12.200 15.300v3.200"),
+    s(Ink::Solid, "M21.300 13c1.100 1.600 1.600 2.300 1.600 3.200a1.600 1.600 0 01-3.200 0c0-.9.500-1.600 1.600-3.200z"),
+];
+static NIGHTMARE: &[Shape] = &[
+    s(Ink::Tint, "M12 5c-4.700 0-7.800 3-7.800 7 0 2.600 1.300 4.400 3.300 5.500V21h9v-3.500c2-1.100 3.300-2.900 3.300-5.500 0-4-3.100-7-7.800-7z"),
+    s(
+        Ink::Line(1.5),
+        "M12 5c-4.700 0-7.800 3-7.800 7 0 2.600 1.300 4.400 3.300 5.500V21h9v-3.500c2-1.100 3.300-2.900 3.300-5.500 0-4-3.100-7-7.800-7zM10.500 18.500V21M13.500 18.500V21M6 7C3.500 6.500 2.500 4.500 2.800 2c1.300 2 3 2.700 5.500 3.200M18 7c2.500-.5 3.500-2.500 3.200-5-1.300 2-3 2.700-5.500 3.200",
+    ),
+    s(Ink::Solid, "M7 10.500l4 1.800c.1 1.700-.7 2.700-2 2.700s-2.200-1.400-2-4.500zM17 10.500l-4 1.800c-.1 1.700.7 2.700 2 2.700s2.200-1.400 2-4.500z"),
+];
+static PAST: &[Shape] = &[s(Ink::Line(1.5), "M3.500 12a8.500 8.500 0 102.700-6.200L3.500 8.300M3.500 3.500v4.800h4.800M12 7.500V12l3 2")];
+static SIZE: &[Shape] = &[s(Ink::Line(1.5), "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7")];
+static DROP: &[Shape] = &[
+    s(Ink::Line(1.5), "M12 3.500c4 4.700 6 7.700 6 10.500a6 6 0 01-12 0c0-2.800 2-5.800 6-10.500z"),
+    s(Ink::Tint, "M12 3.500c4 4.700 6 7.700 6 10.500a6 6 0 01-6 6z"),
+];
+static PIN: &[Shape] = &[s(Ink::Line(1.5), "M9 3.500h6l-1 6 3.500 3.500v2h-11v-2L10 9.500zM12 15v6")];
+static POWER: &[Shape] = &[s(Ink::Line(1.5), "M12 3v8.500M6.700 6.500a8 8 0 1010.600 0")];
+static INFO: &[Shape] = &[s(Ink::Line(1.5), "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(2.0), "M12 11v5.500M12 7.500v.1")];
+static QUIT: &[Shape] = &[s(Ink::Line(1.5), "M6 6l12 12M18 6L6 18")];
+static SUN: &[Shape] = &[
+    c(Ink::Solid, 0xffc24d, "M7.5 12A4.5 4.5 0 1 0 16.5 12A4.5 4.5 0 1 0 7.5 12Z"),
+    c(
+        Ink::Line(1.5),
+        0xffc24d,
+        "M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",
+    ),
+];
+static CLOUD: &[Shape] = &[c(Ink::Solid, 0xdfe6f5, "M7 18.500a4.500 4.500 0 01-.3-9 6 6 0 0111.300 1.200 4 4 0 01-.5 7.800z")];
+static RAIN: &[Shape] = &[
+    c(Ink::Solid, 0xc3cde2, "M7 14.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 7.200a3.700 3.700 0 01-.5 7.300z"),
+    c(Ink::Line(2.0), 0x58b8ff, "M8.500 17.500l-1 3M12.500 17.500l-1 3M16.500 17.500l-1 3"),
+];
+static MOON: &[Shape] = &[c(Ink::Solid, 0xdfe6f5, "M19.500 14.800a8 8 0 01-10.300-10.300 8 8 0 1010.300 10.300z")];
+static PARTLY: &[Shape] = &[
+    c(Ink::Solid, 0xffc24d, "M5 8.5A4 4 0 1 0 13 8.5A4 4 0 1 0 5 8.5Z"),
+    c(Ink::Line(1.5), 0xffc24d, "M9 1.800v1.400M2.300 8.500h1.400M4.300 3.800l1 1M13.700 3.800l-1 1"),
+    c(Ink::Solid, 0xdfe6f5, "M9 20a4 4 0 01-.3-8 5.400 5.400 0 0110.200 1.100 3.500 3.500 0 01-.4 6.900z"),
+];
+static SNOW: &[Shape] = &[
+    c(Ink::Solid, 0xc3cde2, "M7 14.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 7.200a3.700 3.700 0 01-.5 7.300z"),
+    c(Ink::Line(2.2), 0xffffff, "M8 18v.1M12 20.500v.1M16 18v.1M12 17.300v.1"),
+];
+static STORM: &[Shape] = &[
+    c(Ink::Solid, 0xaab4cc, "M7 14.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 7.200a3.700 3.700 0 01-.5 7.300z"),
+    c(Ink::Line(2.0), 0xffc24d, "M13 13l-3 4.500h3.500l-2.500 4"),
+];
+static FOG: &[Shape] = &[
+    c(Ink::Solid, 0xc3cde2, "M7 13.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 6.200a3.700 3.700 0 01-.5 7.300z"),
+    c(Ink::Line(1.8), 0x9aa6c0, "M5 17h14M7.500 20.500h9"),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Icon {
+    Cpu,
+    Ram,
+    Gpu,
+    Drive,
+    Net,
+    Wifi,
+    Clock,
+    Home,
+    Chev,
+    Noob,
+    Player,
+    Tryhard,
+    Nightmare,
+    Past,
+    Size,
+    Drop,
+    Pin,
+    Power,
+    Info,
+    Quit,
+    Sun,
+    Cloud,
+    Rain,
+    Moon,
+    Partly,
+    Snow,
+    Storm,
+    Fog,
+}
+
+impl Icon {
+    pub const COUNT: usize = 28;
+
+    #[cfg(test)]
+    pub const ALL: [Icon; Self::COUNT] = [
+        Icon::Cpu,
+        Icon::Ram,
+        Icon::Gpu,
+        Icon::Drive,
+        Icon::Net,
+        Icon::Wifi,
+        Icon::Clock,
+        Icon::Home,
+        Icon::Chev,
+        Icon::Noob,
+        Icon::Player,
+        Icon::Tryhard,
+        Icon::Nightmare,
+        Icon::Past,
+        Icon::Size,
+        Icon::Drop,
+        Icon::Pin,
+        Icon::Power,
+        Icon::Info,
+        Icon::Quit,
+        Icon::Sun,
+        Icon::Cloud,
+        Icon::Rain,
+        Icon::Moon,
+        Icon::Partly,
+        Icon::Snow,
+        Icon::Storm,
+        Icon::Fog,
+    ];
+
+    pub fn shapes(self) -> &'static [Shape] {
+        match self {
+            Icon::Cpu => CPU,
+            Icon::Ram => RAM,
+            Icon::Gpu => GPU,
+            Icon::Drive => D,
+            Icon::Net => NET,
+            Icon::Wifi => WIFI,
+            Icon::Clock => CLOCK,
+            Icon::Home => HOME,
+            Icon::Chev => CHEV,
+            Icon::Noob => NOOB,
+            Icon::Player => PLAYER,
+            Icon::Tryhard => TRYHARD,
+            Icon::Nightmare => NIGHTMARE,
+            Icon::Past => PAST,
+            Icon::Size => SIZE,
+            Icon::Drop => DROP,
+            Icon::Pin => PIN,
+            Icon::Power => POWER,
+            Icon::Info => INFO,
+            Icon::Quit => QUIT,
+            Icon::Sun => SUN,
+            Icon::Cloud => CLOUD,
+            Icon::Rain => RAIN,
+            Icon::Moon => MOON,
+            Icon::Partly => PARTLY,
+            Icon::Snow => SNOW,
+            Icon::Storm => STORM,
+            Icon::Fog => FOG,
+        }
+    }
+}

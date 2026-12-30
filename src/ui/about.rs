@@ -1,0 +1,92 @@
+//! The About window.
+
+use super::canvas::*;
+use super::text::Weight::*;
+use super::widgets::*;
+use tiny_skia::Pixmap;
+
+pub const WIDTH: f32 = 400.0;
+pub const HEIGHT: f32 = 276.2;
+pub const MARGIN: f32 = super::menu::MARGIN;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const DATE: &str = "30 December 2026";
+pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
+pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE.md";
+pub const WEATHER: &str = "https://open-meteo.com/";
+const LINK: Rgb = Rgb(0x42c6eb);
+
+/// Program version and system only: never names, addresses or networks.
+pub fn details(system: &str) -> String {
+    format!("CyberDash {VERSION} (64-bit)\r\n{DATE}\r\n{system}")
+}
+
+pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
+    let mut c = Canvas::new(art, WIDTH + 2.0 * MARGIN, HEIGHT + 2.0 * MARGIN, scale);
+    let mut widgets = Vec::new();
+    let area = Area::new(MARGIN, MARGIN, WIDTH, HEIGHT);
+    c.glow(area, 14.0, 34.0, 8.0, Rgb(0).alpha(0.6));
+    c.fill(area, 14.0, BACK);
+    c.outline(area, 14.0, 1.0, Rgb(0xffffff).alpha(0.14));
+    c.offset = (MARGIN, MARGIN);
+    logo(&mut c, 23.0, 23.0, 56.0);
+    c.text(&format!("CyberDash {VERSION} (64-bit)"), 95.0, 22.0, 19.0, Medium, BRIGHT);
+    c.text(DATE, 95.0, 48.7, 14.0, Regular, Rgb(0xb9b3d6));
+    c.text("Developed by Bobby Voychin", 95.0, 68.9, 14.0, Regular, Rgb(0xb9b3d6));
+    let rows = [
+        ("Website", "CyberDash on GitHub", Some(Action::Website)),
+        ("Licence", "Read the licence", Some(Action::Licence)),
+        ("System", system, None),
+        ("Settings", "Open the settings file", Some(Action::SettingsFile)),
+        ("Weather", "Open-Meteo.com", Some(Action::WeatherSource)),
+    ];
+    for (i, (name, value, action)) in rows.into_iter().enumerate() {
+        let y = 103.1 + i as f32 * 22.17;
+        c.text(name, 23.0, y, 14.0, Regular, DIM);
+        let value = c.art.fonts.fit(value, Regular, 14.0, WIDTH - 91.7 - 23.0);
+        let end = c.text(&value, 91.7, y, 14.0, Regular, if action.is_some() { LINK } else { BRIGHT });
+        if let Some(a) = action {
+            let thick = if hover_on == Some(&a) { 2.0 } else { 1.0 };
+            c.fill(Area::new(91.7, y + 15.0, end - 91.7, thick), 0.0, LINK);
+            widgets.push(Widget::new(a, Role::Link, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));
+        }
+    }
+    for (a, label, x, w) in [(Action::CopyDetails, "Copy details", 192.6, 109.6), (Action::Close, "Close", 310.2, 66.8)] {
+        let area = Area::new(x, 225.0, w, 30.2);
+        c.fill(area, 8.0, Rgb(0xffffff).alpha(if hover_on == Some(&a) { 0.18 } else { 0.09 }));
+        c.text(label, x + 16.0, 232.0, 14.0, Regular, BRIGHT);
+        widgets.push(Widget::new(a, Role::Button, label, area));
+    }
+    if let Some(w) = widgets.iter().find(|w| Some(&w.action) == focus) {
+        focus_ring(&mut c, w.area);
+    }
+    (c.finish(), widgets)
+}
+
+/// Same shapes as `assets/logo.svg`, on its grid of 512.
+pub fn logo(c: &mut Canvas, x: f32, y: f32, size: f32) {
+    let k = size / 512.0;
+    c.fill_gradient(Area::new(x, y, size, size), 116.0 * k, false, &[(0.0, Rgb(0x262040)), (1.0, Rgb(0x0f0c1c))]);
+    let stops = [(0.0, 0xf5a63c), (0.22, 0xc8d94a), (0.42, 0x46dc6e), (0.6, 0x42c6eb), (0.8, 0xa084ff), (1.0, 0xf264cc)];
+    // the open ring: 138 around (249, 256), from its upper to its lower right
+    let (cx, cy, r) = (249.0f32, 256.0f32, 138.0f32);
+    let from = (149.0f32 - cy).atan2(352.0 - cx);
+    let turn = std::f32::consts::TAU + 2.0 * from;
+    let points: Vec<(f32, f32)> = (0..=96)
+        .map(|i| {
+            let a = from - turn * i as f32 / 96.0;
+            (x + (cx + r * a.cos()) * k, y + (cy + r * a.sin()) * k)
+        })
+        .collect();
+    c.curve_down(&points, 58.0 * k, (y + 96.0 * k, y + 416.0 * k), &stops.map(|(at, c)| (at, Rgb(c))));
+    c.curve(&[(x + 262.0 * k, y + 256.0 * k), (x + 400.0 * k, y + 256.0 * k)], Rgb(0xffffff).into(), 50.0 * k, None, None);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn copied_details_hold_nothing_private() {
+        let d = super::details("Windows 11 Pro 26H2, 64-bit");
+        assert_eq!(d, "CyberDash 1.6.0 (64-bit)\r\n30 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
+    }
+}

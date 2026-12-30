@@ -1,0 +1,301 @@
+//! Takes the readings once a second, away from the windows, so nothing on the screen ever waits.
+
+mod apps;
+mod counters;
+mod cpu;
+mod drives;
+mod gpu;
+mod net;
+mod ram;
+
+use super::system::Clocks;
+use super::{WM_READINGS, WM_TOWNS, web};
+use crate::model::*;
+use crate::readings::{Readings, Weather, gigabytes};
+use crate::weather;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+/// What has to be measured. Hidden things are left out.
+#[derive(Clone, PartialEq, Default)]
+pub struct Want {
+    settings: Settings,
+    covered: bool,
+}
+
+impl Want {
+    pub fn from(settings: &Settings, covered: bool) -> Self {
+        Want { settings: settings.clone(), covered }
+    }
+
+    fn part(&self, s: Section, d: u8) -> bool {
+        !self.covered && self.settings.shows(s, d)
+    }
+
+    fn graph(&self, s: Section) -> bool {
+        self.settings.shows(s, part::GRAPH)
+    }
+
+    /// The main number is needed for the number, the bar, the colour of the icon and the graph.
+    fn main(&self, s: Section) -> bool {
+        self.graph(s) || (!self.covered && self.settings.has(s))
+    }
+}
+
+struct Shared {
+    want: Mutex<Want>,
+    now: Mutex<Readings>,
+    towns: Mutex<Option<Option<Vec<Town>>>>,
+    /// The last search; answers to older ones are dropped.
+    search: Mutex<String>,
+    weather: Arc<Online<Weather>>,
+    public_ip: Arc<Online<String>>,
+    wake: Condvar,
+    window: isize,
+}
+
+/// A thread that stopped halfway leaves its numbers behind; they are still usable.
+fn open<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    fn tell(&self, msg: u32) {
+        unsafe { _ = PostMessageW(Some(HWND(self.window as _)), msg, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub struct Reader(Arc<Shared>);
+
+impl Reader {
+    pub fn start(window: HWND) -> Self {
+        let shared = Arc::new(Shared {
+            want: Mutex::default(),
+            now: Mutex::default(),
+            towns: Mutex::default(),
+            search: Mutex::default(),
+            weather: Arc::default(),
+            public_ip: Arc::default(),
+            wake: Condvar::new(),
+            window: window.0 as isize,
+        });
+        Reader(shared)
+    }
+
+    /// Starts reading and waits a moment for the first numbers.
+    pub fn first(&self) -> Readings {
+        let shared = self.0.clone();
+        _ = std::thread::Builder::new().name("readings".into()).stack_size(256 * 1024).spawn(move || work(&shared));
+        let (now, _) =
+            self.0.wake.wait_timeout_while(open(&self.0.now), Duration::from_secs(2), |n| n.clock.date.is_empty()).unwrap_or_else(|e| e.into_inner());
+        now.clone()
+    }
+
+    pub fn want(&self, want: Want) {
+        *open(&self.0.want) = want;
+    }
+
+    pub fn latest(&self) -> Readings {
+        open(&self.0.now).clone()
+    }
+
+    pub fn find_town(&self, name: String) {
+        let shared = self.0.clone();
+        *open(&shared.search) = name.clone();
+        in_background(move || {
+            let found = web::get(weather::TOWN_HOST, &weather::town_path(&name)).and_then(|t| weather::read_towns(&t));
+            if *open(&shared.search) == name {
+                *open(&shared.towns) = Some(found);
+                shared.tell(WM_TOWNS);
+            }
+        });
+    }
+
+    /// The answer to the last search; nothing inside means it failed.
+    pub fn towns(&self) -> Option<Option<Vec<Town>>> {
+        open(&self.0.towns).take()
+    }
+}
+
+fn in_background(f: impl FnOnce() + Send + 'static) {
+    _ = std::thread::Builder::new().name("web".into()).stack_size(256 * 1024).spawn(f);
+}
+
+/// Something from the internet that is asked again now and then.
+struct Online<T> {
+    /// What it was asked for, such as the town, with the answer and its time.
+    answer: Mutex<Option<(String, T, Instant)>>,
+    busy: AtomicBool,
+}
+
+impl<T> Default for Online<T> {
+    fn default() -> Self {
+        Online { answer: Mutex::default(), busy: AtomicBool::new(false) }
+    }
+}
+
+/// When to ask again.
+#[derive(Default)]
+struct Due {
+    key: String,
+    next: Option<Instant>,
+}
+
+impl<T: Clone + Send + 'static> Online<T> {
+    /// The newest answer. Asks again when it is time to, without waiting for it.
+    /// Nothing goes online when `key` is empty.
+    fn read(self: &Arc<Self>, due: &mut Due, key: Option<String>, every: Duration, ask: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+        let Some(key) = key else {
+            *due = Due::default();
+            *open(&self.answer) = None;
+            return None;
+        };
+        let now = Instant::now();
+        if due.key != key {
+            *due = Due { key: key.clone(), next: None };
+        }
+        if due.next.is_none_or(|t| t <= now) && !self.busy.swap(true, Relaxed) {
+            // tried again after a minute; a good answer moves this further away
+            due.next = Some(now + Duration::from_secs(60));
+            let (me, key) = (self.clone(), key.clone());
+            in_background(move || {
+                if let Some(v) = ask() {
+                    *open(&me.answer) = Some((key, v, Instant::now()));
+                }
+                me.busy.store(false, Relaxed);
+            });
+        }
+        let answer = open(&self.answer);
+        // an old answer is better than none for a while, for example on a train
+        let (_, v, when) = answer.as_ref().filter(|(k, _, t)| *k == key && now.duration_since(*t) < every + OLD)?;
+        if now.duration_since(*when) < Duration::from_secs(60) {
+            due.next = Some(*when + every);
+        }
+        Some(v.clone())
+    }
+}
+
+const OLD: Duration = Duration::from_secs(2 * 3600);
+const WEATHER_EVERY: Duration = Duration::from_secs(30 * 60);
+const PUBLIC_IP_EVERY: Duration = Duration::from_secs(3600);
+/// Seconds between two looks at all running apps.
+const APPS_EVERY: u32 = 5;
+
+fn work(shared: &Shared) {
+    // the network name comes from a COM service
+    _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let mut clocks = Clocks::default();
+    let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
+    let (mut drives, mut apps) = (drives::Drives::default(), apps::Apps::default());
+    let (mut weather_due, mut ip_due) = (Due::default(), Due::default());
+    let mut fitted = None;
+    let mut tick = 0u32;
+    let mut next = Instant::now();
+    loop {
+        let want = open(&shared.want).clone();
+        let mut new = open(&shared.now).clone();
+        new.clock = clocks.read(want.settings.zone.as_ref().map(|z| z.id.as_str()));
+        if want.main(Section::Cpu) {
+            cpu.read(&want, &mut new.cpu);
+        }
+        if want.main(Section::Ram) {
+            ram::read(&mut new.ram);
+            if want.part(Section::Ram, part::THIRD) || want.part(Section::Ram, part::FOURTH) {
+                (new.ram.kind, new.ram.slots) = fitted.get_or_insert_with(ram::fitted).clone();
+            }
+        }
+        if want.main(Section::Gpu) {
+            gpu.read(&want, &mut new.gpu);
+        }
+        drives.read(&want, &mut new.drives);
+        if want.main(Section::Net) || want.settings.wants_public_ip() {
+            net.read(&want, &mut new.net);
+        }
+        let top = |s| want.part(s, part::SECOND);
+        if (top(Section::Cpu) || top(Section::Ram) || top(Section::Gpu)) && (tick < 3 || tick.is_multiple_of(APPS_EVERY)) {
+            apps.read();
+            let percent = |(name, v): (String, f32)| (name, format!("{}%", v.round()));
+            new.cpu.top = apps.most_cpu(cpu.threads()).map(percent);
+            new.ram.top = apps.most_ram().map(|(name, v)| (name, format!("{} GB", gigabytes(v))));
+            new.gpu.top = gpu.top(&apps).map(percent);
+        }
+
+        let town = want.settings.town.clone().filter(|_| want.settings.wants_weather());
+        let key = town.as_ref().map(weather::weather_path);
+        let path = key.clone().unwrap_or_default();
+        new.weather = shared.weather.read(&mut weather_due, key, WEATHER_EVERY, move || weather::read_weather(&web::get(weather::WEATHER_HOST, &path)?));
+        // asked again when the connection changes, since the address then changes too
+        let key = (want.settings.wants_public_ip() && new.net.link != Default::default()).then(|| net.changes.to_string());
+        new.net.public_ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
+
+        remember(&want, &mut new);
+        *open(&shared.now) = new;
+        shared.wake.notify_all();
+        shared.tell(WM_READINGS);
+        tick = tick.wrapping_add(1);
+        next += Duration::from_secs(1);
+        let now = Instant::now();
+        if next < now {
+            next = now; // after sleep, do not catch up on missed seconds
+        }
+        std::thread::sleep(next - now);
+    }
+}
+
+/// Adds this second to the graphs that are switched on.
+fn remember(want: &Want, new: &mut Readings) {
+    new.history.keep(|s| want.graph(s));
+    let mut lines = vec![
+        (Section::Cpu, new.cpu.used, None),
+        (Section::Ram, new.ram.used, None),
+        (Section::Gpu, new.gpu.used, None),
+        (Section::Net, new.net.down, new.net.up),
+    ];
+    lines.extend(new.drives.iter().map(|d| (Section::Drive(d.letter), d.read, d.write)));
+    for (s, first, second) in lines {
+        for (line, v) in [(false, first), (true, second)] {
+            if let Some(v) = v.filter(|_| want.graph(s)) {
+                new.history.add(s, line, v);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run with: cargo test --release timings -- --ignored --nocapture
+    #[test]
+    #[ignore = "prints how long each reading takes on this PC"]
+    fn timings() {
+        let mut s = Settings::default();
+        s.set_mode(Mode::Nightmare, &[Section::Cpu, Section::Ram, Section::Gpu, Section::Drive('C'), Section::Drive('D'), Section::Net]);
+        let want = Want::from(&s, false);
+        let mut r = Readings::default();
+        let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
+        let (mut drives, mut apps, mut clocks) = (drives::Drives::default(), apps::Apps::default(), Clocks::default());
+        for round in 0..12 {
+            let mut line = format!("{round:2}");
+            let mut time = |name: &str, f: &mut dyn FnMut()| {
+                let t = Instant::now();
+                f();
+                line += &format!("  {name} {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+            };
+            time("clock", &mut || r.clock = clocks.read(Some("FLE Standard Time")));
+            time("cpu", &mut || cpu.read(&want, &mut r.cpu));
+            time("ram", &mut || ram::read(&mut r.ram));
+            time("gpu", &mut || gpu.read(&want, &mut r.gpu));
+            time("drives", &mut || drives.read(&want, &mut r.drives));
+            time("net", &mut || net.read(&want, &mut r.net));
+            time("apps", &mut || apps.read());
+            time("graphs", &mut || remember(&want, &mut r));
+            println!("{line}");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+}

@@ -1,0 +1,11 @@
+//! CyberDash: a small, very light system dashboard for the desktop.
+
+pub mod json;
+pub mod model;
+pub mod readings;
+pub mod settings;
+pub mod ui;
+pub mod weather;
+
+#[cfg(windows)]
+pub mod win;

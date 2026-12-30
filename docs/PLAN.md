@@ -53,8 +53,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
   - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), always on top and start with the computer (both off by default). About and Quit.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
-- Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip; draw the glow once and reuse it, not every second. Red means 90% or more in every theme.
-- Town and second time zone: chosen in the menu, a box in the open Weather section and a list in the open Clock section. Not in the mock-up yet. Until a town is chosen, the weather place says "choose a town" and nothing goes online.
+- Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme.
+- Town and second time zone: chosen in the menu, a box in the open Weather section and a list in the open Clock section. Not in the mock-up. Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
 - Drives: one section for each built-in drive with a letter, found by itself. Leave out USB sticks, network drives and cloud drives such as Google Drive.
 - Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
   The menu says so in two places: the Weather line under Settings ("every 30 min, never when off", or "off, no updates"), and a sentence under the Weather section when it is open.
@@ -73,8 +73,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Tested on Windows 11 without admin rights: RAM type, speed and slots from the firmware table (`GetSystemFirmwareTable`, SMBIOS type 17, read once at start);
   drive read, write and activity from `IOCTL_DISK_PERFORMANCE`, also behind the AMD RAID driver.
   Drive activity is the share of time the drive had something to do: 100% minus its idle time (`IdleTime` over `QueryTime`). Same meaning as "Active time" in Task Manager; matched Windows' own counter within 0.1 in 16 samples, at low load.
-  Connection type and link speed: `GetIfEntry2` on the interface of the default route, still to test from Rust.
-- As few libraries as possible. Each one needs a reason.
+  Connection type and link speed: `GetIfEntry2` on the interface of the default route. Tested from Rust on Wi-Fi; wired still to try. The speed of a VPN link is made up by the VPN, so it is hidden.
+- As few libraries as possible. Each one needs a reason:
+  - `tiny-skia` draws the shapes; `ttf-parser` reads the letters from the bundled font; Microsoft's `windows` and `windows-core` call Windows.
+  - `winresource` puts the icon and version into the program file. It is used only while building.
+  - Written ourselves because they are small: the settings file, reading the replies from the internet (JSON), letter drawing, up and down arrows (the font has none). HTTPS uses WinHTTP, which is part of Windows.
+- Windows build: Microsoft's own compiler tools (`x86_64-pc-windows-msvc`), the usual choice, so what is tested is what ships.
+- Code: drawing, layout and settings in `src/ui`, `src/model.rs` and `src/settings.rs`, the same for every system. Everything for Windows is in `src/win`. `examples/picture.rs` draws the dashboard to a PNG for comparing with the mock-up.
 - Targets, to be measured: under 5 MB on disk, under 30 MB of RAM, close to 0% CPU. One update a second; no drawing when covered.
 
 ## Temperatures
@@ -146,6 +151,27 @@ No outside code is accepted without a written agreement, so the owner stays free
 ## Contact
 - No email address in the app, the README or the commits: public addresses get collected for spam and phishing.
 - Questions go to GitHub Issues. Security reports go through GitHub's private vulnerability reporting.
+
+## Small choices made while building (30 December 2026)
+- Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing.
+- Starting CyberDash a second time opens the menu of the running one.
+- Drives take turns with the drive colours of the theme. Network turns red at 90% of the link, like everything else.
+- When the two details of a line do not fit, the longer one is shortened. Pointing at it shows all of it.
+- A graphics card that rests below 0.1 GHz shows its speed in MHz ("12 MHz").
+- Weather that cannot be updated stays for up to 2 more hours, then goes. A failed request is tried again after a minute.
+- Windows' counters for the CPU speed take about 1.5 seconds to load the first time, so the speed appears a moment after the rest.
+- Weather icons for fog, snow, showers and thunder are added in the same style; the mock-up had only the common ones.
+- Screen readers: our own small part for Microsoft UI Automation. Each section is read as one sentence; every control in the menu can be used.
+- When a screen is unplugged the dashboard moves to one that is there, and goes back when it returns.
+
+## Measured
+On Windows 11, 8 cores, 30 December 2026, with the PC about half busy:
+| | Target | Measured |
+| --- | --- | --- |
+| Size on disk | under 5 MB | 2.1 MB |
+| Memory (Task Manager) | under 30 MB | 9 MB in Nightmare |
+| CPU, Nightmare, in view | close to 0% | 0.25% of the whole CPU (20 ms a second on one core) |
+| CPU, covered by a window | close to 0% | about 0.01% (0.8 ms a second, Player) |
 
 ## Known limits
 - Mac: live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.

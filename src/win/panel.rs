@@ -1,0 +1,471 @@
+//! The windows of the menu, the About box and the small hints.
+
+use super::spoken::Wish;
+use super::*;
+use crate::ui::about;
+use crate::ui::canvas::{Area, Art, Canvas, Rgb};
+use crate::ui::menu::{self, After, Menu};
+use crate::ui::text::Weight;
+use crate::ui::widgets::{self, Action, Move, Role, Widget};
+use tiny_skia::Pixmap;
+
+pub struct Panel {
+    pub hwnd: HWND,
+    surface: Surface,
+    kind: Kind,
+    /// Left top corner of the panel itself, without the room for its shadow.
+    at: (i32, i32),
+    scale: f32,
+    pressed: Option<Action>,
+    held: Option<(i32, i32)>,
+    tracking: bool,
+    spoken: spoken::Shared,
+}
+
+enum Kind {
+    Menu(Box<Menu>),
+    About { widgets: Vec<Widget>, hover: Option<Action>, focus: Option<Action> },
+}
+
+impl Drop for Panel {
+    fn drop(&mut self) {
+        unsafe { _ = DestroyWindow(self.hwnd) };
+    }
+}
+
+impl Panel {
+    fn new(kind: Kind, at: (i32, i32), title: PCWSTR, extra: WINDOW_EX_STYLE) -> Option<Self> {
+        let name = if matches!(kind, Kind::Menu(_)) { "CyberDash menu" } else { "About CyberDash" };
+        let hwnd = make_window(title, extra)?;
+        unsafe { _ = SetWindowPos(hwnd, None, at.0, at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
+        let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+        Some(Panel { hwnd, surface: Surface::new(), kind, at, scale, pressed: None, held: None, tracking: false, spoken: spoken::Spoken::new(hwnd, name) })
+    }
+
+    pub fn menu(&mut self) -> Option<&mut Menu> {
+        match &mut self.kind {
+            Kind::Menu(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// Mouse position in the sizes of the mock-up, inside the panel.
+    fn inside(&self, (x, y): (i32, i32)) -> (f32, f32) {
+        (x as f32 / self.scale - menu::MARGIN, y as f32 / self.scale - menu::MARGIN)
+    }
+
+    fn size(&self) -> (f32, f32) {
+        match &self.kind {
+            Kind::Menu(m) => (menu::WIDTH, m.seen),
+            Kind::About { .. } => (about::WIDTH, about::HEIGHT),
+        }
+    }
+
+    fn under(&self, x: f32, y: f32) -> Option<Action> {
+        match &self.kind {
+            Kind::Menu(m) => m.at(x, y).map(|w| w.action.clone()),
+            Kind::About { widgets, .. } => widgets.iter().find(|w| w.area.has(x, y)).map(|w| w.action.clone()),
+        }
+    }
+
+    fn widgets(&self) -> &[Widget] {
+        match &self.kind {
+            Kind::Menu(m) => &m.widgets,
+            Kind::About { widgets, .. } => widgets,
+        }
+    }
+
+    fn focus(&mut self) -> &mut Option<Action> {
+        match &mut self.kind {
+            Kind::Menu(m) => &mut m.focus,
+            Kind::About { focus, .. } => focus,
+        }
+    }
+
+    fn hover(&mut self) -> &mut Option<Action> {
+        match &mut self.kind {
+            Kind::Menu(m) => &mut m.hover,
+            Kind::About { hover, .. } => hover,
+        }
+    }
+}
+
+impl App {
+    pub fn open_menu(&mut self, at: (i32, i32)) {
+        self.close_menu();
+        let menu = Menu::new(system::starts_with_computer());
+        self.menu = Panel::new(Kind::Menu(Box::new(menu)), at, w!("CyberDash menu"), WS_EX_TOPMOST);
+        self.draw_menu();
+        self.show_panel(true);
+    }
+
+    fn show_panel(&self, menu: bool) {
+        if let Some(p) = if menu { &self.menu } else { &self.about } {
+            unsafe {
+                _ = ShowWindow(p.hwnd, SW_SHOW);
+                _ = SetForegroundWindow(p.hwnd);
+                _ = SetFocus(Some(p.hwnd));
+            }
+        }
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    pub fn draw_menu(&mut self) {
+        let Some(p) = &mut self.menu else { return };
+        let area = desktop::work_area(p.at);
+        let gap = (8.0 * p.scale) as i32;
+        let room = RECT { left: area.left + gap, top: area.top + gap, right: area.right - gap, bottom: area.bottom - gap };
+        let most = (room.bottom - room.top) as f32 / p.scale;
+        let sections = self.now.sections();
+        let Kind::Menu(m) = &mut p.kind else { return };
+        let picture = m.draw(&mut self.art, &self.settings, &sections, p.scale, most);
+        let size = ((menu::WIDTH * p.scale) as i32, (m.seen * p.scale) as i32);
+        let at = desktop::fit(p.at, size, room);
+        let margin = (menu::MARGIN * p.scale).round() as i32;
+        p.at.0 = at.0;
+        // only this drawing moves up; a shorter menu goes back to where it was opened
+        p.surface.show(p.hwnd, (at.0 - margin, at.1 - margin), &picture);
+        // in the menu, places are counted before scrolling
+        let corner = (at.0 as f32, at.1 as f32 - m.scroll * p.scale);
+        spoken::update(&p.spoken, &m.widgets, m.focus.as_ref(), corner, (menu::WIDTH, m.full), p.scale);
+    }
+
+    pub fn open_about(&mut self) {
+        let area = desktop::work_area(self.at);
+        let kind = Kind::About { widgets: Vec::new(), hover: None, focus: None };
+        let Some(mut p) = Panel::new(kind, (area.left, area.top), w!("About CyberDash"), WINDOW_EX_STYLE(0)) else { return };
+        let size = (about::WIDTH * p.scale, about::HEIGHT * p.scale);
+        p.at = ((area.left + area.right - size.0 as i32) / 2, (area.top + area.bottom - size.1 as i32) / 2);
+        self.about = Some(p);
+        self.draw_about();
+        self.show_panel(false);
+    }
+
+    fn draw_about(&mut self) {
+        let Some(p) = &mut self.about else { return };
+        let Kind::About { widgets, hover, focus } = &mut p.kind else { return };
+        let (picture, all) = about::draw(&mut self.art, &system::windows_name(), hover.as_ref(), focus.as_ref(), p.scale);
+        *widgets = all;
+        let margin = (menu::MARGIN * p.scale).round() as i32;
+        p.surface.show(p.hwnd, (p.at.0 - margin, p.at.1 - margin), &picture);
+        // the lines above the links are only drawn, so a screen reader gets them as one text
+        let words = format!("{}, Developed by Bobby Voychin", about::details(&system::windows_name()).replace("\r\n", ", "));
+        let mut spoken = vec![Widget::new(Action::About, Role::Text, words, Area::new(23.0, 22.0, about::WIDTH - 46.0, 66.0))];
+        spoken.extend_from_slice(widgets);
+        spoken::update(&p.spoken, &spoken, focus.as_ref(), (p.at.0 as f32, p.at.1 as f32), (about::WIDTH, about::HEIGHT), p.scale);
+    }
+
+    fn draw_panel(&mut self, menu: bool) {
+        if menu { self.draw_menu() } else { self.draw_about() }
+    }
+
+    fn panel(&mut self, menu: bool) -> Option<&mut Panel> {
+        if menu { self.menu.as_mut() } else { self.about.as_mut() }
+    }
+
+    pub fn panel_message(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        let menu = self.menu.as_ref().is_some_and(|p| p.hwnd == hwnd);
+        match msg {
+            WM_ACTIVATE if menu && w.0 & 0xffff == 0 => self.close_menu(),
+            WM_MOUSEMOVE => self.panel_moved(menu, point(l)),
+            WM_MOUSELEAVE => {
+                let p = self.panel(menu)?;
+                p.tracking = false;
+                if p.hover().take().is_some() {
+                    self.draw_panel(menu);
+                }
+            }
+            WM_LBUTTONDOWN => self.panel_pressed(menu, point(l)),
+            WM_LBUTTONUP => self.panel_released(menu, point(l)),
+            WM_RBUTTONDOWN if menu => {
+                let p = self.panel(menu)?;
+                let ((x, y), (pw, ph)) = (p.inside(point(l)), p.size());
+                if x < 0.0 || y < 0.0 || x > pw || y > ph {
+                    self.close_menu();
+                }
+            }
+            WM_MOUSEWHEEL => {
+                let turned = (w.0 >> 16) as i16 as f32 / 120.0;
+                if let Some(m) = self.panel(menu)?.menu() {
+                    let old = m.scroll;
+                    m.scroll = (m.scroll - turned * 60.0).clamp(0.0, (m.full - m.seen).max(0.0));
+                    if m.scroll != old {
+                        self.draw_menu();
+                    }
+                }
+            }
+            WM_KEYDOWN => return self.panel_key(menu, VIRTUAL_KEY(w.0 as u16)),
+            WM_CHAR => {
+                let c = char::from_u32(w.0 as u32).filter(|c| !c.is_control());
+                if let Some(c) = c {
+                    self.typed(Some(&c.to_string()));
+                }
+            }
+            WM_GETDLGCODE => return Some(LRESULT((DLGC_WANTALLKEYS | DLGC_WANTCHARS) as isize)),
+            WM_GETOBJECT => return spoken::answer(&self.panel(menu)?.spoken, w, l),
+            WM_SPOKEN => {
+                for wish in self.panel(menu)?.spoken.wishes() {
+                    self.grant(menu, wish);
+                }
+            }
+            WM_CLOSE => self.close_panel(menu),
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+
+    fn close_panel(&mut self, menu: bool) {
+        if menu {
+            self.close_menu();
+        } else {
+            self.about = None;
+        }
+    }
+
+    fn panel_moved(&mut self, menu: bool, at: (i32, i32)) {
+        let sections = self.now.sections();
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        if !p.tracking {
+            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: p.hwnd, dwHoverTime: 0 };
+            p.tracking = unsafe { TrackMouseEvent(&mut t) }.is_ok();
+        }
+        let (x, y) = p.inside(at);
+        if let Some((hx, hy)) = p.held {
+            let (px, py) = desktop::pointer();
+            p.at = (px - hx, py - hy);
+            self.draw_panel(menu);
+            return;
+        }
+        if let (Some(a), Kind::Menu(m)) = (p.pressed.clone(), &mut p.kind)
+            && m.drag(&a, x, y, &mut self.settings, &sections)
+        {
+            self.draw_menu();
+            self.changed();
+            return;
+        }
+        let under = p.under(x, y);
+        if *p.hover() != under {
+            let link = p.widgets().iter().any(|w| Some(&w.action) == under.as_ref() && w.role == Role::Link);
+            *p.hover() = under;
+            let shape = if link { IDC_HAND } else { IDC_ARROW };
+            unsafe { SetCursor(LoadCursorW(None, shape).ok()) };
+            self.draw_panel(menu);
+        }
+    }
+
+    fn panel_pressed(&mut self, menu: bool, at: (i32, i32)) {
+        let sections = self.now.sections();
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        let ((x, y), (pw, ph)) = (p.inside(at), p.size());
+        if x < 0.0 || y < 0.0 || x > pw || y > ph {
+            // a click on the shadow counts as a click beside the menu
+            if menu {
+                self.close_menu();
+            }
+            return;
+        }
+        unsafe { SetCapture(p.hwnd) };
+        p.pressed = p.under(x, y);
+        if p.pressed.is_none() && !menu {
+            let (px, py) = desktop::pointer();
+            p.held = Some((px - p.at.0, py - p.at.1));
+        }
+        let pressed = p.pressed.clone();
+        *p.focus() = pressed.clone();
+        if let Kind::Menu(m) = &mut p.kind {
+            m.keyboard = false;
+            if let Some(a) = &pressed
+                && m.drag(a, x, y, &mut self.settings, &sections)
+            {
+                self.changed();
+            }
+        }
+        self.draw_panel(menu);
+    }
+
+    fn panel_released(&mut self, menu: bool, at: (i32, i32)) {
+        unsafe { _ = ReleaseCapture() };
+        let Some(p) = self.panel(menu) else { return };
+        p.held = None;
+        let (x, y) = p.inside(at);
+        let pressed = p.pressed.take();
+        if let Some(a) = pressed.filter(|a| p.under(x, y).as_ref() == Some(a)) {
+            self.act(menu, &a);
+        }
+    }
+
+    pub fn act(&mut self, menu: bool, a: &Action) {
+        if !menu {
+            return self.act_about(a);
+        }
+        let sections = self.now.sections();
+        let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
+        if matches!(a, Action::TownBox | Action::ZoneBox | Action::ColourCode) {
+            m.focus = Some(a.clone());
+        }
+        match m.act(a, &mut self.settings, &sections) {
+            After::Changed => self.changed(),
+            After::Redraw => {}
+            After::FindTown(name) => self.reader.find_town(name),
+            After::StartWithComputer(on) => {
+                if !system::start_with_computer(on) {
+                    m.start_with_computer = !on;
+                }
+            }
+            After::About => {
+                self.close_menu();
+                return self.open_about();
+            }
+            After::Quit => return self.quit(),
+        }
+        self.draw_menu();
+    }
+
+    /// Does what a screen reader asked for.
+    fn grant(&mut self, menu: bool, wish: Wish) {
+        let sections = self.now.sections();
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        match wish {
+            Wish::Press(a) => return self.act(menu, &a),
+            Wish::Focus(a) => {
+                *p.focus() = Some(a);
+                if let Some(m) = p.menu() {
+                    m.keyboard = true;
+                    m.reveal();
+                }
+            }
+            Wish::Text(a, text) => {
+                let Some(m) = p.menu() else { return };
+                m.focus = Some(a);
+                for _ in 0..128 {
+                    m.write(None, &mut self.settings, &sections);
+                }
+                return self.typed(Some(&text));
+            }
+            Wish::Number(a, to) => {
+                let Some(m) = p.menu().filter(|_| a == Action::Transparency) else { return };
+                for _ in 0..20 {
+                    let off = to - self.settings.clear as f64;
+                    if off.abs() < 2.5 || !m.nudge(&a, off > 0.0, &mut self.settings, &sections) {
+                        break;
+                    }
+                }
+                self.changed();
+            }
+        }
+        self.draw_panel(menu);
+    }
+
+    fn act_about(&mut self, a: &Action) {
+        match a {
+            Action::Website => system::open(about::WEBSITE),
+            Action::Licence => system::open(about::LICENCE),
+            Action::WeatherSource => system::open(about::WEATHER),
+            Action::SettingsFile => {
+                self.unsaved |= !self.path.exists();
+                self.save();
+                system::open(&self.path.to_string_lossy());
+            }
+            Action::CopyDetails => system::copy(&about::details(&system::windows_name())),
+            Action::Close => self.about = None,
+            _ => {}
+        }
+    }
+
+    /// Text for the box that has the focus, or nothing to remove the last letter.
+    fn typed(&mut self, text: Option<&str>) {
+        let sections = self.now.sections();
+        let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
+        if !m.is_typing() {
+            return;
+        }
+        let changed = m.write(text, &mut self.settings, &sections);
+        if m.focus == Some(Action::ZoneBox) {
+            if self.zones.is_empty() {
+                self.zones = system::cities();
+            }
+            m.zones = system::find_cities(&self.zones, &m.zone_text);
+        }
+        if changed {
+            self.changed();
+        }
+        self.draw_menu();
+    }
+
+    fn panel_key(&mut self, menu: bool, key: VIRTUAL_KEY) -> Option<LRESULT> {
+        let sections = self.now.sections();
+        let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        let p = if menu { self.menu.as_mut()? } else { self.about.as_mut()? };
+        let focus = p.focus().clone();
+        let typing = p.menu().is_some_and(Menu::is_typing);
+        let role = focus.as_ref().and_then(|f| p.widgets().iter().find(|w| w.action == *f)).map(|w| w.role);
+        let next = match key {
+            VK_ESCAPE => {
+                self.close_panel(menu);
+                return Some(LRESULT(0));
+            }
+            VK_TAB => widgets::tab(p.widgets(), focus.as_ref(), if held(VK_SHIFT) { Move::Back } else { Move::Next }),
+            VK_LEFT | VK_RIGHT if role == Some(Role::Slider) => {
+                let f = focus?;
+                if let Kind::Menu(m) = &mut p.kind
+                    && m.nudge(&f, key == VK_RIGHT, &mut self.settings, &sections)
+                {
+                    self.changed();
+                    self.draw_menu();
+                }
+                return Some(LRESULT(0));
+            }
+            VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT if !(typing && matches!(key, VK_LEFT | VK_RIGHT)) => {
+                let way = if matches!(key, VK_DOWN | VK_RIGHT) { Move::Next } else { Move::Back };
+                match &focus {
+                    Some(f) => widgets::arrow(p.widgets(), f, way),
+                    None => widgets::tab(p.widgets(), None, way),
+                }
+            }
+            VK_BACK if typing => {
+                self.typed(None);
+                return Some(LRESULT(0));
+            }
+            VK_V if typing && held(VK_CONTROL) => {
+                if let Some(text) = system::paste() {
+                    self.typed(Some(&text));
+                }
+                return Some(LRESULT(0));
+            }
+            VK_RETURN | VK_SPACE if !(typing && key == VK_SPACE) => {
+                let a = match focus? {
+                    Action::TownBox => match p.menu().map(|m| m.towns.is_empty()) {
+                        Some(false) => Action::Town(0),
+                        _ => Action::FindTown,
+                    },
+                    Action::ZoneBox => Action::Zone(0),
+                    other => other,
+                };
+                self.act(menu, &a);
+                return Some(LRESULT(0));
+            }
+            _ => return None,
+        };
+        *p.focus() = next;
+        if let Some(m) = p.menu() {
+            m.keyboard = true;
+            m.reveal();
+        }
+        self.draw_panel(menu);
+        Some(LRESULT(0))
+    }
+}
+
+/// A small box with one line of text.
+pub fn tip(art: &mut Art, text: &str, scale: f32) -> Pixmap {
+    let w = art.fonts.width(text, Weight::Regular, 12.0) + 20.0;
+    let mut c = Canvas::new(art, w, 26.0, scale);
+    let area = Area::new(0.0, 0.0, w, 26.0);
+    c.fill(area, 8.0, widgets::BACK);
+    c.outline(area, 8.0, 1.0, Rgb(0xffffff).alpha(0.2));
+    c.text(text, 10.0, 6.0, 12.0, Weight::Regular, widgets::BRIGHT);
+    c.finish()
+}

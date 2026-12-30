@@ -1,0 +1,412 @@
+//! The Windows side: windows on the screen, mouse and keyboard, the tray icon and starting up.
+
+mod desktop;
+mod panel;
+mod reader;
+mod spoken;
+mod surface;
+mod system;
+mod tray;
+mod web;
+
+use crate::model::Settings;
+use crate::readings::Readings;
+use crate::settings;
+use crate::ui::canvas::Art;
+use crate::ui::dash;
+use panel::Panel;
+use reader::{Reader, Want};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use surface::Surface;
+use windows::Win32::Foundation::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::NIN_SELECT;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{PCWSTR, w};
+
+/// New numbers are ready.
+const WM_READINGS: u32 = WM_APP + 1;
+/// The tray icon was used.
+const WM_TRAY: u32 = WM_APP + 2;
+/// Towns were found, or not.
+const WM_TOWNS: u32 = WM_APP + 3;
+/// CyberDash was started a second time.
+const WM_AGAIN: u32 = WM_APP + 4;
+/// A screen reader wants something done.
+const WM_SPOKEN: u32 = WM_APP + 5;
+
+const TIMER_HINT: usize = 1;
+const TIMER_DESKTOP: usize = 2;
+const TIMER_SAVE: usize = 3;
+
+const CLASS: PCWSTR = w!("CyberDash");
+/// Space kept to the edge of the screen on the first start.
+const EDGE: i32 = 24;
+
+/// The dashboard stays under other windows, except when always on top or when the desktop is shown.
+static FLOATS: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+pub fn run() {
+    let mut path = None;
+    let mut args = std::env::args_os().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--settings" {
+            path = args.next().map(PathBuf::from);
+        }
+    }
+    unsafe {
+        // a separate settings file means a separate copy, for trying things out
+        if path.is_none() {
+            let only = CreateMutexW(None, false, w!("Local\\CyberDash"));
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                if let Ok(first) = FindWindowW(CLASS, w!("CyberDash")) {
+                    _ = AllowSetForegroundWindow(ASFW_ANY);
+                    _ = PostMessageW(Some(first), WM_AGAIN, WPARAM(0), LPARAM(0));
+                }
+                return;
+            }
+            std::mem::forget(only);
+        }
+        let Some(path) = path.or_else(system::settings_path) else { return };
+        let Ok(module) = GetModuleHandleW(None) else { return };
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(on_message),
+            hInstance: module.into(),
+            lpszClassName: CLASS,
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hIcon: LoadIconW(Some(module.into()), PCWSTR(1 as _)).unwrap_or_default(),
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        let settings = settings::load(&path);
+        FLOATS.store(settings.on_top, Relaxed);
+        let Some(window) = make_window(w!("CyberDash"), WS_EX_NOACTIVATE) else { return };
+        APP.with(|a| *a.borrow_mut() = Some(App::new(window, settings, path)));
+        with_app(|app| app.start());
+
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        with_app(|app| app.save());
+        APP.with(|a| *a.borrow_mut() = None);
+    }
+}
+
+fn make_window(title: PCWSTR, extra: WINDOW_EX_STYLE) -> Option<HWND> {
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | extra, CLASS, title, WS_POPUP, 0, 0, 0, 0, None, None, Some(module.into()), None).ok()
+    }
+}
+
+/// Nothing happens when a message arrives while another one is still being handled.
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
+}
+
+extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == WM_WINDOWPOSCHANGING && !FLOATS.load(Relaxed) {
+        // keep the dashboard on the desktop, whatever is clicked
+        let is_dash = with_app(|a| a.dash == hwnd);
+        if is_dash == Some(true) {
+            let pos = unsafe { &mut *(l.0 as *mut WINDOWPOS) };
+            pos.hwndInsertAfter = HWND_BOTTOM;
+            pos.flags &= !SWP_NOZORDER;
+        }
+    }
+    let done = with_app(|app| app.message(hwnd, msg, w, l)).flatten();
+    done.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, w, l) })
+}
+
+fn point(l: LPARAM) -> (i32, i32) {
+    (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32)
+}
+
+struct App {
+    art: Art,
+    settings: Settings,
+    path: PathBuf,
+    unsaved: bool,
+    now: Readings,
+    reader: Reader,
+    dash: HWND,
+    surface: Surface,
+    at: (i32, i32),
+    size: (i32, i32),
+    scale: f32,
+    hints: Vec<dash::Hint>,
+    spoken: spoken::Shared,
+    /// Where the dashboard was taken hold of.
+    held: Option<(i32, i32)>,
+    pointer: Option<(f32, f32)>,
+    tip: Option<(HWND, Surface)>,
+    menu: Option<Panel>,
+    about: Option<Panel>,
+    zones: Vec<crate::model::Zone>,
+    tray: tray::Tray,
+    covered: bool,
+}
+
+impl App {
+    fn new(dash: HWND, settings: Settings, path: PathBuf) -> Self {
+        App {
+            art: Art::new(),
+            reader: Reader::start(dash),
+            settings,
+            path,
+            unsaved: false,
+            now: Readings::default(),
+            dash,
+            surface: Surface::new(),
+            at: (0, 0),
+            size: (0, 0),
+            scale: 1.0,
+            hints: Vec::new(),
+            spoken: spoken::Spoken::new(dash, "CyberDash"),
+            held: None,
+            pointer: None,
+            tip: None,
+            menu: None,
+            about: None,
+            zones: Vec::new(),
+            tray: tray::Tray::new(dash),
+            covered: false,
+        }
+    }
+
+    fn start(&mut self) {
+        self.tell_reader();
+        self.now = self.reader.first();
+        let start = self.settings.place.unwrap_or_else(|| {
+            let area = desktop::work_area((0, 0));
+            (area.right - EDGE, area.top + EDGE)
+        });
+        self.at = start;
+        // moves it to its screen first, so the size of that screen is used
+        unsafe { _ = SetWindowPos(self.dash, None, start.0, start.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
+        self.draw();
+        if self.settings.place.is_none() {
+            self.at.0 = start.0 - self.size.0;
+            self.draw();
+        }
+        unsafe { _ = ShowWindow(self.dash, SW_SHOWNOACTIVATE) };
+        self.layer();
+        self.tray.add();
+        desktop::watch();
+    }
+
+    fn save(&mut self) {
+        if std::mem::take(&mut self.unsaved) {
+            _ = settings::save(&self.path, &self.settings);
+        }
+    }
+
+    /// Saves in a moment, so dragging a slider does not write the file every time.
+    fn save_soon(&mut self) {
+        self.unsaved = true;
+        unsafe { SetTimer(Some(self.dash), TIMER_SAVE, 800, None) };
+    }
+
+    fn tell_reader(&self) {
+        self.reader.want(Want::from(&self.settings, self.covered));
+    }
+
+    fn draw(&mut self) {
+        let dpi = unsafe { GetDpiForWindow(self.dash) }.max(96);
+        self.scale = dpi as f32 / 96.0 * self.settings.size.scale();
+        let picture = dash::draw(&mut self.art, &self.settings, &self.now, self.scale);
+        self.hints = picture.hints;
+        self.size = (picture.pixmap.width() as i32, picture.pixmap.height() as i32);
+        self.at = desktop::keep_visible(self.at, self.size);
+        self.surface.show(self.dash, self.at, &picture.pixmap);
+        let (at, size) = ((self.at.0 as f32, self.at.1 as f32), (self.size.0 as f32 / self.scale, self.size.1 as f32 / self.scale));
+        spoken::update(&self.spoken, &picture.words, None, at, size, self.scale);
+    }
+
+    /// Puts the dashboard on top or under everything else.
+    fn layer(&mut self) {
+        let floats = self.settings.on_top || desktop::is_shown();
+        FLOATS.store(floats, Relaxed);
+        let after = if floats { HWND_TOPMOST } else { HWND_BOTTOM };
+        unsafe {
+            if !floats {
+                _ = SetWindowPos(self.dash, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+            }
+            _ = SetWindowPos(self.dash, Some(after), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
+
+    fn changed(&mut self) {
+        self.tell_reader();
+        self.layer();
+        self.draw();
+        self.save_soon();
+    }
+
+    fn message(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        if self.menu.as_ref().is_some_and(|p| p.hwnd == hwnd) || self.about.as_ref().is_some_and(|p| p.hwnd == hwnd) {
+            return self.panel_message(hwnd, msg, w, l);
+        }
+        if hwnd != self.dash {
+            return None;
+        }
+        match msg {
+            WM_READINGS => {
+                self.new_readings();
+            }
+            WM_LBUTTONDOWN => {
+                self.hide_tip();
+                self.close_menu();
+                self.held = Some(point(l));
+                unsafe { SetCapture(hwnd) };
+            }
+            WM_MOUSEMOVE => self.moved(point(l)),
+            WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                if self.held.take().is_some() {
+                    unsafe { _ = ReleaseCapture() };
+                    self.settings.place = Some(self.at);
+                    self.draw(); // the new screen may have another scale
+                    self.save_soon();
+                }
+            }
+            WM_MOUSELEAVE => {
+                self.pointer = None;
+                self.hide_tip();
+            }
+            WM_RBUTTONUP => {
+                self.hide_tip();
+                self.open_menu(desktop::pointer());
+            }
+            WM_GETOBJECT => return spoken::answer(&self.spoken, w, l),
+            WM_AGAIN => self.open_menu(desktop::pointer()),
+            WM_TRAY => match l.0 as u32 & 0xffff {
+                WM_CONTEXTMENU | NIN_SELECT | tray::NIN_KEYSELECT => {
+                    let (x, y) = (w.0 as i16 as i32, (w.0 >> 16) as i16 as i32);
+                    self.open_menu((x, y));
+                }
+                _ => {}
+            },
+            WM_TOWNS => {
+                if let (Some(found), Some(menu)) = (self.reader.towns(), self.menu.as_mut().and_then(Panel::menu)) {
+                    menu.town_note = match &found {
+                        None => "No answer. Is the internet on?",
+                        Some(t) if t.is_empty() => "Nothing found with that name.",
+                        _ => "",
+                    };
+                    menu.towns = found.unwrap_or_default();
+                    self.draw_menu();
+                }
+            }
+            WM_TIMER => match w.0 {
+                TIMER_HINT => {
+                    unsafe { _ = KillTimer(Some(hwnd), TIMER_HINT) };
+                    self.show_tip();
+                }
+                TIMER_DESKTOP => {
+                    unsafe { _ = KillTimer(Some(hwnd), TIMER_DESKTOP) };
+                    self.layer();
+                }
+                TIMER_SAVE => {
+                    unsafe { _ = KillTimer(Some(hwnd), TIMER_SAVE) };
+                    self.save();
+                }
+                _ => return None,
+            },
+            WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+                // back to its own place when that screen is there again
+                self.at = self.settings.place.unwrap_or(self.at);
+                self.draw();
+                return None;
+            }
+            WM_ENDSESSION => self.save(),
+            WM_DESTROY => {
+                self.tray.remove();
+                unsafe { PostQuitMessage(0) };
+            }
+            _ if msg == self.tray.restarted => self.tray.add(),
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+
+    fn new_readings(&mut self) {
+        let covered = desktop::is_covered(self.dash);
+        if covered != self.covered {
+            self.covered = covered;
+            self.tell_reader();
+        }
+        let now = self.reader.latest();
+        // new drives or a first reading change the menu too
+        let menu_changes = self.menu.is_some() && now.sections() != self.now.sections();
+        let same = now == self.now;
+        self.now = now;
+        if !covered && !same && self.held.is_none() {
+            self.draw();
+        }
+        if menu_changes {
+            self.draw_menu();
+        }
+    }
+
+    fn moved(&mut self, (x, y): (i32, i32)) {
+        if let Some((hx, hy)) = self.held {
+            let (px, py) = desktop::pointer();
+            self.at = desktop::keep_visible((px - hx, py - hy), self.size);
+            unsafe { _ = SetWindowPos(self.dash, None, self.at.0, self.at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
+            return;
+        }
+        if self.pointer.is_none() {
+            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.dash, dwHoverTime: 0 };
+            unsafe { _ = TrackMouseEvent(&mut t) };
+        }
+        let at = (x as f32 / self.scale, y as f32 / self.scale);
+        if self.pointer != Some(at) {
+            self.pointer = Some(at);
+            self.hide_tip();
+            if self.hints.iter().any(|h| h.area.has(at.0, at.1)) {
+                unsafe { SetTimer(Some(self.dash), TIMER_HINT, 450, None) };
+            }
+        }
+    }
+
+    fn hide_tip(&mut self) {
+        if let Some((hwnd, _)) = self.tip.take() {
+            unsafe { _ = DestroyWindow(hwnd) };
+        }
+        unsafe { _ = KillTimer(Some(self.dash), TIMER_HINT) };
+    }
+
+    fn show_tip(&mut self) {
+        let Some((x, y)) = self.pointer else { return };
+        let Some(text) = self.hints.iter().find(|h| h.area.has(x, y)).map(|h| h.text.clone()) else { return };
+        let Some(hwnd) = make_window(w!("CyberDash hint"), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST) else { return };
+        let scale = unsafe { GetDpiForWindow(self.dash) }.max(96) as f32 / 96.0;
+        let picture = panel::tip(&mut self.art, &text, scale);
+        let (px, py) = desktop::pointer();
+        let size = (picture.width() as i32, picture.height() as i32);
+        let at = desktop::keep_visible((px, py + (20.0 * scale) as i32), size);
+        let mut surface = Surface::new();
+        surface.show(hwnd, at, &picture);
+        unsafe { _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        self.tip = Some((hwnd, surface));
+    }
+
+    fn quit(&mut self) {
+        self.close_menu();
+        self.save();
+        self.tray.remove();
+        unsafe { PostQuitMessage(0) };
+    }
+}
