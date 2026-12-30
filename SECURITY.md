@@ -118,10 +118,10 @@ CyberDash is new and not signed: a certificate costs money every year and this a
 | --- | --- | --- | --- |
 | **SmartScreen** | "Windows protected your PC" | [Windows does not know this file yet](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation). Without a signature, every new version starts from zero. | If the checksum is right: **More info**, then **Run anyway**. A PC run by a company may not offer that. |
 | **Smart App Control**, on some Windows 11 PCs | The app is blocked, with no button to go on | It allows only apps that are signed or that Microsoft knows. | [There is no way to let one app through](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions), so CyberDash cannot run there for now. Do not switch the protection off for it. |
-| **Your antivirus** | The file is held back, removed or reported | It can be a false alarm: the files are new and unsigned, and the one for the CPU temperature brings a driver and a service. | Leave the file where the antivirus put it. Do not switch the antivirus off or add an exception. Write to cyberdash@voychin.pro with the name of the warning and the checksum you got. |
+| **Your antivirus** | The file is held back, removed or reported | It can be a false alarm: both installers are new and unsigned, and some scanners distrust that alone. | Leave the file where the antivirus put it. Do not switch the antivirus off or add an exception. Write to cyberdash@voychin.pro with the name of the warning and the checksum you got. |
 | **A game's anti-cheat** | The game does not start, or names PawnIO | Such tools can refuse drivers. FACEIT [refused older versions of PawnIO](https://github.com/namazso/PawnIO.Setup/issues/1); its maker says this is solved since 2.1.0, and CyberDash brings 2.2.0. We have not tested it with games. | [Remove the CPU temperature part](#cpu-temperature). The rest keeps working. |
 
-We have not tested which antivirus programs accept CyberDash, so we make no promise about it.
+On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the two installers of version 1.6.2, with and without the driver, and 1 flagged the package for the Microsoft Store. Results change with every version and every day, so we make no promise about which antivirus programs accept CyberDash.
 
 ## Checking your download
 

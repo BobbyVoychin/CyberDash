@@ -176,6 +176,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - CPU on Windows: nothing in Windows gives this to an ordinary app; it takes a signed driver.
   - **A separate download** (30 December 2026), `CyberDash-CPU-temperature-<its version>.exe`. It asks for admin rights once. The app itself holds no driver, so it can be in the Microsoft Store.
   - This replaces two decisions: one installer with a tick box for it, and "the user must never have to install another app for it". The reason is what VirusTotal said on 30 December 2026: the 1.6.1 installer, which held the other one inside, was flagged by 3 of 63 scanners, Microsoft's among them (`Trojan:Win32/Wacatac.B!ml`). Its parts alone: the app 1 of 69, the installer for the temperature 3 of 68, PawnIO's own 0 of 69, and Microsoft's scanner found nothing in any of them. Our reading, not proven: an unsigned installer inside an unsigned installer looks like a trick.
+  - **Result of the split** (VirusTotal, 30 December 2026, files of 1.6.2 built on the owner's PC): Microsoft's scanner finds nothing in any of the three.
+    | File | Flagged by |
+    | --- | --- |
+    | Package for the Store | 1 of 67: Bkav. Three of the four below cannot read this kind of file |
+    | Ordinary installer, no driver inside | 4 of 69: Arctic Wolf, DeepInstinct, SecureAge, Skyhigh |
+    | Installer for the CPU temperature | 4 of 68: the same four |
+  - The same four flag both installers, with and without the driver, and the app on its own (1.6.1) was flagged by Bkav alone. That points at the unsigned installer around the files, not at the driver. Not proven: no signed installer was tried. So the docs do not blame the driver for virus alarms.
   - The packaged app wakes the helper and reads its number like any other program: tried on 30 December 2026.
   - **No link to it in the app.** The Store allows add-ons, "excluding non-Microsoft drivers or NT services" (policy 10.1.5), and no app that depends on one (10.2.4). Without it the temperature is simply not there, so CyberDash does not depend on it. Only the README explains it.
   - What the README has to say about it: one admin prompt; SmartScreen and Smart App Control, while it is unsigned; a few virus scanners; some anti-cheat tools.

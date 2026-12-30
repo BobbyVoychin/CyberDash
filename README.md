@@ -60,7 +60,7 @@ Everything else works without this. Windows gives the temperature of the process
 Know this first:
 
 - **Windows may warn you**, as the file is not signed. A PC with Smart App Control on does not allow it at all.
-- **A few virus scanners may complain** about it, because it brings a driver.
+- **A few virus scanners may complain** about it, as about the ordinary installer: both are new and unsigned.
 - **Some games may refuse the driver.** FACEIT has blocked older versions of it.
 
 [What it does, its risk and how to remove it](SECURITY.md#cpu-temperature). The graphics card and drives need none of this.
@@ -95,7 +95,7 @@ Covered by another window, it hardly works at all.
 **Is it free?** Yes, for everyone, at home and at work. It is open source: you may also change it and share it, under the [terms of the GPL](#licence).
 
 
-**Why does Windows, my antivirus or a game complain?** CyberDash is new and unsigned, and the part for the CPU temperature has a driver, which some game anti-cheat tools have refused. A warning is a reason to check the file, not to ignore it. [What each one means and what to do](SECURITY.md#why-you-may-see-a-warning).
+**Why does Windows, my antivirus or a game complain?** CyberDash is new and its installers are unsigned, and a few virus scanners distrust that. The driver for the CPU temperature is another matter: some game anti-cheat tools have refused it. A warning is a reason to check the file, not to ignore it. [What each one means and what to do](SECURITY.md#why-you-may-see-a-warning).
 
 **Does it work on Windows 10 or a Mac?** No, it is for Windows 11.
 

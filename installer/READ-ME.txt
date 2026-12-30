@@ -40,9 +40,9 @@ Smart App Control blocks it
   Please do not switch this protection off for it.
 
 Your antivirus stops it
-  It can be a false alarm: the files are new and unsigned, and the one for the
-  CPU temperature brings a driver and a service. Leave the file where the
-  antivirus put it, and do not switch the antivirus off or add an exception.
+  It can be a false alarm: both installers are new and unsigned, and some
+  scanners distrust that alone. Leave the file where the antivirus put it, and
+  do not switch the antivirus off or add an exception.
   Write to us with the name of the warning and the checksum you got.
 
 A game or its anti-cheat complains
