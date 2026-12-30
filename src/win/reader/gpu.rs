@@ -3,7 +3,7 @@
 use super::Want;
 use super::apps::{Apps, nice_name, two_most};
 use super::counters::Counters;
-use crate::model::{Section, part};
+use crate::model::{Section, part, plain};
 use crate::readings::{self, Limits, Temperature};
 use std::collections::HashMap;
 use windows::Wdk::Graphics::Direct3D::*;
@@ -139,7 +139,7 @@ impl Gpu {
 /// "AMD Radeon RX 5700 XT" is long; the maker is clear without its name.
 fn card_name(wide: &[u16]) -> String {
     let n = wide.iter().position(|c| *c == 0).unwrap_or(wide.len());
-    let name = String::from_utf16_lossy(&wide[..n]).replace("(R)", "").replace("(TM)", "");
+    let name = plain(&String::from_utf16_lossy(&wide[..n])).replace("(R)", "").replace("(TM)", "");
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let short = name.trim_start_matches("AMD ").trim_start_matches("NVIDIA ").trim_start_matches("Intel ");
     short.trim_end_matches(" Graphics").to_string()

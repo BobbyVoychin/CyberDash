@@ -2,7 +2,7 @@
 
 use crate::model::Zone;
 use crate::readings::{Clock, Time};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -198,8 +198,29 @@ pub fn windows_name() -> String {
     format!("{name} {}, 64-bit", read(w!("DisplayVersion"))).replace(" ,", ",")
 }
 
-/// Opens a page or a file with the user's own program for it.
-pub fn open(what: &str) {
+/// Opens one of our own pages. The address is written in the program itself, never made from
+/// something read or typed.
+pub fn open_page(address: &'static str) {
+    if address.starts_with("https://") {
+        open(address);
+    }
+}
+
+/// Starts an email in the user's own program.
+pub fn write_mail(link: &str) {
+    if link.starts_with("mailto:") {
+        open(link);
+    }
+}
+
+/// Opens the settings file, and only if it is a text file.
+pub fn open_text(file: &Path) {
+    if file.is_file() && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) {
+        open(&file.to_string_lossy());
+    }
+}
+
+fn open(what: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) };
 }
 

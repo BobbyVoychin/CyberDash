@@ -1,7 +1,7 @@
 //! The network adapters of this PC: kind, name, speed, address and whether they reach the internet.
 
 use super::Want;
-use crate::model::{Section, part};
+use crate::model::{Section, part, plain};
 use crate::readings::{self, Link, Readings, State};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -40,7 +40,8 @@ struct Adapter {
     up: bool,
     /// What Windows says; nothing when it does not say.
     internet: Option<bool>,
-    network: Option<String>,
+    /// The number and the name of the network.
+    network: Option<(u128, String)>,
     ip: Option<String>,
 }
 
@@ -114,7 +115,7 @@ fn look() -> Vec<Adapter> {
         all.push(Adapter {
             id: row.InterfaceGuid.to_u128(),
             index: row.InterfaceIndex,
-            title: unsafe { a.FriendlyName.to_string() }.unwrap_or_default(),
+            title: plain(&unsafe { a.FriendlyName.to_string() }.unwrap_or_default()),
             link,
             up,
             ip: if up { address(a) } else { None },
@@ -162,7 +163,7 @@ fn ask_windows(list: &INetworkListManager, all: &mut [Adapter]) -> Option<()> {
             let Some(a) = all.iter_mut().find(|a| a.id == GUID::to_u128(&id)) else { continue };
             let reach = c.GetConnectivity().map_or(0, |v| v.0);
             a.internet = Some(reach & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0);
-            a.network = c.GetNetwork().and_then(|n| n.GetName()).ok().map(|n| String::from_utf16_lossy(&n)).filter(|n| !n.is_empty());
+            a.network = c.GetNetwork().ok().and_then(|n| Some((n.GetNetworkId().ok()?.to_u128(), plain(&String::from_utf16_lossy(&n.GetName().ok()?)))));
         }
     }
 }
@@ -283,7 +284,9 @@ impl Net {
 fn fill(a: &Adapter, mut out: readings::Net, tunnel: bool, last: &mut HashMap<u128, (u64, u64, Instant)>, shown: bool) -> readings::Net {
     (out.id, out.title, out.link) = (a.id, a.title.clone(), a.link);
     out.state = state(a, tunnel);
-    (out.name, out.private_ip) = (a.network.clone(), a.ip.clone());
+    out.name = a.network.as_ref().map(|n| n.1.clone()).filter(|n| !n.is_empty());
+    out.network = a.network.as_ref().map(|n| n.0).filter(|_| is_physical(a.link));
+    out.private_ip = a.ip.clone();
     // filled in later, for the main one only
     out.public_ip = None;
     if !shown {

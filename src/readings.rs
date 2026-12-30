@@ -181,6 +181,8 @@ pub struct Drive {
     pub temperature: Option<Temperature>,
     pub free: u64,
     pub size: u64,
+    /// Not asked for anything, since that could go over the network.
+    pub paused: bool,
 }
 
 impl Drive {
@@ -258,16 +260,50 @@ pub struct Net {
     pub up: Option<f32>,
     /// Bits a second the link can carry.
     pub speed: Option<u64>,
+    /// The number Windows gave the network, for a real adapter only.
+    pub network: Option<u128>,
     pub name: Option<String>,
     pub private_ip: Option<String>,
     pub public_ip: Option<String>,
 }
 
 impl Net {
-    /// Share of the link in use. Both directions have the full speed, so the busier one counts.
-    pub fn share(&self) -> Option<f32> {
-        let speed = self.speed.filter(|s| *s > 0)? as f32;
-        Some((self.down?.max(self.up?) * 8e6 / speed * 100.0).min(100.0))
+    /// Share of the internet speed in use, or of the link when that speed is not known.
+    /// Download and upload do not share it, so the fuller one counts.
+    pub fn share(&self, internet: Option<[u32; 2]>) -> Option<f32> {
+        let link = self.speed.filter(|s| *s > 0)? as f32 / 1e6;
+        let [down, up] = internet.map_or([link; 2], |v| v.map(|v| v.max(1) as f32));
+        Some((self.down? / down).max(self.up? / up) * 800.0).map(|v| v.min(100.0))
+    }
+}
+
+/// Finds a speed that is held for some seconds, so one odd second changes nothing.
+#[derive(Default)]
+pub struct Held {
+    network: Option<u128>,
+    last: Vec<[f32; 2]>,
+}
+
+impl Held {
+    const SECONDS: usize = 5;
+
+    /// Takes one second and gives the speed held for the last few, in megabits a second. Never
+    /// more than the link carries.
+    pub fn add(&mut self, net: &Net) -> Option<[u32; 2]> {
+        let now = net.network.and_then(|_| Some(([net.down?, net.up?], net.speed?)));
+        let Some((speeds, link)) = now.filter(|_| net.state == State::Online) else {
+            self.last.clear();
+            return None;
+        };
+        if self.network != net.network {
+            (self.network, self.last) = (net.network, Vec::new());
+        }
+        if self.last.len() == Self::SECONDS {
+            self.last.remove(0);
+        }
+        self.last.push(speeds);
+        let least = |i: usize| self.last.iter().map(|s| s[i]).fold(f32::MAX, f32::min) as f64 * 8.0;
+        (self.last.len() == Self::SECONDS).then(|| [0, 1].map(|i| least(i).min(link as f64 / 1e6) as u32))
     }
 }
 
@@ -511,6 +547,19 @@ pub fn speed(v: f32) -> String {
     }
 }
 
+/// "↓500 ↑50 Mbps", or in Gbps when that is shorter: the public address stands beside it.
+pub fn internet([down, up]: [u32; 2]) -> String {
+    if down.max(up) < 10_000 && down.min(up) < 1000 {
+        return format!("↓{down} ↑{up} Mbps");
+    }
+    let short = |v: u32| match v {
+        ..995 => format!("{:.2}", v.max(10) as f32 / 1000.0).trim_end_matches('0').to_string(),
+        995..9950 => trim(format!("{:.1}", v as f32 / 1000.0)),
+        _ => format!("{:.0}", v as f32 / 1000.0),
+    };
+    format!("↓{} ↑{} Gbps", short(down), short(up))
+}
+
 /// "26 GB", "6.2 GB": one decimal below 10.
 pub fn gigabytes(v: f32) -> String {
     if v < 9.95 { trim(format!("{v:.1}")) } else { format!("{}", v.round()) }
@@ -619,7 +668,54 @@ mod tests {
     #[test]
     fn the_busier_direction_counts_for_the_link() {
         let n = Net { down: Some(8.5), up: Some(1.2), speed: Some(1_000_000_000), ..Default::default() };
-        assert_eq!(n.share().unwrap().round(), 7.0);
-        assert_eq!(Net { speed: Some(0), ..n }.share(), None);
+        assert_eq!(n.share(None).unwrap().round(), 7.0);
+        assert_eq!(Net { speed: Some(0), ..n }.share(None), None);
+    }
+
+    #[test]
+    fn the_internet_speed_counts_when_it_is_known() {
+        // 500 megabits are 62.5 megabytes
+        let n = Net { down: Some(62.5), up: Some(0.0), speed: Some(1_000_000_000), ..Default::default() };
+        assert_eq!(n.share(Some([500, 50])), Some(100.0));
+        assert_eq!(n.share(Some([1000, 50])), Some(50.0));
+        assert_eq!(n.share(None), Some(50.0));
+        // the upload is nearly full while the download is not
+        let n = Net { down: Some(6.25), up: Some(5.0), ..n };
+        assert_eq!(n.share(Some([500, 50])).unwrap().round(), 80.0);
+        assert_eq!(Net { speed: None, ..n }.share(Some([500, 50])), None, "a VPN has no share");
+    }
+
+    #[test]
+    fn only_a_speed_that_lasts_is_taken_over() {
+        let net = |down: f32| Net { network: Some(1), down: Some(down), up: Some(1.0), speed: Some(1_000_000_000), ..Default::default() };
+        let mut h = Held::default();
+        for down in [70.0, 70.0, 5.0, 70.0] {
+            assert_eq!(h.add(&net(down)), None);
+        }
+        assert_eq!(h.add(&net(70.0)), Some([40, 8]), "one slow second");
+        (0..2).for_each(|_| _ = h.add(&net(70.0)));
+        assert_eq!(h.add(&net(70.0)), Some([560, 8]));
+        (0..5).for_each(|_| _ = h.add(&net(900.0)));
+        assert_eq!(h.add(&net(900.0)), Some([1000, 8]), "never more than the link");
+        assert_eq!(h.add(&Net { network: Some(2), ..net(70.0) }), None, "another network starts again");
+        assert_eq!(h.add(&Net { network: None, ..net(70.0) }), None);
+        assert_eq!(h.add(&net(70.0)), None);
+    }
+
+    #[test]
+    fn internet_speeds_are_short() {
+        for (v, want) in [
+            ([500, 50], "↓500 ↑50 Mbps"),
+            ([1200, 115], "↓1200 ↑115 Mbps"),
+            ([10_000, 10_000], "↓10 ↑10 Gbps"),
+            ([25_000, 2500], "↓25 ↑2.5 Gbps"),
+            ([1000, 1000], "↓1 ↑1 Gbps"),
+            ([9999, 2360], "↓10 ↑2.4 Gbps"),
+            ([12_000, 50], "↓12 ↑0.05 Gbps"),
+            ([12_000, 500], "↓12 ↑0.5 Gbps"),
+            ([100_000, 100_000], "↓100 ↑100 Gbps"),
+        ] {
+            assert_eq!(internet(v), want);
+        }
     }
 }

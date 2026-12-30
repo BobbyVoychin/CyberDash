@@ -10,8 +10,8 @@ mod system;
 mod tray;
 mod web;
 
-use crate::model::{SIZES, Settings};
-use crate::readings::Readings;
+use crate::model::{SIZES, Section, Settings};
+use crate::readings::{Held, Readings, State};
 use crate::settings;
 use crate::ui::canvas::Art;
 use crate::ui::dash;
@@ -159,6 +159,8 @@ struct App {
     settings: Settings,
     path: PathBuf,
     unsaved: bool,
+    /// No settings file and nothing chosen yet: until then nothing may go online.
+    fresh: bool,
     now: Readings,
     reader: Reader,
     dash: HWND,
@@ -177,7 +179,9 @@ struct App {
     pointer: Option<(f32, f32)>,
     tip: Option<(HWND, Surface)>,
     menu: Option<Panel>,
-    about: Option<Panel>,
+    /// The About box or the question about the internet speed; one at a time.
+    dialog: Option<Panel>,
+    held_speed: Held,
     zones: Vec<crate::model::Zone>,
     tray: tray::Tray,
     covered: bool,
@@ -193,6 +197,7 @@ impl App {
             },
             reader: Reader::start(dash),
             settings,
+            fresh: !path.exists(),
             path,
             unsaved: false,
             now: Readings::default(),
@@ -210,14 +215,21 @@ impl App {
             pointer: None,
             tip: None,
             menu: None,
-            about: None,
+            dialog: None,
+            held_speed: Held::default(),
             zones: Vec::new(),
             tray: tray::Tray::new(dash),
             covered: false,
         }
     }
 
+    /// Opens or closes the one way to the internet.
+    fn set_gate(&self) {
+        web::allow(!self.settings.hat && !self.fresh);
+    }
+
     fn start(&mut self) {
+        self.set_gate();
         self.tell_reader();
         self.now = self.reader.first();
         let start = self.settings.place.unwrap_or_else(|| {
@@ -303,7 +315,10 @@ impl App {
         }
     }
 
+    /// The user changed a setting.
     fn changed(&mut self) {
+        self.fresh = false;
+        self.set_gate();
         self.tell_reader();
         self.layer();
         self.draw();
@@ -311,7 +326,7 @@ impl App {
     }
 
     fn message(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
-        if self.menu.as_ref().is_some_and(|p| p.hwnd == hwnd) || self.about.as_ref().is_some_and(|p| p.hwnd == hwnd) {
+        if self.menu.as_ref().is_some_and(|p| p.hwnd == hwnd) || self.dialog.as_ref().is_some_and(|p| p.hwnd == hwnd) {
             return self.panel_message(hwnd, msg, w, l);
         }
         if hwnd != self.dash {
@@ -405,9 +420,10 @@ impl App {
             self.tell_reader();
         }
         let now = self.reader.latest();
+        self.correct_speed(&now);
         // new drives or a first reading change the menu too
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
-        let menu_changes = self.menu.is_some() && names(&now) != names(&self.now);
+        let menu_changes = self.menu.is_some() && (names(&now) != names(&self.now) || now.net.network != self.now.net.network);
         let same = now == self.now;
         self.now = now;
         if !covered && (!same || uncovered) && self.held.is_none() {
@@ -415,6 +431,19 @@ impl App {
         }
         if menu_changes {
             self.draw_menu();
+        }
+        let ready = self.now.net.network.is_some() && self.now.net.state == State::Online && self.settings.has(Section::Net);
+        if ready && !self.settings.asked && !covered && self.held.is_none() && self.menu.is_none() && self.dialog.is_none() {
+            self.open_speed(true);
+        }
+    }
+
+    /// A faster speed than the user typed, held for some seconds, counts from then on.
+    fn correct_speed(&mut self, now: &Readings) {
+        let Some(held) = self.held_speed.add(&now.net) else { return };
+        let known = now.net.network.and_then(|n| self.settings.internet.get_mut(&n));
+        if known.is_some_and(|v| v.correct(held)) {
+            self.save_soon();
         }
     }
 

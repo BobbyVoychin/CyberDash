@@ -1,10 +1,11 @@
-//! The windows of the menu, the About box and the small hints.
+//! The windows of the menu, the About box, the question about the internet speed and the small hints.
 
 use super::spoken::Wish;
 use super::*;
 use crate::ui::about;
 use crate::ui::canvas::{Area, Art, Canvas, Rgb};
 use crate::ui::menu::{self, After, Menu, Step};
+use crate::ui::speed::{self, Answer, Ask};
 use crate::ui::text::Weight;
 use crate::ui::widgets::{self, Action, Move, Role, Widget};
 use std::time::{Duration, Instant};
@@ -29,6 +30,7 @@ pub struct Panel {
 enum Kind {
     Menu(Box<Menu>),
     About { widgets: Vec<Widget>, hover: Option<Action>, focus: Option<Action> },
+    Speed(Box<Ask>),
 }
 
 impl Drop for Panel {
@@ -40,7 +42,11 @@ impl Drop for Panel {
 
 impl Panel {
     fn new(kind: Kind, at: (i32, i32), title: PCWSTR, extra: WINDOW_EX_STYLE) -> Option<Self> {
-        let name = if matches!(kind, Kind::Menu(_)) { "CyberDash menu" } else { "About CyberDash" };
+        let name = match kind {
+            Kind::Menu(_) => "CyberDash menu",
+            Kind::About { .. } => "About CyberDash",
+            Kind::Speed(_) => "CyberDash internet speed",
+        };
         let hwnd = make_window(title, extra)?;
         unsafe { _ = SetWindowPos(hwnd, None, at.0, at.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
         let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
@@ -66,6 +72,39 @@ impl Panel {
         }
     }
 
+    /// The question about the internet speed, if that is what this is.
+    fn ask(&mut self) -> Option<&mut Ask> {
+        match &mut self.kind {
+            Kind::Speed(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    /// Asks by itself, on the first start.
+    pub fn is_first_question(&mut self) -> bool {
+        self.ask().is_some_and(|a| a.first)
+    }
+
+    fn is_typing(&mut self) -> bool {
+        match &mut self.kind {
+            Kind::Menu(m) => m.is_typing(),
+            Kind::Speed(a) => a.is_typing(),
+            Kind::About { .. } => false,
+        }
+    }
+
+    /// The keyboard is in use, so the focus gets a ring and is scrolled into view.
+    fn by_keyboard(&mut self) {
+        match &mut self.kind {
+            Kind::Menu(m) => {
+                m.keyboard = true;
+                m.reveal();
+            }
+            Kind::Speed(a) => a.keyboard = true,
+            Kind::About { .. } => {}
+        }
+    }
+
     /// Mouse position in the sizes of the mock-up, inside the panel.
     fn inside(&self, (x, y): (i32, i32)) -> (f32, f32) {
         (x as f32 / self.scale - menu::MARGIN, y as f32 / self.scale - menu::MARGIN)
@@ -75,6 +114,7 @@ impl Panel {
         match &self.kind {
             Kind::Menu(m) => (menu::WIDTH, m.seen),
             Kind::About { .. } => (about::WIDTH, about::HEIGHT),
+            Kind::Speed(a) => (speed::WIDTH, a.height),
         }
     }
 
@@ -82,6 +122,7 @@ impl Panel {
         match &self.kind {
             Kind::Menu(m) => m.at(x, y).map(|w| w.action.clone()),
             Kind::About { widgets, .. } => widgets.iter().find(|w| w.area.has(x, y)).map(|w| w.action.clone()),
+            Kind::Speed(a) => a.widgets.iter().find(|w| w.role != Role::Text && w.area.has(x, y)).map(|w| w.action.clone()),
         }
     }
 
@@ -89,6 +130,7 @@ impl Panel {
         match &self.kind {
             Kind::Menu(m) => &m.widgets,
             Kind::About { widgets, .. } => widgets,
+            Kind::Speed(a) => &a.widgets,
         }
     }
 
@@ -96,6 +138,7 @@ impl Panel {
         match &mut self.kind {
             Kind::Menu(m) => &mut m.focus,
             Kind::About { focus, .. } => focus,
+            Kind::Speed(a) => &mut a.focus,
         }
     }
 
@@ -103,6 +146,7 @@ impl Panel {
         match &mut self.kind {
             Kind::Menu(m) => &mut m.hover,
             Kind::About { hover, .. } => hover,
+            Kind::Speed(a) => &mut a.hover,
         }
     }
 }
@@ -121,7 +165,7 @@ impl App {
     }
 
     fn show_panel(&self, menu: bool) {
-        if let Some(p) = if menu { &self.menu } else { &self.about } {
+        if let Some(p) = if menu { &self.menu } else { &self.dialog } {
             unsafe {
                 _ = ShowWindow(p.hwnd, SW_SHOW);
                 _ = SetForegroundWindow(p.hwnd);
@@ -165,15 +209,62 @@ impl App {
         let Some(mut p) = Panel::new(kind, (area.left, area.top), w!("About CyberDash"), WINDOW_EX_STYLE(0)) else { return };
         let size = (about::WIDTH * p.scale, about::HEIGHT * p.scale);
         p.at = ((area.left + area.right - size.0 as i32) / 2, (area.top + area.bottom - size.1 as i32) / 2);
-        self.about = Some(p);
+        self.dialog = Some(p);
         self.draw_about();
         self.show_panel(false);
     }
 
+    /// Asks for the internet speed beside the dashboard. On the first start it takes nothing away
+    /// from what the user is doing: it does not become the window that gets the typing.
+    pub fn open_speed(&mut self, first: bool) {
+        let Some(network) = self.now.net.network else { return };
+        let ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat);
+        self.dialog = Panel::new(Kind::Speed(Box::new(ask)), self.at, w!("CyberDash internet speed"), WINDOW_EX_STYLE(0));
+        if let Some(p) = &mut self.dialog {
+            p.beside = true;
+        }
+        self.draw_speed();
+        match &self.dialog {
+            Some(p) if first => unsafe { _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE) },
+            _ => self.show_panel(false),
+        }
+    }
+
+    fn draw_speed(&mut self) {
+        let Some(p) = &mut self.dialog else { return };
+        let Kind::Speed(a) = &mut p.kind else { return };
+        let picture = a.draw(&mut self.art, p.scale);
+        let size = ((speed::WIDTH * p.scale) as i32, (a.height * p.scale) as i32);
+        let area = desktop::work_area(p.at);
+        let gap = (8.0 * p.scale) as i32;
+        let room = RECT { left: area.left + gap, top: area.top + gap, right: area.right - gap, bottom: area.bottom - gap };
+        // where it is put only once, so it can be dragged away
+        if std::mem::take(&mut p.beside) {
+            let dash = RECT { left: self.at.0, top: self.at.1, right: self.at.0 + self.size.0, bottom: self.at.1 + self.size.1 };
+            p.at = desktop::beside(dash, size, gap, room);
+        }
+        let margin = (speed::MARGIN * p.scale).round() as i32;
+        p.surface.show(p.hwnd, (p.at.0 - margin, p.at.1 - margin), &picture);
+        spoken::update(&p.spoken, &a.widgets, a.focus.as_ref(), (p.at.0 as f32, p.at.1 as f32), (speed::WIDTH, a.height), p.scale);
+    }
+
+    fn save_speed(&mut self) {
+        let Some(a) = self.dialog.as_mut().and_then(Panel::ask) else { return };
+        let network = a.network;
+        let speed = match a.save() {
+            Some(Answer::Speed(v)) => Some(v),
+            Some(Answer::Nothing) => None,
+            None => return self.draw_speed(),
+        };
+        self.settings.set_internet(network, speed);
+        self.close_panel(false);
+        self.changed();
+    }
+
     fn draw_about(&mut self) {
-        let Some(p) = &mut self.about else { return };
+        let Some(p) = &mut self.dialog else { return };
         let Kind::About { widgets, hover, focus } = &mut p.kind else { return };
-        let (picture, all) = about::draw(&mut self.art, &system::windows_name(), hover.as_ref(), focus.as_ref(), p.scale);
+        let (picture, all) = about::draw(&mut self.art, &system::windows_name(), self.settings.hat, hover.as_ref(), focus.as_ref(), p.scale);
         *widgets = all;
         let margin = (menu::MARGIN * p.scale).round() as i32;
         p.surface.show(p.hwnd, (p.at.0 - margin, p.at.1 - margin), &picture);
@@ -185,11 +276,15 @@ impl App {
     }
 
     fn draw_panel(&mut self, menu: bool) {
-        if menu { self.draw_menu() } else { self.draw_about() }
+        match self.dialog.as_ref().map(|p| &p.kind) {
+            _ if menu => self.draw_menu(),
+            Some(Kind::Speed(_)) => self.draw_speed(),
+            _ => self.draw_about(),
+        }
     }
 
     fn panel(&mut self, menu: bool) -> Option<&mut Panel> {
-        if menu { self.menu.as_mut() } else { self.about.as_mut() }
+        if menu { self.menu.as_mut() } else { self.dialog.as_mut() }
     }
 
     pub fn panel_message(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
@@ -232,7 +327,7 @@ impl App {
             WM_CHAR => {
                 let c = char::from_u32(w.0 as u32).filter(|c| !c.is_control());
                 if let Some(c) = c {
-                    self.typed(Some(&c.to_string()));
+                    self.typed(menu, Some(&c.to_string()));
                 }
             }
             WM_GETDLGCODE => return Some(LRESULT((DLGC_WANTALLKEYS | DLGC_WANTCHARS) as isize)),
@@ -251,13 +346,17 @@ impl App {
     fn close_panel(&mut self, menu: bool) {
         if menu {
             self.close_menu();
-        } else {
-            self.about = None;
+        } else if self.dialog.take().is_some_and(|mut p| p.is_first_question()) {
+            // answered or skipped: it never asks by itself again
+            self.settings.asked = true;
+            self.fresh = false;
+            self.set_gate();
+            self.save_soon();
         }
     }
 
     fn panel_moved(&mut self, menu: bool, at: (i32, i32)) {
-        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.dialog.as_mut() }) else { return };
         if !p.tracking {
             let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: p.hwnd, dwHoverTime: 0 };
             p.tracking = unsafe { TrackMouseEvent(&mut t) }.is_ok();
@@ -287,7 +386,7 @@ impl App {
     }
 
     fn panel_pressed(&mut self, menu: bool, at: (i32, i32)) {
-        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.dialog.as_mut() }) else { return };
         let ((x, y), (pw, ph)) = (p.inside(at), p.size());
         if x < 0.0 || y < 0.0 || x > pw || y > ph {
             // a click on the shadow counts as a click beside the menu
@@ -307,6 +406,9 @@ impl App {
         let quick = Duration::from_millis(unsafe { GetDoubleClickTime() } as u64);
         let before = std::mem::replace(&mut p.last_press, pressed.clone().map(|a| (a, Instant::now())));
         let twice = before.is_some_and(|(a, t)| Some(&a) == pressed.as_ref() && t.elapsed() < quick);
+        if let Some(a) = p.ask() {
+            a.keyboard = false;
+        }
         if let Kind::Menu(m) = &mut p.kind {
             m.keyboard = false;
             if twice && pressed == Some(Action::Size) {
@@ -339,7 +441,7 @@ impl App {
 
     pub fn act(&mut self, menu: bool, a: &Action) {
         if !menu {
-            return self.act_about(a);
+            return self.act_dialog(a);
         }
         let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
         if matches!(a, Action::TownBox | Action::ZoneBox | Action::ColourCode) {
@@ -348,7 +450,11 @@ impl App {
         match m.act(a, &mut self.settings, &self.now) {
             After::Changed => self.changed(),
             After::Redraw => {}
-            After::FindTown(name) => self.reader.find_town(name),
+            After::FindTown(name) => {
+                self.fresh = false;
+                self.set_gate();
+                self.reader.find_town(name);
+            }
             After::StartWithComputer(on) => {
                 if !system::start_with_computer(on) {
                     m.start_with_computer = !on;
@@ -360,34 +466,44 @@ impl App {
                 self.close_menu();
                 return self.open_about();
             }
+            After::AskSpeed => {
+                self.close_menu();
+                return self.open_speed(false);
+            }
             After::Quit => return self.quit(),
         }
         self.draw_menu();
     }
 
     fn write_mail(&self, idea: bool) {
-        system::open(&about::mail(idea, &system::windows_name(), self.settings.mode.title()));
+        if self.settings.hat {
+            return;
+        }
+        system::write_mail(&about::mail(idea, &system::windows_name(), self.settings.mode.title()));
     }
 
     /// Does what a screen reader asked for.
     fn grant(&mut self, menu: bool, wish: Wish) {
-        let Some(p) = (if menu { self.menu.as_mut() } else { self.about.as_mut() }) else { return };
+        let Some(p) = (if menu { self.menu.as_mut() } else { self.dialog.as_mut() }) else { return };
         match wish {
             Wish::Press(a) => return self.act(menu, &a),
             Wish::Focus(a) => {
                 *p.focus() = Some(a);
-                if let Some(m) = p.menu() {
-                    m.keyboard = true;
-                    m.reveal();
-                }
+                p.by_keyboard();
             }
             Wish::Text(a, text) => {
+                if let Some(ask) = p.ask() {
+                    ask.focus = Some(a);
+                    ask.clear_box();
+                    ask.write(Some(&text));
+                    return self.draw_speed();
+                }
                 let Some(m) = p.menu() else { return };
                 m.focus = Some(a);
                 for _ in 0..128 {
                     m.write(None, &mut self.settings, &self.now);
                 }
-                return self.typed(Some(&text));
+                return self.typed(true, Some(&text));
             }
             Wish::Number(a, to) => {
                 let Some(m) = p.menu() else { return };
@@ -399,25 +515,57 @@ impl App {
         self.draw_panel(menu);
     }
 
-    fn act_about(&mut self, a: &Action) {
+    fn act_dialog(&mut self, a: &Action) {
+        // with the hat on no browser or email program is opened; the address can be copied
+        let address = match a {
+            Action::Website => Some(about::WEBSITE),
+            Action::Licence => Some(about::LICENCE),
+            Action::WeatherSource => Some(about::WEATHER),
+            Action::GetHelp => Some(about::SUPPORT),
+            _ => None,
+        };
+        if let Some(address) = address.filter(|_| self.settings.hat) {
+            return system::copy(address);
+        }
         match a {
-            Action::Website => system::open(about::WEBSITE),
-            Action::Licence => system::open(about::LICENCE),
-            Action::WeatherSource => system::open(about::WEATHER),
+            Action::Website => system::open_page(about::WEBSITE),
+            Action::Licence => system::open_page(about::LICENCE),
+            Action::WeatherSource => system::open_page(about::WEATHER),
             Action::SettingsFile => {
                 self.unsaved |= !self.path.exists();
                 self.save();
-                system::open(&self.path.to_string_lossy());
+                system::open_text(&self.path);
             }
             Action::GetHelp => self.write_mail(false),
             Action::CopyDetails => system::copy(&about::details(&system::windows_name())),
-            Action::Close => self.about = None,
+            Action::Close => self.close_panel(false),
+            Action::SaveSpeed => self.save_speed(),
+            Action::Hat => {
+                self.settings.hat = !self.settings.hat;
+                if let Some(ask) = self.dialog.as_mut().and_then(Panel::ask) {
+                    ask.hat = self.settings.hat;
+                }
+                self.changed();
+                self.draw_speed();
+            }
+            Action::DownBox | Action::UpBox => {
+                let Some(p) = &mut self.dialog else { return };
+                *p.focus() = Some(a.clone());
+                self.draw_speed();
+            }
             _ => {}
         }
     }
 
     /// Text for the box that has the focus, or nothing to remove the last letter.
-    fn typed(&mut self, text: Option<&str>) {
+    fn typed(&mut self, menu: bool, text: Option<&str>) {
+        if !menu {
+            if let Some(a) = self.dialog.as_mut().and_then(Panel::ask) {
+                a.write(text);
+                self.draw_speed();
+            }
+            return;
+        }
         let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
         if !m.is_typing() {
             return;
@@ -437,9 +585,9 @@ impl App {
 
     fn panel_key(&mut self, menu: bool, key: VIRTUAL_KEY) -> Option<LRESULT> {
         let held = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
-        let p = if menu { self.menu.as_mut()? } else { self.about.as_mut()? };
+        let p = if menu { self.menu.as_mut()? } else { self.dialog.as_mut()? };
         let focus = p.focus().clone();
-        let typing = p.menu().is_some_and(Menu::is_typing);
+        let typing = p.is_typing();
         let role = focus.as_ref().and_then(|f| p.widgets().iter().find(|w| w.action == *f)).map(|w| w.role);
         let next = match key {
             VK_ESCAPE => {
@@ -473,12 +621,12 @@ impl App {
                 }
             }
             VK_BACK if typing => {
-                self.typed(None);
+                self.typed(menu, None);
                 return Some(LRESULT(0));
             }
             VK_V if typing && held(VK_CONTROL) => {
                 if let Some(text) = system::paste() {
-                    self.typed(Some(&text));
+                    self.typed(menu, Some(&text));
                 }
                 return Some(LRESULT(0));
             }
@@ -489,6 +637,7 @@ impl App {
                         _ => Action::FindTown,
                     },
                     Action::ZoneBox => Action::Zone(0),
+                    Action::DownBox | Action::UpBox => Action::SaveSpeed,
                     other => other,
                 };
                 self.act(menu, &a);
@@ -497,10 +646,7 @@ impl App {
             _ => return None,
         };
         *p.focus() = next;
-        if let Some(m) = p.menu() {
-            m.keyboard = true;
-            m.reveal();
-        }
+        p.by_keyboard();
         self.draw_panel(menu);
         Some(LRESULT(0))
     }

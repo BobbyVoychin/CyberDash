@@ -36,7 +36,8 @@ fn encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
+/// With the `hat` on, links are not opened. They show their address, and a click copies it.
+pub fn draw(art: &mut Art, system: &str, hat: bool, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
     let mut c = Canvas::new(art, WIDTH + 2.0 * MARGIN, HEIGHT + 2.0 * MARGIN, scale);
     let mut widgets = Vec::new();
     let area = Area::new(MARGIN, MARGIN, WIDTH, HEIGHT);
@@ -49,8 +50,8 @@ pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Optio
     c.text(DATE, 95.0, 48.7, 14.0, Regular, Rgb(0xb9b3d6));
     c.text("Developed by Bobby Voychin", 95.0, 68.9, 14.0, Regular, Rgb(0xb9b3d6));
     let rows = [
-        ("Website", "CyberDash on GitHub", Some(Action::Website)),
-        ("Licence", "Read the licence", Some(Action::Licence)),
+        ("Website", if hat { &WEBSITE[8..] } else { "CyberDash on GitHub" }, Some(Action::Website)),
+        ("Licence", if hat { &LICENCE[8..] } else { "Read the licence" }, Some(Action::Licence)),
         ("System", system, None),
         ("Settings", "Open the settings file", Some(Action::SettingsFile)),
         ("Weather", "Open-Meteo.com", Some(Action::WeatherSource)),
@@ -59,9 +60,14 @@ pub fn draw(art: &mut Art, system: &str, hover_on: Option<&Action>, focus: Optio
     for (i, (name, value, action)) in rows.into_iter().enumerate() {
         let y = 103.1 + i as f32 * 22.17;
         c.text(name, 23.0, y, 14.0, Regular, DIM);
-        let value = c.art.fonts.fit(value, Regular, 14.0, WIDTH - 91.7 - 23.0);
-        let end = c.text(&value, 91.7, y, 14.0, Regular, if action.is_some() { LINK } else { BRIGHT });
-        if let Some(a) = action {
+        let copies = hat && action.is_some() && action != Some(Action::SettingsFile);
+        let value = c.art.fonts.fit(value, Regular, 14.0, WIDTH - 91.7 - 23.0 - if copies { 44.0 } else { 0.0 });
+        let end = c.text(&value, 91.7, y, 14.0, Regular, if action.is_some() && !copies { LINK } else { BRIGHT });
+        if let Some(a) = action.clone().filter(|_| copies) {
+            let area = Area::new(WIDTH - 23.0 - 32.0, y - 1.0, 34.0, 19.0);
+            c.text("Copy", area.x, y, 14.0, Regular, if hover_on == Some(&a) { BRIGHT } else { DIM });
+            widgets.push(Widget::new(a, Role::Button, format!("Copy the address: {name}"), area));
+        } else if let Some(a) = action {
             let thick = if hover_on == Some(&a) { 2.0 } else { 1.0 };
             c.fill(Area::new(91.7, y + 15.0, end - 91.7, thick), 0.0, LINK);
             widgets.push(Widget::new(a, Role::Link, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));

@@ -146,6 +146,18 @@ impl Fonts {
         }
     }
 
+    /// Text in lines that are no wider than `room`, split between words.
+    pub fn wrap(&self, text: &str, weight: Weight, size: f32, room: f32) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        for word in text.split(' ') {
+            match lines.last_mut() {
+                Some(line) if self.width(&format!("{line} {word}"), weight, size) <= room => *line += &format!(" {word}"),
+                _ => lines.push(word.into()),
+            }
+        }
+        lines
+    }
+
     /// Shortens text with "…" so it fits in `room`.
     pub fn fit(&self, text: &str, weight: Weight, size: f32, room: f32) -> String {
         if self.width(text, weight, size) <= room + 0.01 {

@@ -1,5 +1,6 @@
 //! Which app uses the most. All parts of one app count together.
 
+use crate::model::plain;
 use std::collections::HashMap;
 use std::time::Instant;
 use windows::Wdk::System::SystemInformation::*;
@@ -56,7 +57,7 @@ impl Apps {
             if id != 0 {
                 let name = p.ImageName;
                 let file = if name.Buffer.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(name.Buffer.0, name.Length as usize / 2) } };
-                let file = String::from_utf16_lossy(file);
+                let file = plain(&String::from_utf16_lossy(file));
                 let new = match self.last.get(&id) {
                     Some((s, before)) if *s == start => cpu - before,
                     _ => 0,

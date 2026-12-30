@@ -22,6 +22,9 @@ const ON_LABEL: Rgb = Rgb(0x1a0d12);
 /// Its width and height, for the longest "100°" and "Spicy".
 const LABEL: (f32, f32) = (31.0, 26.0);
 
+/// Said about the small hat in the corner.
+const HAT: &str = "Tinfoil hat is on: CyberDash sends nothing over the network";
+
 /// Text explained while the pointer is over an area.
 pub struct Hint {
     pub area: Area,
@@ -66,9 +69,11 @@ enum Cell {
     Text(String, &'static str),
     /// An app and what it uses. The name is shortened before the figure.
     App(String, String, &'static str),
-    /// Percent full, with a small bar.
-    Full(f32),
+    /// How busy a drive is, with a small bar in its own colour. Never red: busy is normal.
+    Active(f32, Rgb),
     Address(Icon, String, &'static str),
+    /// The internet speed that counts as 100%, and what to say about it.
+    Internet([u32; 2], String),
     Busiest(f32),
     /// Keeps its place free.
     Empty,
@@ -77,6 +82,8 @@ enum Cell {
 enum Figure {
     None,
     Text(String),
+    /// A drive that is not asked: no number and no bar.
+    Paused,
     /// Something is wrong; shown even when the live figure is hidden.
     Alert(&'static str),
     /// Two speeds: a word or arrow and a number each.
@@ -88,8 +95,9 @@ impl Cell {
         match self {
             Cell::Text(t, _) => t.clone(),
             Cell::App(name, uses, tip) => format!("{}: {name} {uses}", tip.to_lowercase()),
-            Cell::Full(v) => format!("{} full", percent(*v)),
+            Cell::Active(v, _) => format!("{} active", percent(*v)),
             Cell::Address(_, v, kind) => format!("{kind} {v}"),
+            Cell::Internet([down, up], _) => format!("internet speed {down} down, {up} up, in megabits a second"),
             Cell::Busiest(v) => format!("busiest core {}", percent(*v)),
             Cell::Empty => String::new(),
         }
@@ -100,6 +108,7 @@ impl Figure {
     fn words(&self) -> Option<String> {
         match self {
             Figure::None => None,
+            Figure::Paused => Some("paused".into()),
             Figure::Text(t) => Some(t.clone()),
             Figure::Alert(t) => Some(t.to_string()),
             Figure::Two(a, x, b, y) => {
@@ -120,6 +129,7 @@ impl Figure {
         let one = |t: &str| c.width(t, Regular, SMALL);
         match self {
             Figure::None => 0.0,
+            Figure::Paused => one("paused"),
             Figure::Text(t) => one(t),
             Figure::Alert(t) => c.width(t, Medium, SMALL),
             Figure::Two(a, x, b, y) => one(&format!("{a} {} {b} {}", r::speed(*x), r::speed(*y))) + 10.0,
@@ -135,6 +145,8 @@ struct Row {
     name: String,
     figure: Figure,
     percent: Option<f32>,
+    /// What the percentage is a share of, when that needs saying.
+    share: String,
     /// Empty when there is nothing to draw one from.
     graph: &'static str,
     /// Goes under the icon.
@@ -183,6 +195,15 @@ impl<'a> Dash<'a> {
             gap = 12.0;
             let words = self.weather_words();
             self.say(Section::Weather, top, y, words);
+        }
+        if self.s.hat {
+            // in the empty corner, so nothing moves
+            let area = Area::new(RIGHT - 11.0, 2.0, 12.0, 12.0);
+            if let Some(c) = &mut self.c {
+                c.icon(Icon::Hat, area.x, area.y, area.w, muted);
+                self.words.push(Widget::new(Action::Hat, Role::Text, HAT, area));
+            }
+            self.hint(area.grow(3.0), HAT);
         }
         let rows = self.hardware();
         let any = gap > 0.0 || !rows.is_empty();
@@ -384,6 +405,7 @@ impl<'a> Dash<'a> {
         for section in n.sections().into_iter().filter(|s| s.is_hardware() && self.s.has(*s)) {
             let (mut name, icon, kind) = n.label(section);
             let mut about = String::new();
+            let mut share = String::new();
             let mut temperature = None;
             let (figure, percent, graph, cells) = match section {
                 Section::Cpu => (
@@ -441,24 +463,30 @@ impl<'a> Dash<'a> {
                 Section::Drive(_) | Section::Extra(_) => {
                     let Some(d) = n.drive(section) else { continue };
                     // an empty card reader or a share that does not answer
-                    if section.is_extra() && d.full().is_none() {
+                    if section.is_extra() && d.full().is_none() && !d.paused {
                         continue;
                     }
                     temperature = d.temperature;
                     about = if d.name.is_empty() { kind.into() } else { format!("{}, {}", d.name, kind) };
                     name = format!("{}:", d.letter);
-                    // without a real disk behind it there is no activity, so it shows how full it is
+                    if d.paused {
+                        about += ". The tinfoil hat is on, so it is not asked for its space";
+                    } else {
+                        share = "Space used".into();
+                    }
+                    // without a real disk behind it there is no activity
                     let speeds = !matches!(d.kind, r::Kind::Disc | r::Kind::Network | r::Kind::Cloud | r::Kind::Virtual) || d.active.is_some();
                     (
                         match (d.read, d.write) {
+                            _ if d.paused => Figure::Paused,
                             _ if !speeds => Figure::Text("space used".into()),
                             (Some(a), Some(b)) => Figure::Two("read", a, "write", b),
                             _ => Figure::None,
                         },
-                        if speeds { d.active } else { d.full() },
+                        d.full(),
                         if speeds { "Read and write speed" } else { "" },
                         vec![
-                            d.full().filter(|_| speeds).map(Cell::Full),
+                            d.active.filter(|_| speeds).map(|v| Cell::Active(v, self.s.level(section, 0.0))),
                             d.full().map(|_| Cell::Text(format!("{} free", r::space(d.free)), "")),
                             d.response.map(|v| Cell::Text(format!("{} ms response", r::speed(v)), "How long the drive takes to answer")),
                             d.full().map(|_| Cell::Text(format!("{} total", r::space(d.size)), "")),
@@ -468,8 +496,18 @@ impl<'a> Dash<'a> {
                 Section::Net | Section::Adapter(_) => {
                     let Some(net) = n.adapter(section) else { continue };
                     about = if net.title.is_empty() || net.title == kind { kind.into() } else { format!("{}, {kind}", net.title) };
+                    let internet = self.s.internet(net.network).filter(|_| section == Section::Net);
+                    let link = net.speed.filter(|v| *v > 0).map(r::link);
                     if section == Section::Net {
                         name = kind.into();
+                        share = match (internet, &link) {
+                            (Some([down, up]), _) => format!("Share of your internet speed: {down} Mbps down, {up} Mbps up"),
+                            (None, Some(link)) if net.network.is_some() => {
+                                format!("Share of the link, {link}. For a share of your internet speed, set it in the menu under Settings")
+                            }
+                            (None, Some(link)) => format!("Share of the link, {link}"),
+                            _ => String::new(),
+                        };
                     }
                     (
                         match (net.down, net.up) {
@@ -477,21 +515,26 @@ impl<'a> Dash<'a> {
                             (Some(a), Some(b)) => Figure::Two("↓", a, "↑", b),
                             _ => Figure::None,
                         },
-                        net.share(),
+                        net.share(internet),
                         "Download and upload",
                         vec![
                             net.name.clone().map(|v| Cell::Text(v, "Network name")),
                             net.private_ip.clone().map(|v| Cell::Address(Icon::Home, v, "Private IP")),
-                            net.speed
-                                .filter(|v| *v > 0)
-                                .map(|v| Cell::Text(format!("{} link", r::link(v)), "The number and bar show how much of this is in use")),
+                            match (internet, link) {
+                                (Some(v), link) => {
+                                    let link = link.map(|l| format!(". The link to it: {l}")).unwrap_or_default();
+                                    Some(Cell::Internet(v, format!("Your internet speed, not what is in use now{link}")))
+                                }
+                                (None, Some(link)) => Some(Cell::Text(format!("{link} link"), "The number and bar show how much of this is in use")),
+                                _ => None,
+                            },
                             net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
                         ],
                     )
                 }
                 _ => continue,
             };
-            rows.push(Row { section, icon, about, name, figure, percent, graph, temperature, cells });
+            rows.push(Row { section, icon, about, name, figure, percent, share, graph, temperature, cells });
         }
         rows
     }
@@ -515,8 +558,11 @@ impl<'a> Dash<'a> {
             && let (Some(v), Some(c)) = (row.percent, &mut self.c)
         {
             end = c.text_right(&percent(v), RIGHT, y + 1.0, 14.0, Medium, if hot { HOT } else { text }) - 9.0;
+            if !row.share.is_empty() {
+                self.hint(Area::new(end + 5.0, y, RIGHT - end - 5.0, 18.0), row.share.clone());
+            }
         }
-        let live = self.on(s, part::FIGURE) || matches!(row.figure, Figure::Alert(_));
+        let live = self.on(s, part::FIGURE) || matches!(row.figure, Figure::Alert(_) | Figure::Paused);
         if let Some(c) = &mut self.c {
             // a long adapter name leaves room for the speeds
             let most = (end - x - if live { row.figure.width(c) + 6.0 } else { 0.0 }).max(48.0);
@@ -527,8 +573,11 @@ impl<'a> Dash<'a> {
             }
         }
         let mut bottom = y + 18.2;
-        if self.on(s, part::BAR) {
+        if self.on(s, part::BAR) && !matches!(row.figure, Figure::Paused) {
             self.bar(Area::new(x, bottom + 5.0, RIGHT - x, 7.0), row.percent.unwrap_or(0.0), colour);
+            if row.percent.is_some() && !row.share.is_empty() {
+                self.hint(Area::new(x, bottom + 2.0, RIGHT - x, 12.0), row.share.clone());
+            }
             bottom += 12.0;
         }
         if self.on(s, part::GRAPH) && !row.graph.is_empty() {
@@ -536,7 +585,8 @@ impl<'a> Dash<'a> {
             bottom += 28.0;
         }
         let mut words = vec![row.name.clone()];
-        words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(percent));
+        let used = if s.letter().is_some() && !matches!(row.figure, Figure::Text(_)) { " space used" } else { "" };
+        words.extend(row.percent.filter(|_| self.on(s, part::NUMBER)).map(|v| percent(v) + used));
         if live {
             words.extend(row.figure.words());
         }
@@ -586,6 +636,7 @@ impl<'a> Dash<'a> {
         let Some(c) = &mut self.c else { return };
         match f {
             Figure::None => {}
+            Figure::Paused => _ = c.text("paused", from + 6.0, y, SMALL, Regular, muted),
             Figure::Text(t) => {
                 let t = c.art.fonts.fit(t, Regular, SMALL, end - from - 6.0);
                 c.text(&t, from + 6.0, y, SMALL, Regular, muted);
@@ -663,7 +714,12 @@ impl<'a> Dash<'a> {
         }
         if first + second > room {
             // the name of an app, or a network beside its address, gives way first; then the longer one
-            let least = if matches!(pair, [Cell::App(..), _] | [_, Cell::Address(..)]) { 60.0 } else { room / 2.0 };
+            let least = match pair {
+                // a long IPv6 address gives way to the speed
+                [Cell::Internet(..), _] => first,
+                [Cell::App(..), _] | [_, Cell::Address(..)] => 60.0,
+                _ => room / 2.0,
+            };
             first = first.min((room - second).max(least));
         }
         self.cell(&pair[0], x, first, y, colour, muted);
@@ -677,8 +733,9 @@ impl<'a> Dash<'a> {
         let Some(c) = &self.c else { return 0.0 };
         let w = match cell {
             Cell::Text(t, _) => c.width(t, Regular, SMALL),
+            Cell::Internet(v, _) => c.width(&r::internet(*v), Regular, SMALL),
             Cell::App(name, uses, _) => c.width(&format!("{name} {uses}"), Regular, SMALL),
-            Cell::Full(v) => 53.0 + c.width(&format!("{} full", percent(*v)), Regular, SMALL),
+            Cell::Active(v, _) => 53.0 + c.width(&format!("{} active", percent(*v)), Regular, SMALL),
             Cell::Address(_, t, _) => 15.0 + c.width(t, Regular, 11.0),
             // counted at its widest, so the words do not change with the number
             Cell::Busiest(_) => c.width(if short { "busiest 100%" } else { "busiest core 100%" }, Regular, SMALL),
@@ -699,6 +756,10 @@ impl<'a> Dash<'a> {
                     self.hint(area, *tip);
                 }
             }
+            Cell::Internet(v, tip) => {
+                self.text(&r::internet(*v), x, y + 0.5, SMALL, Regular, muted);
+                self.hint(area, tip.clone());
+            }
             Cell::App(name, uses, tip) => {
                 let Some(c) = &mut self.c else { return };
                 let uses = format!(" {uses}");
@@ -713,17 +774,15 @@ impl<'a> Dash<'a> {
                     },
                 );
             }
-            Cell::Full(v) => {
-                let red = v.round() >= 90.0;
-                let bar = if red { HOT } else { colour };
+            Cell::Active(v, bar) => {
                 let Some(c) = &mut self.c else { return };
-                let t = format!("{} full", percent(*v));
-                let left = c.text(&t, x, y + 0.5, SMALL, Regular, if red { HOT } else { muted }) + 5.0;
+                let t = format!("{} active", percent(*v));
+                let left = c.text(&t, x, y + 0.5, SMALL, Regular, muted) + 5.0;
                 c.fill(Area::new(left, y + 6.0, 48.0, 4.0), 2.0, OFF);
                 if v.round() >= 1.0 {
-                    c.fill(Area::new(left, y + 6.0, (48.0 * v / 100.0).clamp(4.0, 48.0), 4.0), 2.0, bar);
+                    c.fill(Area::new(left, y + 6.0, (48.0 * v / 100.0).clamp(4.0, 48.0), 4.0), 2.0, *bar);
                 }
-                self.hint(area, "Space used");
+                self.hint(area, "How busy the drive is now");
             }
             Cell::Busiest(v) => {
                 let Some(c) = &mut self.c else { return };

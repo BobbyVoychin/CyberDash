@@ -3,7 +3,7 @@
 #![allow(non_upper_case_globals)] // Microsoft's own names
 
 use super::{Want, in_background, open};
-use crate::model::part;
+use crate::model::{part, plain};
 use crate::readings::{Drive, Kind, Limits, Temperature};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -155,7 +155,7 @@ fn name_of(letter: char) -> String {
     let mut name = [0u16; 64];
     let ok = unsafe { GetVolumeInformationW(&root(letter), Some(&mut name), None, None, None, None) }.is_ok();
     let n = name.iter().position(|c| *c == 0).unwrap_or(name.len());
-    if ok { String::from_utf16_lossy(&name[..n]) } else { String::new() }
+    if ok { plain(&String::from_utf16_lossy(&name[..n])) } else { String::new() }
 }
 
 /// Asks again in the background, unless the last question is still open.
@@ -215,20 +215,25 @@ impl Drives {
         let letters = unsafe { GetLogicalDrives() };
         // a drive may need a moment after its letter appears, so look again now and then
         if letters != self.letters || self.tick.is_multiple_of(60) {
-            self.look(letters);
+            self.look(letters, want.settings.hat);
         }
         let slow = open(&self.slow);
         let mut all: Vec<Drive> = Vec::with_capacity(self.known.len());
         for k in &self.known {
             let mut d = out.iter().position(|d| d.letter == k.letter).map(|i| out.swap_remove(i)).unwrap_or_default();
             (d.letter, d.kind) = (k.letter, k.kind);
-            if k.kind.is_extra()
+            // asking such a drive for its space can go over the network. One made by a program is
+            // only known to be a cloud drive after asking its name, so it waits too.
+            d.paused = want.settings.hat && matches!(k.kind, Kind::Network | Kind::Virtual);
+            if d.paused {
+                (d.free, d.size) = (0, 0);
+            } else if k.kind.is_extra()
                 && let Some((free, size, name)) = slow.answers.get(&k.letter)
             {
                 (d.free, d.size, d.name) = (*free, *size, name.clone());
-                if d.kind == Kind::Virtual && is_cloud(name) {
-                    d.kind = Kind::Cloud;
-                }
+            }
+            if d.kind == Kind::Virtual && is_cloud(&d.name) {
+                d.kind = Kind::Cloud;
             }
             all.push(d);
         }
@@ -241,7 +246,12 @@ impl Drives {
                 (d.active, d.read, d.write, d.response) = (None, None, None, None);
                 continue;
             }
-            if d.kind.is_extra() && self.tick.is_multiple_of(60) {
+            if d.paused {
+                k.last = None;
+                (d.active, d.read, d.write, d.response) = (None, None, None, None);
+                continue;
+            }
+            if d.kind.is_extra() && (self.tick.is_multiple_of(60) || !open(&self.slow).answers.contains_key(&k.letter)) {
                 ask_slowly(&self.slow, k.letter);
             }
             // nothing more to ask when there is no disk behind it
@@ -271,7 +281,7 @@ impl Drives {
         self.tick = self.tick.wrapping_add(1);
     }
 
-    fn look(&mut self, letters: u32) {
+    fn look(&mut self, letters: u32, hat: bool) {
         self.letters = letters;
         let old = std::mem::take(&mut self.known);
         for letter in ('A'..='Z').filter(|c| letters >> (*c as u32 - 65) & 1 == 1) {
@@ -283,7 +293,9 @@ impl Drives {
             let before = old.iter().find(|k| k.letter == letter && k.kind == kind);
             if kind.is_extra() && before.is_none() {
                 open(&self.slow).answers.remove(&letter);
-                ask_slowly(&self.slow, letter);
+                if !(hat && matches!(kind, Kind::Network | Kind::Virtual)) {
+                    ask_slowly(&self.slow, letter);
+                }
             }
             self.known.push(Known { letter, kind, last: before.and_then(|k| k.last), warmth: before.and_then(|k| k.warmth) });
         }

@@ -3,6 +3,7 @@ pub mod canvas;
 pub mod dash;
 pub mod icons;
 pub mod menu;
+pub mod speed;
 pub mod svgpath;
 pub mod text;
 pub mod widgets;

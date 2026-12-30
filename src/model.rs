@@ -49,8 +49,8 @@ const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("zone", "Second time
 const WEATHER: Names = &[("now", "Now"), ("town", "Town"), ("days", "Next 3 days")];
 
 macro_rules! details {
-    ($a:expr, $b:expr, $c:expr, $d:expr, $e:expr $(, $more:expr)?) => {
-        &[("icon", "Icon"), ("number", "Main number"), ("bar", "Bar"), $a, ("graph", "History graph"), $b, $c, $d, $e $(, $more)?]
+    ($a:expr, $b:expr, $c:expr, $d:expr $(, $more:expr)*) => {
+        &[("icon", "Icon"), ("number", "Main number"), ("bar", "Bar"), $a, ("graph", "History graph"), $b, $c, $d $(, $more)*]
     };
 }
 
@@ -62,12 +62,22 @@ const CPU: Names = details!(("speed", "Speed"), TOP, ("busiest", "Busiest core")
 // memory tells its temperature only through a driver, so there is no box for it yet
 const RAM: Names = details!(("used", "Amount used"), TOP, ("free", "Free RAM"), SECOND, ("type", "Type and speed"));
 const GPU: Names = details!(("memory", "Memory used"), TOP, ("free", "Free memory"), SECOND, ("speed", "Speed"), TEMPERATURE);
-const DRIVE: Names =
-    details!(("speed", "Read and write"), ("full", "Space used"), ("free", "Free space"), ("response", "Response time"), ("size", "Total space"), TEMPERATURE);
-const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"), ("public", "Public IP"));
-
-/// Only the adapter that carries the internet traffic has a public address.
-const ADAPTER: Names = NET.split_at(8).0;
+/// How full a drive is matters all day; how busy it is, seldom. So the first is the big number.
+const DRIVE: Names = &[
+    ("icon", "Icon"),
+    ("number", "Space used"),
+    ("bar", "Bar"),
+    ("speed", "Read and write"),
+    ("graph", "History graph"),
+    ("active", "Activity"),
+    ("free", "Free space"),
+    ("response", "Response time"),
+    ("size", "Total space"),
+    TEMPERATURE,
+];
+const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Internet speed"), ("public", "Public IP"));
+/// Only the adapter that carries the internet traffic has a public address and an internet speed.
+const ADAPTER: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"));
 
 impl Section {
     /// Setting name and label of each detail.
@@ -328,6 +338,51 @@ pub struct Zone {
     pub id: String,
 }
 
+/// How fast the internet is behind one network, in megabits a second: download, then upload.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Internet {
+    /// What the user typed.
+    pub typed: [u32; 2],
+    /// The fastest seen since then, when that was more. Else 0.
+    pub seen: [u32; 2],
+}
+
+impl Internet {
+    pub const MOST: u32 = 100_000;
+    /// Networks that are remembered.
+    pub const NETWORKS: usize = 100;
+
+    pub fn new(typed: [u32; 2]) -> Option<Self> {
+        typed.iter().all(|v| (1..=Self::MOST).contains(v)).then_some(Internet { typed, seen: [0; 2] })
+    }
+
+    /// The speed that counts as 100%.
+    pub fn speed(&self) -> [u32; 2] {
+        [0, 1].map(|i| self.typed[i].max(self.seen[i]))
+    }
+
+    pub fn is_corrected(&self) -> bool {
+        self.speed() != self.typed
+    }
+
+    /// Takes over a speed that is clearly faster. Never goes down.
+    pub fn correct(&mut self, held: [u32; 2]) -> bool {
+        let now = self.speed();
+        let faster = [0, 1].map(|i| held[i] <= Self::MOST && held[i] as u64 * 100 > now[i] as u64 * 102);
+        (0..2).filter(|i| faster[*i]).for_each(|i| self.seen[i] = held[i]);
+        faster.contains(&true)
+    }
+}
+
+/// Text from outside without the letters that are not seen but change how the rest looks,
+/// such as the ones that turn the direction of writing around.
+pub fn plain(text: &str) -> String {
+    let odd = |c: char| {
+        c.is_control() || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    text.chars().filter(|c| !odd(*c)).collect()
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub mode: Mode,
@@ -338,6 +393,12 @@ pub struct Settings {
     pub size: u16,
     /// The network adapter to show, with its name; nothing to choose by itself.
     pub adapter: Option<(u128, String)>,
+    /// For each network, by the number Windows gave it.
+    pub internet: BTreeMap<u128, Internet>,
+    /// The first start asked for the internet speed, and the user answered or skipped it.
+    pub asked: bool,
+    /// The tinfoil hat: CyberDash sends nothing over the network.
+    pub hat: bool,
     /// 0 to 90 percent.
     pub clear: u8,
     pub on_top: bool,
@@ -356,6 +417,9 @@ impl Default for Settings {
             span: Span::Minute,
             size: 100,
             adapter: None,
+            internet: BTreeMap::new(),
+            asked: false,
+            hat: false,
             clear: 15,
             on_top: false,
             town: None,
@@ -382,13 +446,19 @@ impl Settings {
         self.section(s).hidden & 1 << detail == 0
     }
 
+    /// Left out by the tinfoil hat, whatever is ticked: what comes from the internet, and the
+    /// last line of a network.
+    pub fn is_blocked(&self, s: Section, detail: u8) -> bool {
+        self.hat && (s == Section::Weather || s.is_net() && matches!(detail, part::THIRD | part::FOURTH))
+    }
+
     /// Section and detail are both visible.
     pub fn shows(&self, s: Section, detail: u8) -> bool {
-        self.has(s) && self.has_detail(s, detail)
+        self.has(s) && self.has_detail(s, detail) && !self.is_blocked(s, detail)
     }
 
     pub fn count(&self, s: Section) -> usize {
-        if self.has(s) { s.details().len() - (self.section(s).hidden & s.all()).count_ones() as usize } else { 0 }
+        (0..s.details().len() as u8).filter(|d| self.shows(s, *d)).count()
     }
 
     pub fn toggle_section(&mut self, s: Section) {
@@ -479,9 +549,24 @@ impl Settings {
         self.theme = theme;
     }
 
+    /// The internet speed behind a network, when it is known.
+    pub fn internet(&self, network: Option<u128>) -> Option<[u32; 2]> {
+        self.internet.get(&network?).map(Internet::speed)
+    }
+
+    pub fn set_internet(&mut self, network: u128, speed: Option<Internet>) {
+        self.internet.remove(&network);
+        if let Some(v) = speed {
+            while self.internet.len() >= Internet::NETWORKS {
+                self.internet.pop_first();
+            }
+            self.internet.insert(network, v);
+        }
+    }
+
     /// Anything on the internet that is allowed right now.
     pub fn wants_weather(&self) -> bool {
-        self.has(Section::Weather) && self.town.is_some()
+        !self.hat && self.has(Section::Weather) && self.town.is_some()
     }
     pub fn wants_public_ip(&self) -> bool {
         self.shows(Section::Net, part::FOURTH)
@@ -494,6 +579,39 @@ mod tests {
 
     const ALL: [Section; 8] =
         [Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu, Section::Drive('C'), Section::Drive('D'), Section::Net];
+
+    #[test]
+    fn the_internet_speed_is_only_corrected_upwards() {
+        for bad in [[0, 50], [50, 0], [100_001, 50], [1, u32::MAX]] {
+            assert_eq!(Internet::new(bad), None);
+        }
+        let mut v = Internet::new([500, 50]).unwrap();
+        assert!(!v.correct([400, 50]) && !v.correct([510, 51]), "about the same");
+        assert!(v.correct([540, 20]) && v.is_corrected());
+        assert_eq!((v.speed(), v.typed), ([540, 50], [500, 50]));
+        assert!(!v.correct([530, 50]) && !v.correct([200_000, 50]));
+        assert!(v.correct([1, 70]));
+        assert_eq!(v.speed(), [540, 70]);
+    }
+
+    #[test]
+    fn each_network_keeps_its_own_speed() {
+        let mut s = Settings::default();
+        for n in 0..150u128 {
+            s.set_internet(n, Internet::new([n as u32 + 1, 1]));
+        }
+        assert_eq!(s.internet.len(), Internet::NETWORKS);
+        assert_eq!(s.internet(Some(149)), Some([150, 1]));
+        assert_eq!((s.internet(None), s.internet(Some(999))), (None, None));
+        s.set_internet(149, None);
+        assert_eq!(s.internet(Some(149)), None);
+    }
+
+    #[test]
+    fn hidden_letters_are_taken_out() {
+        assert_eq!(plain("Chr\u{202e}exe.\u{2066}om\u{200f}e\r\n\0"), "Chrexe.ome");
+        assert_eq!(plain("София 東京 café"), "София 東京 café");
+    }
 
     #[test]
     fn each_mode_shows_the_planned_number_of_details() {
@@ -575,6 +693,29 @@ mod tests {
     fn nothing_goes_online_until_the_user_asks() {
         let s = Settings::default();
         assert!(!s.wants_weather() && !s.wants_public_ip());
+    }
+
+    #[test]
+    fn with_a_tinfoil_hat_nothing_wants_the_internet() {
+        let mut s = Settings { town: Town::new("Sofia", 42.7, 23.3), ..Default::default() };
+        s.set_mode(Mode::Nightmare, &ALL);
+        let before = s.clone();
+        assert!(s.wants_weather() && s.wants_public_ip());
+        s.hat = true;
+        for mode in Mode::ALL {
+            let mut s = s.clone();
+            s.set_mode(mode, &ALL);
+            s.toggle_section(Section::Adapter(7));
+            assert!(!s.wants_weather() && !s.wants_public_ip(), "{mode:?}");
+            assert_eq!(s.count(Section::Weather), 0);
+            for net in [Section::Net, Section::Adapter(7)] {
+                assert!(!s.shows(net, part::THIRD) && !s.shows(net, part::FOURTH), "{mode:?}");
+            }
+        }
+        assert_eq!(s.matching_mode(&ALL), Some(Mode::Nightmare), "the mode stays");
+        assert_eq!(s.count(Section::Net), 7);
+        s.hat = false;
+        assert_eq!(s, before, "and everything comes back");
     }
 
     #[test]

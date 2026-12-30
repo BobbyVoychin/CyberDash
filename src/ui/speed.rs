@@ -1,0 +1,198 @@
+//! The small panel that asks for the internet speed: on the first start, and from the menu.
+
+use super::canvas::*;
+use super::icons::Icon;
+use super::text::Weight::*;
+use super::widgets::*;
+use crate::model::Internet;
+use crate::readings;
+use tiny_skia::Pixmap;
+
+pub const WIDTH: f32 = 316.0;
+pub const MARGIN: f32 = super::menu::MARGIN;
+const X: f32 = 18.0;
+const W: f32 = WIDTH - 2.0 * X;
+const LINE: f32 = 17.0;
+
+const HOW: &str = "Type your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
+const WHERE: &str = "It is on your broadband contract or any speed test.";
+
+pub struct Ask {
+    pub network: u128,
+    /// Asked by itself on the first start, not from the menu.
+    pub first: bool,
+    /// The tinfoil hat, offered on the first start before anything can go online.
+    pub hat: bool,
+    known: Option<Internet>,
+    down: String,
+    up: String,
+    note: &'static str,
+    pub hover: Option<Action>,
+    pub focus: Option<Action>,
+    /// The ring around the focus only shows once the keyboard is used.
+    pub keyboard: bool,
+    pub widgets: Vec<Widget>,
+    pub height: f32,
+}
+
+/// What "Save" found in the boxes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Answer {
+    Speed(Internet),
+    /// Both boxes were emptied: forget the speed.
+    Nothing,
+}
+
+impl Ask {
+    pub fn new(network: u128, known: Option<Internet>, first: bool, hat: bool) -> Self {
+        let [down, up] = known.map_or([String::new(), String::new()], |k| k.typed.map(|v| v.to_string()));
+        // nothing is chosen on the first start, so it does not look like something is wrong
+        let focus = (!first).then_some(Action::DownBox);
+        Ask { network, first, hat, known, down, up, note: "", hover: None, focus, keyboard: false, widgets: Vec::new(), height: 0.0 }
+    }
+
+    fn line(&mut self) -> Option<&mut String> {
+        match self.focus {
+            Some(Action::DownBox) => Some(&mut self.down),
+            Some(Action::UpBox) => Some(&mut self.up),
+            _ => None,
+        }
+    }
+
+    pub fn is_typing(&self) -> bool {
+        matches!(self.focus, Some(Action::DownBox | Action::UpBox))
+    }
+
+    /// A typed or pasted text; `None` removes the last letter.
+    pub fn write(&mut self, text: Option<&str>) {
+        self.note = "";
+        let Some(line) = self.line() else { return };
+        match text {
+            None => _ = line.pop(),
+            // a point is kept and refused later, so 67.5 never turns into 675
+            Some(t) => line.extend(t.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).take(8 - line.len().min(8))),
+        }
+    }
+
+    pub fn clear_box(&mut self) {
+        if let Some(line) = self.line() {
+            line.clear();
+        }
+    }
+
+    pub fn save(&mut self) -> Option<Answer> {
+        if self.down.is_empty() && self.up.is_empty() && self.known.is_some() {
+            return Some(Answer::Nothing);
+        }
+        let number = |t: &str| t.parse::<u32>().ok();
+        let speed = number(&self.down).zip(number(&self.up)).and_then(|(d, u)| Internet::new([d, u]));
+        if speed.is_none() {
+            self.note = if self.down.is_empty() || self.up.is_empty() { "Please fill in both boxes." } else { "Whole numbers from 1 to 100000, please." };
+        }
+        speed.map(Answer::Speed)
+    }
+
+    pub fn draw(&mut self, art: &mut Art, scale: f32) -> Pixmap {
+        let how = art.fonts.wrap(HOW, Regular, 12.5, W);
+        let seen = self.known.filter(Internet::is_corrected).map(|k| {
+            let text = format!("In use now: {}, the fastest seen here. Save goes back to your own numbers.", readings::internet(k.speed()));
+            art.fonts.wrap(&text, Regular, 12.0, W)
+        });
+        let below = 46.0 + how.len() as f32 * LINE + 10.0;
+        let notes = seen.unwrap_or_else(|| vec![WHERE.into()]);
+        let hat = below + 58.0 + notes.len() as f32 * LINE + 8.0;
+        let buttons = hat + if self.first { 58.0 } else { 2.0 };
+        self.height = buttons + 30.0 + 18.0;
+
+        let mut c = Canvas::new(art, WIDTH + 2.0 * MARGIN, self.height + 2.0 * MARGIN, scale);
+        let area = Area::new(MARGIN, MARGIN, WIDTH, self.height);
+        c.glow(area, 14.0, 34.0, 8.0, Rgb(0).alpha(0.6));
+        c.fill(area, 14.0, BACK);
+        c.outline(area, 14.0, 1.0, Rgb(0xffffff).alpha(0.14));
+        c.offset = (MARGIN, MARGIN);
+        c.text("How fast is your internet?", X, 17.0, 16.0, Medium, BRIGHT);
+        for (i, line) in how.iter().enumerate() {
+            c.text(line, X, 46.0 + i as f32 * LINE, 12.5, Regular, SOFT);
+        }
+        let mut widgets = vec![Widget::new(Action::InternetSpeed, Role::Text, format!("{HOW} {}", notes.join(" ")), Area::new(X, 46.0, W, below - 56.0))];
+        let w = (W - 12.0) / 2.0;
+        for (i, (a, label, text)) in [(Action::DownBox, "Download", &self.down), (Action::UpBox, "Upload", &self.up)].into_iter().enumerate() {
+            let x = X + i as f32 * (w + 12.0);
+            c.text(label, x, below, 12.0, Medium, DIM);
+            let area = Area::new(x, below + 19.0, w - 40.0, 28.0);
+            text_box(&mut c, area, text, "", self.focus.as_ref() == Some(&a));
+            c.text("Mbps", x + w - 33.0, below + 26.0, 12.5, Regular, SOFT);
+            widgets.push(Widget::new(a, Role::Edit, format!("{label}, in Mbps"), area).value(text.as_str()));
+        }
+        for (i, line) in notes.iter().enumerate() {
+            c.text(line, X, below + 56.0 + i as f32 * LINE, 12.0, Regular, DIM);
+        }
+        if self.first {
+            c.fill(Area::new(X, hat, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
+            c.icon(Icon::Hat, X - 1.0, hat + 12.0, 19.0, DIM);
+            c.text("Tinfoil hat", X + 26.0, hat + 9.0, 13.5, Regular, BRIGHT);
+            c.text(super::menu::HAT_SAYS, X + 26.0, hat + 28.0, 12.0, Regular, SOFT);
+            let area = Area::new(X + W - 37.0, hat + 2.0, 42.0, 28.0);
+            if self.hover == Some(Action::Hat) {
+                hover(&mut c, area);
+            }
+            toggle(&mut c, area, self.hat);
+            widgets.push(Widget::new(Action::Hat, Role::Switch, format!("Tinfoil hat: {}", super::menu::HAT_SAYS), area).checked(self.hat));
+        }
+        let skip = if self.first { "Skip" } else { "Cancel" };
+        for (a, label, x, w) in [(Action::Close, skip, WIDTH - X - 150.0, 70.0), (Action::SaveSpeed, "Save", WIDTH - X - 70.0, 70.0)] {
+            let area = Area::new(x, buttons, w, 30.0);
+            let (on, over) = (a == Action::SaveSpeed, self.hover.as_ref() == Some(&a));
+            c.fill(area, 8.0, if on { GOLD.alpha(if over { 1.0 } else { 0.92 }) } else { Rgb(0xffffff).alpha(if over { 0.18 } else { 0.09 }) });
+            c.text_middle(label, area.middle().0, buttons + 7.0, 13.5, Medium, if on { ON_GOLD } else { BRIGHT });
+            widgets.push(Widget::new(a, Role::Button, label, area));
+        }
+        if !self.note.is_empty() {
+            let area = Area::new(X, buttons + 1.0, W - 156.0, 30.0);
+            for (i, line) in c.art.fonts.wrap(self.note, Regular, 11.5, area.w).iter().enumerate() {
+                c.text(line, X, area.y + i as f32 * 14.0, 11.5, Regular, Rgb(0xffb340));
+            }
+            // last, so a screen reader finds it after the buttons
+            widgets.push(Widget::new(Action::About, Role::Text, self.note, area));
+        }
+        if self.keyboard
+            && let Some(w) = widgets.iter().find(|w| Some(&w.action) == self.focus.as_ref())
+        {
+            focus_ring(&mut c, w.area);
+        }
+        self.widgets = widgets;
+        c.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(known: Option<Internet>, down: &str, up: &str) -> (Option<Answer>, &'static str) {
+        let mut a = Ask::new(1, known, true, false);
+        for (which, text) in [(Action::DownBox, down), (Action::UpBox, up)] {
+            a.focus = Some(which);
+            a.clear_box();
+            a.write(Some(text));
+        }
+        (a.save(), a.note)
+    }
+
+    #[test]
+    fn only_whole_numbers_are_saved() {
+        let speed = |d, u| Some(Answer::Speed(Internet::new([d, u]).unwrap()));
+        assert_eq!(typed(None, "500", "50"), (speed(500, 50), ""));
+        assert_eq!(typed(None, " 500 Mbps\r\n", "1"), (speed(500, 1), ""));
+        for (d, u) in [("67.5", "20"), ("0", "5"), ("100001", "5"), ("99999999999999999999", "5"), ("1,000", "5"), ("-", "5"), ("5", "")] {
+            let (answer, note) = typed(None, d, u);
+            assert!(answer.is_none() && !note.is_empty(), "{d} {u}");
+        }
+    }
+
+    #[test]
+    fn empty_boxes_forget_a_known_speed() {
+        assert_eq!(typed(Internet::new([500, 50]), "", "").0, Some(Answer::Nothing));
+        assert_eq!(typed(None, "", "").0, None);
+    }
+}

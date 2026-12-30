@@ -23,7 +23,8 @@ pub fn load(path: &Path) -> Settings {
             Err(_) => _ = std::fs::copy(path, path.with_extension("old")),
         }
     }
-    Settings::default()
+    // it is there but cannot be read, so nobody knows whether going online is allowed
+    Settings { hat: true, ..Settings::default() }
 }
 
 /// Notepad can also save a text in other ways than the app does.
@@ -55,6 +56,8 @@ fn index_of<T: Copy>(all: &[T], title: impl Fn(T) -> String, text: &str) -> Opti
 pub fn parse(text: &str) -> Settings {
     let mut s = Settings::default();
     let mut hidden = Vec::new();
+    // a damaged file must never take the hat off: only a clear "no" does
+    let (mut on, mut off) = (false, false);
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
         if line.starts_with('#') {
@@ -68,6 +71,9 @@ pub fn parse(text: &str) -> Settings {
             "graphs" => s.span = index_of(&Span::ALL, |v| v.minutes().to_string(), value).unwrap_or_default(),
             "size" => s.size = value.parse::<u16>().map_or(100, |v| v.clamp(*SIZES.start(), *SIZES.end())),
             "adapter" => s.adapter = pair(value).and_then(|(id, title)| Some((u128::from_str_radix(id, 16).ok()?, name(title)))).filter(|a| !a.1.is_empty()),
+            "tinfoil-hat" if value == "no" => off = true,
+            "tinfoil-hat" => on = true,
+            "internet-asked" => s.asked = value == "yes",
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
             "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))),
@@ -78,15 +84,20 @@ pub fn parse(text: &str) -> Settings {
                     if let Some(c) = colour(value).filter(|_| section.is_hardware()) {
                         s.custom.insert(section, c);
                     }
+                } else if let Some(network) = key.strip_prefix("internet.").and_then(|id| u128::from_str_radix(id, 16).ok()) {
+                    s.set_internet(network, internet(value));
                 } else if let Some(section) = key.strip_prefix("hide.").and_then(Section::from_key) {
                     hidden.push((section, value.to_string()));
                 }
             }
         }
     }
+    s.hat = on || !off;
     for (section, value) in hidden {
         let mut v = Shown::default();
         for word in value.split_whitespace() {
+            // space used was in this place before it became the main number
+            let word = if word == "full" { "active" } else { word };
             match section.details().iter().position(|(key, _)| *key == word) {
                 Some(i) => v.hidden |= 1 << i,
                 None => v.off |= word == "all",
@@ -100,6 +111,7 @@ pub fn parse(text: &str) -> Settings {
 pub fn write(s: &Settings) -> String {
     let mut t = String::from("# CyberDash settings. Close CyberDash before changing this file.\n");
     let mut line = |k: &str, v: &str| _ = writeln!(t, "{k} = {v}");
+    line("tinfoil-hat", if s.hat { "yes" } else { "no" });
     line("mode", s.mode.title());
     line("theme", s.theme.title());
     line("graphs", &s.span.minutes().to_string());
@@ -107,6 +119,7 @@ pub fn write(s: &Settings) -> String {
     if let Some((id, title)) = &s.adapter {
         line("adapter", &format!("{id:032x}, {title}"));
     }
+    line("internet-asked", if s.asked { "yes" } else { "no" });
     line("transparency", &s.clear.to_string());
     line("on-top", if s.on_top { "yes" } else { "no" });
     if let Some((x, y)) = s.place {
@@ -117,6 +130,10 @@ pub fn write(s: &Settings) -> String {
     }
     if let Some(z) = &s.zone {
         line("zone", &format!("{}, {}", z.id, z.city));
+    }
+    for (network, v) in &s.internet {
+        let [[down, up], [fast_down, fast_up]] = [v.typed, v.seen];
+        line(&format!("internet.{network:032x}"), &format!("{down}, {up}, {fast_down}, {fast_up}"));
     }
     for (section, c) in &s.custom {
         line(&format!("colour.{}", section.key()), &format!("#{:06x}", c.0));
@@ -134,7 +151,17 @@ fn pair(v: &str) -> Option<(&str, &str)> {
 }
 
 fn name(v: &str) -> String {
-    v.chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect::<String>().trim().to_string()
+    plain(v).chars().take(LONGEST_NAME).collect::<String>().trim().to_string()
+}
+
+/// "500, 50, 523, 0": download and upload as typed, then the fastest seen.
+fn internet(v: &str) -> Option<Internet> {
+    let all: Vec<u32> = v.split(',').map(|n| n.trim().parse().ok()).collect::<Option<_>>()?;
+    let mut speed = Internet::new([*all.first()?, *all.get(1)?])?;
+    if let [_, _, down, up] = all[..] {
+        speed.correct([down, up]);
+    }
+    Some(speed)
 }
 
 fn town(v: &str) -> Option<Town> {
@@ -178,6 +205,9 @@ mod tests {
         s.toggle_section(Section::Extra('G'));
         s.toggle_section(Section::Adapter(0x1234));
         s.adapter = Some((0xabcd, "Ethernet 2, spare".into()));
+        s.asked = true;
+        s.set_internet(0x77, Internet::new([500, 50]));
+        s.set_internet(0x78, Some(Internet { typed: [900, 900], seen: [940, 0] }));
         assert_eq!(parse(&write(&s)), s);
         assert_eq!(s.town.unwrap().lat, 53.0);
     }
@@ -185,14 +215,23 @@ mod tests {
     #[test]
     fn bad_lines_are_ignored() {
         let s = parse(
-            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\n\0",
+            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\ninternet.zz = 1, 1\ninternet.1 = 0, 5\ninternet.2 = 5\ninternet.3 = 5, 5, 4294967296, 1\ninternet.4 = 9999999, 1\n\0",
         );
         assert_eq!(s.mode, Mode::Tryhard);
         assert_eq!((s.clear, s.place, s.town.clone()), (15, None, None));
-        assert!(s.custom.is_empty());
+        assert!(s.custom.is_empty() && s.internet.is_empty());
         assert_eq!((s.size, s.adapter.clone()), (200, None));
         assert!(!s.has_detail(Section::Cpu, part::GRAPH));
         assert_eq!(s.shown.len(), 1);
+    }
+
+    #[test]
+    fn only_a_clear_no_takes_the_tinfoil_hat_off() {
+        assert!(!parse("tinfoil-hat = no").hat && !parse(&write(&Settings::default())).hat);
+        for text in ["", "tinfoil-hat = yes", "tinfoil-hat = n", "tinfoil-ha", "mode = Noob", "tinfoil-hat =", "tinfoil-hat = no\ntinfoil-hat = yes"] {
+            assert!(parse(text).hat, "{text:?}");
+        }
+        assert!(parse(&write(&Settings { hat: true, ..Default::default() })).hat);
     }
 
     #[test]

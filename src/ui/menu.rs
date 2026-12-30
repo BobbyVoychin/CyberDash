@@ -5,7 +5,7 @@ use super::icons::Icon;
 use super::text::Weight::{self, *};
 use super::widgets::*;
 use crate::model::*;
-use crate::readings::{Link, Readings};
+use crate::readings::{self, Link, Readings};
 use crate::settings;
 use tiny_skia::Pixmap;
 
@@ -14,6 +14,10 @@ pub const WIDTH: f32 = 316.0;
 pub const MARGIN: f32 = 40.0;
 const X: f32 = 13.0;
 const W: f32 = WIDTH - 2.0 * X;
+
+/// Beside everything the tinfoil hat keeps off.
+const HAT_OFF: &str = "off: Tinfoil hat";
+pub const HAT_SAYS: &str = "CyberDash sends nothing over the network";
 
 pub struct Menu {
     pub open: Option<Section>,
@@ -90,6 +94,8 @@ pub enum After {
         idea: bool,
     },
     CopyAddress,
+    /// Ask for the internet speed.
+    AskSpeed,
     About,
     Quit,
 }
@@ -161,7 +167,7 @@ impl Menu {
         if y < 0.0 || y >= self.seen {
             return None;
         }
-        self.widgets.iter().rev().find(|w| w.area.has(x, y + self.scroll))
+        self.widgets.iter().rev().find(|w| w.role != Role::Text && w.area.has(x, y + self.scroll))
     }
 
     pub fn find(&self, a: &Action) -> Option<&Widget> {
@@ -246,6 +252,14 @@ impl Menu {
             Action::Suggest => return After::Mail { idea: true },
             Action::CopyAddress => return After::CopyAddress,
             Action::OnTop => s.on_top = !s.on_top,
+            Action::Hat => {
+                s.hat = !s.hat;
+                self.towns.clear();
+                self.town_note = "";
+                if s.hat && self.open == Some(Section::Weather) {
+                    self.open = None;
+                }
+            }
             Action::Town(i) => {
                 if let Some(t) = self.towns.get(*i) {
                     s.town = Some(t.clone());
@@ -284,6 +298,7 @@ impl Menu {
                 self.start_with_computer = !self.start_with_computer;
                 return After::StartWithComputer(self.start_with_computer);
             }
+            Action::InternetSpeed => return After::AskSpeed,
             Action::About => return After::About,
             Action::Quit => return After::Quit,
             _ => return After::Redraw,
@@ -515,13 +530,7 @@ impl Page<'_, '_> {
         let area = Area::new(X + W - 42.0, y + 0.5, 42.0, 30.0);
         self.add(Widget::new(a, Role::Switch, label, area).checked(on), true);
         if let Some(c) = &mut self.c {
-            let x = area.x + 5.0;
-            if on {
-                c.fill(Area::new(x, y + 6.5, 32.0, 18.0), 9.0, GOLD);
-            } else {
-                c.fill(Area::new(x, y + 6.5, 32.0, 18.0), 9.0, Rgb(0xffffff).alpha(0.17));
-            }
-            c.circle(x + if on { 23.0 } else { 9.0 }, y + 15.5, 6.0, Rgb(0xffffff));
+            toggle(c, area, on);
         }
     }
 
@@ -541,7 +550,23 @@ impl Page<'_, '_> {
         }
     }
 
+    /// A section the tinfoil hat switched off: there, but not to be used until the hat is off.
+    fn blocked(&mut self, s: Section, y: f32) -> f32 {
+        let (label, icon, _) = self.now.label(s);
+        let dim = DIM.alpha(0.5);
+        self.icon(icon, X + 5.0, y + 5.5, 20.0, spectrum(s).alpha(0.35));
+        self.text(&label, X + 35.0, y + 6.7, 13.5, Regular, BRIGHT.alpha(0.5));
+        if let Some(c) = &mut self.c {
+            c.text_right(HAT_OFF, X + W - 5.0, y + 8.2, 11.5, Regular, dim);
+        }
+        self.widgets.push(Widget::new(Action::Open(s), Role::Text, format!("{label}, {HAT_OFF}"), Area::new(X, y + 1.5, W, 28.0)));
+        y + 31.0
+    }
+
     fn section(&mut self, s: Section, y: f32) -> f32 {
+        if s == Section::Weather && self.s.hat {
+            return self.blocked(s, y);
+        }
         let on = self.s.has(s);
         let open = self.m.open == Some(s);
         let (label, icon, kind) = self.now.label(s);
@@ -606,8 +631,18 @@ impl Page<'_, '_> {
             let label = list[detail as usize].1;
             let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
-            self.add(Widget::new(Action::Detail(s, detail), Role::Check, label, area).checked(on), true);
+            let blocked = self.s.is_blocked(s, detail);
+            if blocked {
+                self.widgets.push(Widget::new(Action::Detail(s, detail), Role::Text, format!("{label}, {HAT_OFF}"), area));
+            } else {
+                self.add(Widget::new(Action::Detail(s, detail), Role::Check, label, area).checked(on), true);
+            }
             let Some(c) = &mut self.c else { continue };
+            if blocked {
+                c.outline(Area::new(area.x + 5.0, area.y + 5.1, 14.0, 14.0), 4.0, 1.5, Rgb(0x7d76a3).alpha(0.4));
+                c.text(label, area.x + 26.0, area.y + 5.0, 12.5, Regular, DIM.alpha(0.5));
+                continue;
+            }
             let tick = Area::new(area.x + 5.0, area.y + 5.1, 14.0, 14.0);
             if on {
                 c.fill(tick, 4.0, GOLD);
@@ -628,6 +663,7 @@ impl Page<'_, '_> {
         let lines = match s {
             Section::Weather if self.s.has(s) => ["Updates every 30 minutes. Switch weather off and", "it stops updating and never goes online."],
             Section::Weather => ["Weather is off: it does not update or go online.", ""],
+            _ if self.s.hat && s.is_net() => ["Tinfoil hat is on: nothing is asked online, and", "the last line of the network is left out."],
             Section::Net if self.s.wants_public_ip() => ["The public IP is asked from Cloudflare once an", "hour. Untick it and nothing is asked."],
             Section::Net => ["The public IP is asked from Cloudflare, and", "never when it is off."],
             _ => return end,
@@ -849,12 +885,22 @@ impl Page<'_, '_> {
         self.slider(Action::Transparency, "Transparency", Icon::Drop, y, s.clear as f32 / 90.0, format!("{}%", s.clear));
         y += H;
 
+        y = self.adapter(y);
+        y = self.internet(y);
         self.line(Icon::Cloud, "Weather", y);
-        let note = if s.has(Section::Weather) { "every 30 min, never when off" } else { "off, no updates" };
+        let note = match s.has(Section::Weather) {
+            _ if s.hat => HAT_OFF,
+            true => "every 30 min, never when off",
+            false => "off, no updates",
+        };
         if let Some(c) = &mut self.c {
             c.text_right(note, X + W - 5.0, y + 8.7, 12.0, Regular, SOFT);
         }
-        y = self.adapter(y + H);
+        y += H;
+        self.line(Icon::Hat, "Tinfoil hat", y);
+        self.switch(Action::Hat, &format!("Tinfoil hat: {HAT_SAYS}"), y, s.hat);
+        self.text(HAT_SAYS, X + 34.0, y + 25.0, 12.0, Regular, SOFT);
+        y += H + 14.0;
         self.line(Icon::Pin, "Always on top", y);
         self.switch(Action::OnTop, "Always on top", y, s.on_top);
         y += H;
@@ -907,6 +953,25 @@ impl Page<'_, '_> {
         y + 4.0
     }
 
+    /// The speed that counts as 100%, or a quiet line to set it. Not there without a real network.
+    fn internet(&mut self, y: f32) -> f32 {
+        let net = &self.now.net;
+        let Some(network) = net.network else { return y };
+        let known = self.s.internet.get(&network);
+        let (label, note) = match known {
+            Some(v) => ("Internet speed", readings::internet(v.speed())),
+            None => ("Set internet speed", String::new()),
+        };
+        let area = Area::new(X, y + 1.5, W, 28.0);
+        let say = if note.is_empty() { label.into() } else { format!("{label}, {note}") };
+        self.add(Widget::new(Action::InternetSpeed, Role::Button, say, area), true);
+        self.line(Icon::Speed, label, y);
+        if let Some(c) = &mut self.c {
+            c.text_right(&note, X + W - 6.0, y + 8.2, 11.5, Regular, DIM);
+        }
+        y + 31.0
+    }
+
     fn foot(&mut self, y: f32) -> f32 {
         if let Some(c) = &mut self.c {
             c.fill(Area::new(X, y, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
@@ -936,6 +1001,13 @@ impl Page<'_, '_> {
 
     /// Two emails that open in the user's own program, and the address for who has none.
     fn help(&mut self, y: f32) -> f32 {
+        if self.s.hat {
+            if let Some(c) = &mut self.c {
+                c.fill(Area::new(X, y, W, 47.0), 10.0, Rgb(0).alpha(0.27));
+            }
+            self.text("Tinfoil hat is on. From another PC, write to:", X + 9.0, y + 5.0, 12.0, Regular, SOFT);
+            return self.support(y + 18.0) + 29.0;
+        }
         if let Some(c) = &mut self.c {
             c.fill(Area::new(X, y, W, 95.0), 10.0, Rgb(0).alpha(0.27));
         }
@@ -950,14 +1022,19 @@ impl Page<'_, '_> {
         }
         self.text("Opens your own email program. CyberDash sends", X + 9.0, y + 38.0, 12.0, Regular, SOFT);
         self.text("nothing itself. Or write to:", X + 9.0, y + 53.0, 12.0, Regular, SOFT);
-        self.text(super::about::SUPPORT, X + 9.0, y + 72.5, 12.5, Regular, BRIGHT);
-        let copy = Area::new(X + W - 55.0, y + 66.5, 50.0, 24.0);
+        self.support(y + 66.5) + 28.5
+    }
+
+    /// The address with a button to copy it.
+    fn support(&mut self, y: f32) -> f32 {
+        self.text(super::about::SUPPORT, X + 9.0, y + 6.0, 12.5, Regular, BRIGHT);
+        let copy = Area::new(X + W - 55.0, y, 50.0, 24.0);
         if let Some(c) = &mut self.c {
             c.fill(copy, 8.0, Rgb(0xffffff).alpha(0.09));
-            c.text_middle("Copy", copy.middle().0, y + 71.5, 12.5, Regular, BRIGHT);
+            c.text_middle("Copy", copy.middle().0, y + 5.0, 12.5, Regular, BRIGHT);
         }
         self.add(Widget::new(Action::CopyAddress, Role::Button, format!("Copy {}", super::about::SUPPORT), copy), true);
-        y + 95.0
+        y
     }
 }
 

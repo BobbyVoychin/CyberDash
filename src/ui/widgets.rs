@@ -24,6 +24,8 @@ pub enum Action {
     /// Opens the list of adapters, and one of them; nothing to choose by itself.
     Adapters,
     UseAdapter(Option<u128>),
+    /// Opens the panel that asks for it.
+    InternetSpeed,
     /// Drives or adapters that are not shown by themselves.
     More(Group),
     Help,
@@ -35,6 +37,8 @@ pub enum Action {
     Town(usize),
     ZoneBox,
     Zone(usize),
+    /// The switch that keeps the app from sending anything.
+    Hat,
     OnTop,
     StartWithComputer,
     About,
@@ -46,6 +50,10 @@ pub enum Action {
     WeatherSource,
     CopyDetails,
     Close,
+    // the panel for the internet speed
+    DownBox,
+    UpBox,
+    SaveSpeed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,7 +116,7 @@ pub fn tab(widgets: &[Widget], from: Option<&Action>, way: Move) -> Option<Actio
     let group = |w: &Widget| (w.role == Role::Radio).then(|| std::mem::discriminant(&w.action));
     let at = from.and_then(|a| widgets.iter().position(|w| w.action == *a));
     let mut stops: Vec<usize> = Vec::new();
-    for (i, w) in widgets.iter().enumerate() {
+    for (i, w) in widgets.iter().enumerate().filter(|(_, w)| w.role != Role::Text) {
         let same = |j: &usize| group(w).is_some() && group(&widgets[*j]) == group(w);
         match stops.iter().position(same) {
             Some(k) if Some(i) == at || (w.checked == Some(true) && Some(stops[k]) != at) => stops[k] = i,
@@ -133,7 +141,7 @@ pub fn tab(widgets: &[Widget], from: Option<&Action>, way: Move) -> Option<Actio
 pub fn arrow(widgets: &[Widget], from: &Action, way: Move) -> Option<Action> {
     let at = widgets.iter().position(|w| w.action == *from)?;
     let same = |w: &Widget| widgets[at].role != Role::Radio || std::mem::discriminant(&w.action) == std::mem::discriminant(from);
-    let list: Vec<usize> = (0..widgets.len()).filter(|i| same(&widgets[*i])).collect();
+    let list: Vec<usize> = (0..widgets.len()).filter(|i| widgets[*i].role != Role::Text && same(&widgets[*i])).collect();
     let k = list.iter().position(|i| *i == at)?;
     let n = list.len();
     let next = if way == Move::Next { (k + 1) % n } else { (k + n - 1) % n };
@@ -153,6 +161,13 @@ pub fn hover(c: &mut Canvas, a: Area) {
 
 pub fn focus_ring(c: &mut Canvas, a: Area) {
     c.outline(a.grow(2.0), 9.0, 2.0, GOLD);
+}
+
+/// A switch in the middle of an area of 42 by 30.
+pub fn toggle(c: &mut Canvas, a: Area, on: bool) {
+    let (x, y) = (a.x + 5.0, a.y + 6.0);
+    c.fill(Area::new(x, y, 32.0, 18.0), 9.0, if on { GOLD.alpha(1.0) } else { Rgb(0xffffff).alpha(0.17) });
+    c.circle(x + if on { 23.0 } else { 9.0 }, y + 9.0, 6.0, Rgb(0xffffff));
 }
 
 /// A one line text box. `caret` shows it is being typed in.
@@ -184,6 +199,7 @@ mod tests {
         vec![
             Widget::new(Action::Mode(Mode::Noob), Role::Radio, "Noob", a).checked(false),
             Widget::new(Action::Mode(Mode::Player), Role::Radio, "Player", a).checked(true),
+            Widget::new(Action::Hat, Role::Text, "Only read aloud", a),
             Widget::new(Action::OnTop, Role::Switch, "On top", a),
             Widget::new(Action::Quit, Role::Button, "Quit", a),
         ]

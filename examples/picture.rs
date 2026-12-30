@@ -6,6 +6,7 @@ use cyberdash::model::*;
 use cyberdash::readings::*;
 use cyberdash::ui::canvas::Art;
 use cyberdash::ui::menu::Menu;
+use cyberdash::ui::speed::Ask;
 use cyberdash::ui::{about, dash};
 use tiny_skia::*;
 
@@ -87,6 +88,7 @@ fn sample(busy: bool) -> Readings {
                 temperature: ssd(41.0),
                 free: tb(1.2),
                 size: tb(1.82),
+                paused: false,
             },
             Drive {
                 letter: 'D',
@@ -99,6 +101,7 @@ fn sample(busy: bool) -> Readings {
                 temperature: ssd(38.0),
                 free: tb(2.22),
                 size: tb(3.7),
+                paused: false,
             },
         ],
         net: Net {
@@ -108,6 +111,7 @@ fn sample(busy: bool) -> Readings {
             link: if busy { Link::Wifi } else { Link::Ethernet },
             down: Some(8.5),
             up: Some(1.2),
+            network: Some(1),
             speed: Some(if busy { 866_000_000 } else { 1_000_000_000 }),
             name: Some(if busy { "Home Wi-Fi 5G" } else { "Home" }.into()),
             private_ip: Some("192.168.1.24".into()),
@@ -170,6 +174,22 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
 }
 
+/// The panel that asks for the internet speed, in all its states.
+fn questions(art: &mut Art, folder: &std::path::Path) {
+    let speed = Internet::new([500, 50]);
+    let faster = Some(Internet { typed: [500, 50], seen: [540, 0] });
+    for (name, known, first) in [("ask-first", None, true), ("ask-known", speed, false), ("ask-faster", faster, false)] {
+        Ask::new(1, known, first, false).draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
+    let mut wrong = Ask::new(1, None, false, false);
+    wrong.write(Some("67.5"));
+    wrong.focus = Some(cyberdash::ui::widgets::Action::UpBox);
+    wrong.write(Some("20"));
+    assert!(wrong.save().is_none());
+    wrong.keyboard = true;
+    wrong.draw(art, 1.5).save_png(folder.join("ask-wrong.png")).unwrap();
+}
+
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     let mut art = Art::new();
@@ -184,6 +204,7 @@ fn main() {
     if std::env::args().nth(2).is_some_and(|a| a == "readme") {
         return readme(&mut art, &folder, &base, &calm);
     }
+    questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {
         dash::draw(&mut art, s, r, scale).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     };
@@ -223,6 +244,7 @@ fn main() {
         temperature: None,
         free: gb(20.0),
         size: gb(58.0),
+        paused: false,
     });
     many.drives.push(Drive { letter: 'G', kind: Kind::Cloud, name: "Google Drive".into(), free: gb(40.0), size: gb(100.0), ..Drive::default() });
     many.drives[0].temperature = None;
@@ -240,6 +262,34 @@ fn main() {
     }
     save("extras", &wide, &many, 1.0);
     save("smallest", &wide, &calm, 0.8);
+
+    // the internet speed: short, at its longest, and beside a long address
+    for (name, speed, ip) in [
+        ("speed-usual", [500, 50], "203.0.113.24"),
+        ("speed-long", [9999, 9999], "203.100.113.224"),
+        ("speed-mixed", [100_000, 999], "203.100.113.224"),
+        ("speed-ipv6", [1200, 115], "2001:db8:85a3:8d3:1319:8a2e:370:7348"),
+    ] {
+        let mut s = base.clone();
+        s.set_mode(Mode::Nightmare, &sections);
+        s.set_internet(1, Internet::new(speed));
+        let mut r = calm.clone();
+        r.net.public_ip = Some(ip.into());
+        save(name, &s, &r, 0.8);
+        save(&format!("{name}-large"), &s, &r, 2.0);
+    }
+
+    // the tinfoil hat, with a network drive that is not asked, a full drive and a busy one
+    let mut hat = many.clone();
+    hat.net.state = State::Online;
+    hat.drives.iter_mut().filter(|d| d.letter == 'G').for_each(|d| (d.paused, d.size, d.free) = (true, 0, 0));
+    hat.drives[0].free = hat.drives[0].size / 20;
+    hat.drives[1].active = Some(100.0);
+    let mut under = wide.clone();
+    under.set_internet(1, Internet::new([500, 50]));
+    under.hat = true;
+    save("hat", &under, &hat, 1.5);
+    save("hat-player", &Settings { hat: true, ..base.clone() }, &calm, 1.5);
 
     // the longest texts, an American clock, and the hottest numbers
     let mut long = calm.clone();
@@ -319,6 +369,15 @@ fn main() {
     picture("menu", &mut m, &base, &calm, 2000.0);
     m.scroll = 200.0;
     picture("menu-short", &mut m, &base, &calm, 600.0);
+    let mut m = Menu::new(false);
+    (m.open, m.help) = (Some(Section::Net), true);
+    let mut hat = base.clone();
+    hat.set_internet(1, Internet::new([500, 50]));
+    picture("menu-net", &mut m, &hat, &calm, 2000.0);
+    hat.hat = true;
+    picture("menu-hat", &mut m, &hat, &calm, 2000.0);
+    m.open = Some(Section::Drive('C'));
+    picture("menu-drive", &mut m, &hat, &calm, 2000.0);
     let mut m = Menu::new(true);
     let mut custom = base.clone();
     custom.set_theme(Theme::Custom, &sections);
@@ -331,7 +390,9 @@ fn main() {
     (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);
     m.open = Some(Section::Net);
     picture("menu-extras", &mut m, &wide, &many, 2000.0);
-    about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", None, None, 1.0).0.save_png(folder.join("about.png")).unwrap();
+    for (name, hat) in [("about", false), ("about-hat", true)] {
+        about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
 
     // how long one picture takes, with --release
     for mode in [Mode::Player, Mode::Nightmare] {
