@@ -39,7 +39,7 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, PWSTR, w};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 /// New numbers are ready.
 const WM_READINGS: u32 = WM_APP + 1;
@@ -66,6 +66,8 @@ const SWELL: f32 = 1.6;
 const SWELLS: f32 = 3.0;
 
 const CLASS: PCWSTR = w!("CyberDash");
+/// Noted at the window of the dashboard: which settings file it uses.
+const SETTINGS_ID: PCWSTR = w!("CyberDash settings");
 /// Space kept to the edge of the screen on the first start.
 const EDGE: i32 = 24;
 /// Percent. Below this the text cannot be read, so on a very small screen it may take more room.
@@ -84,6 +86,28 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
+/// The windows of all copies that run now.
+fn running() -> Vec<HWND> {
+    let mut found = Vec::new();
+    while found.len() < 50
+        && let Ok(window) = unsafe { FindWindowExW(None, found.last().copied(), CLASS, w!("CyberDash")) }
+    {
+        found.push(window);
+    }
+    found
+}
+
+/// Lets the copy that already runs with these settings show itself.
+fn bring_forward(id: u64) {
+    unsafe {
+        let Some(first) = running().into_iter().find(|w| GetPropW(*w, SETTINGS_ID).0 as u64 == id) else { return };
+        let mut process = 0;
+        GetWindowThreadProcessId(first, Some(&mut process));
+        _ = AllowSetForegroundWindow(process);
+        _ = PostMessageW(Some(first), WM_AGAIN, WPARAM(0), LPARAM(0));
+    }
+}
+
 /// The installer asks for this before it replaces or removes the program. Ends every copy that
 /// runs from the same file, and no other.
 fn quit_the_running_ones() {
@@ -95,16 +119,7 @@ fn quit_the_running_ones() {
     };
     unsafe {
         let mine = file(GetCurrentProcess());
-        let mut found = Vec::new();
-        let mut last = None;
-        while let Ok(window) = FindWindowExW(None, last, CLASS, w!("CyberDash")) {
-            last = Some(window);
-            found.push(window);
-            if found.len() == 50 {
-                break;
-            }
-        }
-        for window in found {
+        for window in running() {
             let mut id = 0;
             GetWindowThreadProcessId(window, Some(&mut id));
             let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, id) else { continue };
@@ -130,21 +145,20 @@ pub fn run() {
     unsafe {
         // a file with the name of a Windows part, put beside the .exe, is never loaded
         _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
-        // a separate settings file means a separate copy, for trying things out
-        if path.is_none() {
-            let only = CreateMutexW(None, false, w!("Local\\CyberDash"));
-            if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(first) = FindWindowW(CLASS, w!("CyberDash")) {
-                    let mut id = 0;
-                    GetWindowThreadProcessId(first, Some(&mut id));
-                    _ = AllowSetForegroundWindow(id);
-                    _ = PostMessageW(Some(first), WM_AGAIN, WPARAM(0), LPARAM(0));
-                }
-                return;
-            }
-            std::mem::forget(only);
+        let usual = system::settings_path();
+        let Some(path) = path.map(|p| system::full_path(&p)).or_else(|| usual.clone()) else { return };
+        // one copy for each settings file, so a separate file can be used for trying things out
+        let id = system::file_id(&path);
+        let is_usual = usual.is_some_and(|u| system::file_id(&u) == id);
+        let name = if is_usual { "Local\\CyberDash".into() } else { format!("Local\\CyberDash {id:x}") };
+        let only = CreateMutexW(None, false, &HSTRING::from(name));
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return bring_forward(id);
         }
-        let Some(path) = path.or_else(system::settings_path) else { return };
+        std::mem::forget(only);
+        if !is_usual {
+            _ = system::OWN_SETTINGS.set(path.clone());
+        }
         let Ok(module) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW {
             lpfnWndProc: Some(on_message),
@@ -159,6 +173,7 @@ pub fn run() {
         FLOATS.store(settings.on_top, Relaxed);
         let Some(window) = make_window(w!("CyberDash"), WS_EX_NOACTIVATE) else { return };
         DASH.store(window.0 as isize, Relaxed);
+        _ = SetPropW(window, SETTINGS_ID, Some(HANDLE(id as _)));
         APP.with(|a| *a.borrow_mut() = Some(App::new(window, settings, path)));
         with_app(|app| app.start());
 

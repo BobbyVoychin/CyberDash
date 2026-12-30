@@ -252,7 +252,7 @@ GNU GPL, version 3 only, copyright Bobby Voychin, since 30 December 2026. Before
 - Call it "free and open source".
 
 ## Small choices made while building (30 December 2026)
-- Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing.
+- Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing. One copy runs for each settings file: starting it again opens the menu of the one that runs. "Start with the computer" keeps the file it was switched on with, and there is only one such entry, for the copy that switched it on last (30 December 2026).
 - Starting CyberDash a second time opens the menu of the running one.
 - Drives take turns with the drive colours of the theme. Network turns red at 90%, like everything else.
 - When the two details of a line do not fit, the longer one is shortened. Pointing at it shows all of it.

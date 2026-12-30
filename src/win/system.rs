@@ -6,6 +6,7 @@
 use crate::model::{Choice, Section, Settings, Spot, Town};
 use crate::readings::{Clock, ShortDate, Time, utc};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -27,6 +28,27 @@ pub fn settings_path() -> Option<PathBuf> {
         CoTaskMemFree(Some(p.0 as _));
         Some(PathBuf::from(folder?).join("CyberDash").join("settings.txt"))
     }
+}
+
+/// One spelling for each file: the whole path, without shortcuts in it. The file itself need not
+/// be there yet.
+pub fn full_path(file: &Path) -> PathBuf {
+    let whole = std::path::absolute(file).unwrap_or_else(|_| file.into());
+    let (Some(folder), Some(name)) = (whole.parent(), whole.file_name()) else { return whole };
+    let Ok(folder) = folder.canonicalize() else { return whole };
+    // Windows answers in a form that not every program understands
+    let folder = folder.to_string_lossy();
+    let folder = match folder.strip_prefix(r"\\?\UNC\") {
+        Some(server) => format!(r"\\{server}"),
+        None => folder.strip_prefix(r"\\?\").unwrap_or(&folder).to_string(),
+    };
+    Path::new(&folder).join(name)
+}
+
+/// A number that stands for this file, however it is written.
+pub fn file_id(file: &Path) -> u64 {
+    let name = full_path(file).to_string_lossy().to_lowercase();
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, |id, b| (id ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
 fn text(v: &[u16]) -> String {
@@ -297,9 +319,18 @@ pub fn starts_with_computer() -> bool {
     }
 }
 
+/// The settings file this copy was started with, when it is not the usual one.
+pub static OWN_SETTINGS: OnceLock<PathBuf> = OnceLock::new();
+
 /// What Windows has to start.
 fn own_command() -> Option<String> {
-    std::env::current_exe().ok().map(|exe| format!("\"{}\"", exe.display()))
+    let exe = std::env::current_exe().ok()?;
+    Some(command(&exe, OWN_SETTINGS.get().map(PathBuf::as_path)))
+}
+
+fn command(exe: &Path, settings: Option<&Path>) -> String {
+    let settings = settings.map_or(String::new(), |s| format!(" --settings \"{}\"", s.display()));
+    format!("\"{}\"{settings}", exe.display())
 }
 
 /// For this user only, so no admin rights are needed. Returns whether it worked.
@@ -308,7 +339,8 @@ pub fn start_with_computer(on: bool) -> bool {
         if !on {
             return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND);
         }
-        let Some(command) = own_command() else { return false };
+        // Windows starts nothing longer than this
+        let Some(command) = own_command().filter(|c| c.encode_utf16().count() <= 260) else { return false };
         let command: Vec<u16> = command.encode_utf16().chain([0]).collect();
         _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, NAME);
         RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(command.as_ptr() as _), command.len() as u32 * 2) == ERROR_SUCCESS
@@ -488,6 +520,28 @@ mod tests {
             // capitals and points differ between versions of Windows
             let same = |a: &str, b: &str| a.to_lowercase().replace('.', "") == b.to_lowercase().replace('.', "");
             assert!(same(&a, first) && same(&b, last), "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn windows_starts_this_copy_with_its_own_settings() {
+        let exe = Path::new(r"C:\Some Folder\CyberDash.exe");
+        assert_eq!(command(exe, None), r#""C:\Some Folder\CyberDash.exe""#);
+        assert_eq!(command(exe, Some(Path::new(r"D:\My files\try.txt"))), r#""C:\Some Folder\CyberDash.exe" --settings "D:\My files\try.txt""#);
+    }
+
+    #[test]
+    fn a_file_is_the_same_however_it_is_written() {
+        let here = std::env::current_dir().unwrap();
+        // it is not there, as on the first start
+        let file = here.join("src").join("No Such Settings.txt");
+        assert_eq!(full_path(&file), file, "no odd start");
+        for other in ["src/no such settings.TXT", r".\SRC\..\src\No Such Settings.txt", r"src\.\No Such Settings.txt"] {
+            assert_eq!(file_id(Path::new(other)), file_id(&file), "{other}");
+        }
+        assert_eq!(file_id(Path::new(&format!(r"\\?\{}", file.display()))), file_id(&file));
+        for other in ["No Such Settings.txt", "src/No Such Settings.txt.txt", r"nowhere\No Such Settings.txt"] {
+            assert_ne!(file_id(Path::new(other)), file_id(&file), "{other}");
         }
     }
 
