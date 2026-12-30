@@ -91,6 +91,7 @@ struct Run {
     y: f32,
     spacing: f32,
     colour: Colour,
+    shadow: bool,
 }
 
 pub struct Canvas<'a> {
@@ -99,7 +100,7 @@ pub struct Canvas<'a> {
     pub scale: f32,
     /// Moves everything down or up, for scrolling.
     pub offset: (f32, f32),
-    /// Dark edge around text, for see-through dashboards.
+    /// Dark edge around the text written from now on, for see-through dashboards.
     pub text_shadow: bool,
     clip: Option<Mask>,
     runs: Vec<Run>,
@@ -379,6 +380,7 @@ impl<'a> Canvas<'a> {
             y: ((y + self.offset.1 + (size * ASCENT).round()) * self.scale).round(),
             spacing: spacing * self.scale,
             colour: colour.into(),
+            shadow: self.text_shadow,
         };
         self.runs.push(run);
         end
@@ -433,9 +435,13 @@ impl<'a> Canvas<'a> {
                 }
             }
         };
-        if self.text_shadow {
+        if runs.iter().any(|r| r.shadow) {
             let mut dark = vec![0u8; (pw * ph) as usize];
-            each(&mut |at, ink, _| dark[at] = dark[at].max(ink as u8));
+            each(&mut |at, ink, run| {
+                if run.shadow {
+                    dark[at] = dark[at].max(ink as u8);
+                }
+            });
             for (blur, down) in [(4.0, 0.0), (2.0, 1.0)] {
                 let mut soft = dark.clone();
                 blur_mask(&mut soft, pw as usize, ph as usize, blur * self.scale / 2.0);

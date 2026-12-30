@@ -15,10 +15,12 @@ const RIGHT: f32 = 248.0;
 const INSET: f32 = 47.0;
 const OFF: Colour = Colour { rgb: Rgb(0xffffff), alpha: 0.11 };
 const SMALL: f32 = 11.5;
-/// The colours of temperatures are the same in every theme.
-const CHILL: Rgb = Rgb(0x6cb4ff);
-const COSY: Rgb = Rgb(0x46dc6e);
+/// Warnings look the same in every theme: this, or `HOT`.
 const WARM: Rgb = Rgb(0xffb340);
+/// Text on a label filled with either of them.
+const ON_LABEL: Rgb = Rgb(0x1a0d12);
+/// Its width and height, for the longest "100°" and "Spicy".
+const LABEL: (f32, f32) = (31.0, 26.0);
 
 /// Text explained while the pointer is over an area.
 pub struct Hint {
@@ -386,8 +388,8 @@ impl<'a> Dash<'a> {
             let (figure, percent, graph, cells) = match section {
                 Section::Cpu => (
                     n.cpu.ghz.map_or(Figure::None, |v| {
-                        // the two fuller modes add the highest speed, if the PC knows a sensible one
-                        let most = n.cpu.max_ghz.filter(|m| *m >= v && matches!(self.s.mode, Mode::Tryhard | Mode::Nightmare));
+                        // the highest speed only if the PC knows a sensible one
+                        let most = n.cpu.max_ghz.filter(|m| *m >= v);
                         Figure::Text(most.map_or(format!("{v:.1} GHz"), |m| format!("{v:.1} of {m:.1} GHz")))
                     }),
                     n.cpu.used,
@@ -556,18 +558,25 @@ impl<'a> Dash<'a> {
         bottom
     }
 
-    /// The number and its word, in the middle under the icon.
+    /// The number and its word, in the middle under the icon. Only a warning has a colour,
+    /// as a filled label, so it never clashes with the icon or looks like a part of it.
     fn temperature(&mut self, t: Temperature, y: f32) {
-        let colour = match t.level {
-            Level::Chill => CHILL,
-            Level::Cosy => COSY,
-            Level::Spicy => WARM,
-            Level::Fried => HOT,
-        };
+        let (text, muted) = (self.look.text, self.look.muted);
         let Some(c) = &mut self.c else { return };
         let middle = LEFT + 11.0;
-        c.text_middle(&degrees(&t), middle, y + 1.0, SMALL, Medium, colour);
-        c.text_middle(t.level.word(), middle, y + 13.0, 9.5, Regular, colour);
+        let label = match t.level {
+            Level::Chill | Level::Cosy => None,
+            Level::Spicy => Some(WARM),
+            Level::Fried => Some(HOT),
+        };
+        let shadow = c.text_shadow;
+        if let Some(colour) = label {
+            c.fill(Area::new(middle - LABEL.0 / 2.0, y + 2.0, LABEL.0, LABEL.1), 5.0, colour);
+            c.text_shadow = false;
+        }
+        c.text_middle(&degrees(&t), middle, y + 2.0, SMALL, Medium, label.map_or(text, |_| ON_LABEL));
+        c.text_middle(t.level.word(), middle, y + 13.5, 9.5, Regular, label.map_or(muted, |_| ON_LABEL));
+        c.text_shadow = shadow;
         let Limits { spicy, fried, .. } = t.limits;
         self.hint(Area::new(LEFT - 4.0, y, 30.0, 24.0), format!("{}. Hot from {spicy}°, too hot from {fried}°", told(&t)));
     }

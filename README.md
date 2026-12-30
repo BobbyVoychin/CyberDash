@@ -21,7 +21,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 | | Always | In more detail |
 | --- | --- | --- |
-| **CPU** | use, speed | temperature\*, busiest apps, busiest core, cores and threads, history |
+| **CPU** | use, speed now and at most | temperature\*, busiest apps, busiest core, cores and threads, history |
 | **RAM** | use, amount used | free memory, busiest apps, type and speed, history |
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
 | **Drives** | activity, read and write speed | temperature\*, space, response time, history |
@@ -30,7 +30,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 \* The CPU temperature is not there yet: Windows does not give it to ordinary apps. Drive temperatures show when the drive shares them.
 
-Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something).
+Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy gets an amber label and Fried a red one, so you notice.
 
 | Mode | For |
 | --- | --- |

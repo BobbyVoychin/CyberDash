@@ -25,7 +25,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Four ready-made modes, each adding to the one before:
   - **Noob**: icon, main number, bar and live figure. Time, date and weather now.
   - **Player** (the default): adds the temperature and the first line. Second time zone and the next 3 days.
-  - **Tryhard**: adds the history graphs, and the highest CPU speed ("4.1 of 4.4 GHz").
+  - **Tryhard**: adds the history graphs.
   - **Nightmare**: adds the second line.
   - The first start opens in Player. After that the app opens as the user left it.
   - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
@@ -50,7 +50,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Public IP: no PC knows its own, so it has to be asked for online. On in Nightmare mode, off in all others until the user ticks it. Unticked, nothing is asked; the menu says so. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
     With a VPN on, it shows the VPN's address. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
 - RAM: type and running speed ("DDR4, 3200 MT/s").
-- CPU: highest speed from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
+- CPU: speed now and at most ("4.1 of 4.4 GHz") in every mode. The highest speed comes from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
 - GPU: live and highest speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
 - GPU: memory used and total ("1.3 of 8 GB"). Total comes from DXGI (`DedicatedVideoMemory`), rounded to a whole GB; tested on Windows 11 without admin rights.
   Graphics built into the processor, and Apple chips, share the RAM: show only the amount used there.
@@ -100,14 +100,16 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Targets, to be measured: under 5 MB on disk, under 30 MB of RAM, close to 0% CPU. One update a second; no drawing when covered.
 
 ## Temperatures
-| | Colour | Means | CPU and GPU | SSD | Hard disk |
+| | Look | Means | CPU and GPU | SSD | Hard disk |
 | --- | --- | --- | --- | --- | --- |
-| **Chill** | blue | barely working | below 60 C | below 45 C | below 40 C |
-| **Cosy** | green | normal and healthy | from 60 C | from 45 C | from 40 C |
-| **Spicy** | amber | hot, keep an eye on it | from 80 C | from 60 C | from 50 C |
-| **Fried** | red | too hot, do something | from 90 C | from 70 C | from 55 C |
+| **Chill** | plain | barely working | below 60 C | below 45 C | below 40 C |
+| **Cosy** | plain | normal and healthy | from 60 C | from 45 C | from 40 C |
+| **Spicy** | amber label | hot, keep an eye on it | from 80 C | from 60 C | from 50 C |
+| **Fried** | red label | too hot, do something | from 90 C | from 70 C | from 55 C |
 
-- Pointing at it gives the plain meaning and the limits, so the joke never hides a warning. The colours are the same in every theme.
+- Pointing at it gives the plain meaning and the limits, so the joke never hides a warning.
+- Chill and Cosy have no colour of their own: the number is bright and the word muted, like the text beside it, so they never clash with the icon.
+  Spicy and Fried put dark text on a filled label, the same in every theme. So colour under an icon always means "look at this". Nothing blinks and nothing moves when a label appears.
 - It goes up a level at once, and down only when 2 degrees below it, so the word does not flicker.
 - Use the device's own limits instead when it reports sensible ones.
 - GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.

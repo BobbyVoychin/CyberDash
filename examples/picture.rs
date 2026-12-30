@@ -151,6 +151,8 @@ fn strip(pictures: &[Pixmap], scale: f32) -> Pixmap {
 
 fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
     const SCALE: f32 = 1.5;
+    // only what the app can really show
+    let calm = &Readings { cpu: Cpu { temperature: None, ..calm.cpu.clone() }, ..calm.clone() };
     let sections = calm.sections();
     let modes = Mode::ALL.map(|mode| {
         let mut s = base.clone();
@@ -285,6 +287,26 @@ fn main() {
     noob.set_mode(Mode::Noob, &sections);
     icons.sections().into_iter().filter(|s| s.is_extra()).for_each(|s| noob.toggle_section(s));
     save("icons", &noob, &icons, 1.5);
+
+    // every temperature level, beside icons of all colours
+    let mut warm = calm.clone();
+    warm.cpu.temperature = Some(Temperature::new(84.0, Limits::CHIP, None));
+    warm.gpu.temperature = Some(Temperature::new(100.0, Limits::CHIP, None));
+    warm.drives[0].temperature = Some(Temperature::new(64.0, Limits::SSD, None));
+    warm.drives[1].temperature = Some(Temperature::new(56.0, Limits::HARD_DISK, None));
+    let mut mine = small.clone();
+    mine.custom = sections
+        .iter()
+        .filter(|s| s.is_hardware())
+        .copied()
+        .zip([0xff8a3d, 0xffffff, 0xffe14d, 0xff8a3d, 0xffffff, 0xffe14d].map(cyberdash::ui::canvas::Rgb))
+        .collect();
+    for theme in Theme::ALL {
+        for (size, scale) in [("", 1.5), ("-small", 0.8)] {
+            save(&format!("warm-{}{size}", theme.title().to_lowercase()), &Settings { theme, ..mine.clone() }, &warm, scale);
+        }
+    }
+    save("warm-clear", &Settings { clear: 90, ..mine.clone() }, &warm, 1.5);
 
     let mut picture = |name: &str, m: &mut Menu, s: &Settings, now: &Readings, most: f32| {
         m.draw(&mut art, s, now, 1.0, most).save_png(folder.join(format!("{name}.png"))).unwrap();
