@@ -1,5 +1,6 @@
 //! CyberDash: a small, very light system dashboard for the desktop.
 
+pub mod heat;
 #[cfg(test)]
 mod hostile;
 pub mod json;

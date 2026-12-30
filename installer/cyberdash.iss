@@ -1,5 +1,8 @@
 ; Builds the Windows installer with Inno Setup 6: iscc /DVersion=1.6.0 installer\cyberdash.iss
-; For the current user only, so it never asks for admin rights.
+; For the current user only, so it does not ask for admin rights. Only the box for the CPU temperature does:
+; it starts a second installer, made first from temperature.iss.
+
+#include "helper-version.iss"
 
 #ifndef Version
   #error Give the version, such as /DVersion=1.6.0
@@ -31,7 +34,11 @@ Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=no
 
+[Tasks]
+Name: "temperature"; Description: "Show the CPU temperature"; GroupDescription: "Windows gives it only to a driver, so this installs the signed PawnIO driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver."; Flags: unchecked; Check: not HasHelper
+
 [Files]
+Source: "..\target\parts\cyberdash-temperature.exe"; Flags: dontcopy
 Source: "..\target\release\cyberdash.exe"; DestDir: "{app}"; DestName: "CyberDash.exe"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,6 +58,14 @@ const
   Run = 'Software\Microsoft\Windows\CurrentVersion\Run';
   { where Task Manager keeps that the user switched it off }
   Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
+  Helper = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#HelperId}_is1';
+
+function HasHelper: Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(HKLM64, Helper, 'DisplayVersion', Version) and (Version = '{#HelperVersion}');
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -62,10 +77,38 @@ begin
   Result := '';
 end;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('temperature') then
+    exit;
+  ExtractTemporaryFile('cyberdash-temperature.exe');
+  if not ShellExec('runas', ExpandConstant('{tmp}\cyberdash-temperature.exe'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    SuppressibleMsgBox('CyberDash is installed, but without the CPU temperature. To try again, run this installer once more.', mbInformation, MB_OK, IDOK);
+end;
+
+{ the helper asks for admin rights to go, as it did to come }
+procedure RemoveHelper;
+var
+  Command, How: String;
+  Code: Integer;
+begin
+  if not RegQueryStringValue(HKLM64, Helper, 'UninstallString', Command) then
+    exit;
+  How := '/SILENT /NORESTART';
+  if UninstallSilent then
+    How := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
+  if not ShellExec('runas', RemoveQuotes(Command), How, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+    SuppressibleMsgBox('The part for the CPU temperature is still there. You can remove it in Windows Settings, Apps: "CyberDash CPU temperature".', mbInformation, MB_OK, IDOK);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command, Settings: String;
 begin
+  if CurUninstallStep = usUninstall then
+    RemoveHelper;
   if CurUninstallStep <> usPostUninstall then
     exit;
   { only our own start-up entry, not that of a copy somewhere else }

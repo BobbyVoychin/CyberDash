@@ -1,0 +1,74 @@
+//! Asks the optional helper for the temperature of the processor. Without the helper there is none.
+
+use crate::heat::{Answer, unpack};
+use crate::win::helper::{NUMBER, WAKE, second};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Memory::*;
+use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+
+struct Helper {
+    wake: HANDLE,
+    memory: HANDLE,
+    view: MEMORY_MAPPED_VIEW_ADDRESS,
+}
+
+impl Helper {
+    fn open() -> Option<Self> {
+        unsafe {
+            let wake = OpenEventW(EVENT_MODIFY_STATE, false, WAKE).ok()?;
+            let Ok(memory) = OpenFileMappingW(FILE_MAP_READ.0, false, NUMBER) else {
+                _ = CloseHandle(wake);
+                return None;
+            };
+            let helper = Helper { wake, memory, view: MapViewOfFile(memory, FILE_MAP_READ, 0, 0, size_of::<u64>()) };
+            (!helper.view.Value.is_null()).then_some(helper)
+        }
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.view.Value.is_null() {
+                _ = UnmapViewOfFile(self.view);
+            }
+            _ = CloseHandle(self.memory);
+            _ = CloseHandle(self.wake);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Heat {
+    helper: Option<Helper>,
+    /// Seconds without an answer.
+    silent: u32,
+    /// Seconds until the helper is looked for again.
+    wait: u32,
+}
+
+impl Heat {
+    /// What the helper wrote after the question of a second ago. Then asks for the next.
+    pub fn read(&mut self) -> Option<Answer> {
+        if self.helper.is_none() {
+            if self.wait > 0 {
+                self.wait -= 1;
+                return None;
+            }
+            self.wait = 30;
+            self.silent = 0;
+            self.helper = Helper::open();
+        }
+        let helper = self.helper.as_ref()?;
+        let word = unsafe { &*(helper.view.Value as *const AtomicU64) }.load(Relaxed);
+        unsafe { _ = SetEvent(helper.wake) };
+        let answer = unpack(word, second());
+        self.silent = if answer.is_some() { 0 } else { self.silent + 1 };
+        // stopped or removed: let go, so that a new one can start afresh
+        if self.silent > 10 {
+            self.helper = None;
+        }
+        answer
+    }
+}

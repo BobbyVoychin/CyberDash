@@ -1,6 +1,7 @@
 //! The Windows side: windows on the screen, mouse and keyboard, the tray icon and starting up.
 
 mod desktop;
+pub mod helper;
 pub mod letters;
 mod panel;
 mod reader;

@@ -41,3 +41,37 @@ Check 'the uninstaller ends well' ($p.ExitCode -eq 0)
 Check 'it no longer runs' ((Running).Count -eq 0)
 Check 'the program is gone' (-not (Test-Path $exe))
 Check 'the start-up entry is gone' ($null -eq (Get-ItemProperty $run).CyberDash -and $null -eq (Get-ItemProperty $approved).CyberDash)
+Check 'no driver came with it' (-not (Get-Service CyberDashHelper, PawnIO -ErrorAction SilentlyContinue))
+
+# now with the box for the CPU temperature ticked
+$folder = "$env:ProgramFiles\CyberDash CPU temperature"
+$p = Start-Process $Installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=temperature' -Wait -PassThru
+Check 'the installer ends well with the CPU temperature' ($p.ExitCode -eq 0)
+Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO | Format-List Display*, *Uninstall*, Install*
+Check 'the helper runs' ((Get-Service CyberDashHelper).Status -eq 'Running')
+Check 'the driver is there' ($null -ne (Get-CimInstance Win32_SystemDriver -Filter "Name='PawnIO'"))
+Check 'the licences of the driver are there' ((Test-Path "$folder\PAWNIO.txt") -and (Test-Path "$folder\PawnIO-modules-licence.txt"))
+Check 'only administrators can change the helper' (-not ((Get-Acl "$folder\cyberdash-helper.exe").Access | Where-Object {
+    $_.FileSystemRights -match 'Write|Modify|FullControl' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|TrustedInstaller' }))
+Check 'the helper keeps two rights only' ((sc.exe qprivs CyberDashHelper | Select-String 'Se\w+Privilege').Count -eq 2)
+
+$wake = [Threading.EventWaitHandle]::OpenExisting('Global\CyberDash.Wake', 'Modify')
+$memory = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\CyberDash.CpuTemperature', 'Read')
+$view = $memory.CreateViewAccessor(0, 8, 'Read')
+$wake.Set() | Out-Null
+Start-Sleep 2
+$word = $view.ReadUInt64(0)
+"The helper says: trouble $($word -shr 8 -band 0xFF), $(($word -shr 16 -band 0xFFFF) / 10) degrees. A virtual machine has no real temperature."
+Check 'the helper answers' (($word -band 0xFF) -eq 0xCD)
+Check 'nobody else can write the number' $(try { [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\CyberDash.CpuTemperature', 'ReadWrite'); $false } catch { $true })
+$view.Dispose(); $memory.Dispose(); $wake.Dispose()
+$helper = Get-Process cyberdash-helper
+"The helper uses $([math]::Round($helper.PrivateMemorySize64 / 1MB, 1)) MB"
+
+Install
+Check 'an update leaves the helper alone' ((Get-Process cyberdash-helper).Id -eq $helper.Id)
+$p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+Start-Sleep 5
+Check 'the uninstaller ends well' ($p.ExitCode -eq 0)
+Check 'the helper is gone' (-not (Get-Service CyberDashHelper -ErrorAction SilentlyContinue) -and -not (Test-Path "$folder\cyberdash-helper.exe"))
+Check 'the driver is gone' (-not (Test-Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO))

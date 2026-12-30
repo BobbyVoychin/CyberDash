@@ -3,8 +3,9 @@
 use super::Want;
 use super::counters::Counters;
 use super::firmware;
+use super::heat::Heat;
 use crate::model::{Section, part};
-use crate::readings;
+use crate::readings::{self, Limits, Temperature};
 use windows::Wdk::System::SystemInformation::*;
 use windows::Win32::Foundation::NTSTATUS;
 use windows::Win32::System::SystemInformation::*;
@@ -18,6 +19,7 @@ pub struct Cpu {
     cores: Option<(u32, u32)>,
     max_ghz: Option<Option<f32>>,
     speed: Option<Counters>,
+    heat: Heat,
     /// Seconds until the counters for the speed are looked for again.
     wait: u32,
 }
@@ -79,6 +81,10 @@ impl Cpu {
         }
         if want.part(Section::Cpu, part::FIGURE) {
             out.max_ghz = *self.max_ghz.get_or_insert_with(|| highest(&firmware::table()));
+        }
+        if want.part(Section::Cpu, part::TEMPERATURE) {
+            let celsius = self.heat.read().and_then(Result::ok);
+            out.temperature = celsius.map(|c| Temperature::new(c, Limits::CHIP, out.temperature));
         }
         if want.part(Section::Cpu, part::SECOND) {
             out.cores = Some(*self.cores.get_or_insert_with(cores_of_this_pc)).filter(|n| n.0 > 0);

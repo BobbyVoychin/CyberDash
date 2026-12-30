@@ -6,6 +6,7 @@ mod cpu;
 mod drives;
 mod firmware;
 mod gpu;
+mod heat;
 mod net;
 mod ram;
 
