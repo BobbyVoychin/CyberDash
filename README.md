@@ -49,8 +49,8 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 
 | | Player | Nightmare |
 | --- | --- | --- |
-| Memory in Task Manager | 8 MB | 10 MB |
-| CPU | 0.08% | 0.10% |
+| Memory in Task Manager | 9 MB | 10 MB |
+| CPU | 0.08% | 0.11% |
 | Size of the program | 2.3 MB | the same |
 
 Measured over 60 seconds on 30 December 2026, version 1.6.0, always in view: Windows 11 26H2, AMD Ryzen 7 3700X (8 cores, 16 threads), 64 GB of RAM, Radeon RX 5700 XT.

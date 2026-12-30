@@ -157,11 +157,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - It keeps two of the system's rights, asks the processor two questions at most, both only reading, and takes turns with other sensor programs.
   - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them. Ask the author before selling.
   - The helper has its own version number, so an update of CyberDash asks for admin rights only when the helper itself changed.
-  - Works on a Ryzen 7 3700X. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
+  - Works on a Ryzen 7 3700X (30 December 2026): 74 degrees with the PC in use, 79 with twelve more busy programs, the helper at 0.8 MB and without connections. Not compared with another program. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
   - Early Ryzens that report 10 to 27 degrees too much are corrected by name, from the maker's list.
   - Known side effect: some game anti-cheat tools have blocked PawnIO.
-- Drives behind a RAID driver: test whether the helper can read them. If not, hide them.
-- RAM temperature: wanted, in the same place under the icon, but it needs the same driver. Only with that step, only if it can be read safely and without writing to the memory. Most DDR4 has no sensor. Until then there is no box for it.
+- Drives behind a RAID driver: left out in 1.6.0. PawnIO has no module for drives, so the helper cannot read them either; they show no temperature. Reopen if: such a module appears.
+- RAM temperature: left out in 1.6.0. Most DDR4 has no sensor, and looking for one uses the same wires as the software of the mainboard. Reopen if: a safe, read-only way turns up on memory that has a sensor.
 - Mac: Stats reads these sensors; follow its method.
 - Hide a temperature that cannot be read. Never estimate one.
 
