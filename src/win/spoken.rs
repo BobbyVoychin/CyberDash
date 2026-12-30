@@ -18,6 +18,7 @@ use windows::core::{BOOL, BSTR, HRESULT, IUnknown, Interface, PCWSTR, Result};
 use windows_core::{IUnknownImpl, implement};
 
 /// What a screen reader asked for on behalf of the user.
+#[derive(PartialEq)]
 pub enum Wish {
     Press(Action),
     Focus(Action),

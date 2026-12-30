@@ -32,6 +32,8 @@ pub struct Menu {
     pub full: f32,
     pub seen: f32,
     pub widgets: Vec<Widget>,
+    /// Only the search for a town, opened from the dashboard.
+    pub only_town: bool,
     pub town_text: String,
     pub towns: Vec<Town>,
     /// "Looking...", "Nothing found" and the like.
@@ -113,6 +115,7 @@ impl Menu {
             full: 0.0,
             seen: 0.0,
             widgets: Vec::new(),
+            only_town: false,
             town_text: String::new(),
             towns: Vec::new(),
             town_note: "",
@@ -127,6 +130,11 @@ impl Menu {
             more_networks: false,
             help: false,
         }
+    }
+
+    /// The small box beside the dashboard, ready for typing.
+    pub fn for_town() -> Self {
+        Menu { only_town: true, focus: Some(Action::TownBox), ..Menu::new(false) }
     }
 
     /// `most` is the height that fits on the screen.
@@ -470,6 +478,11 @@ impl Page<'_, '_> {
     }
 
     fn all(&mut self) -> f32 {
+        if self.m.only_town {
+            let y = self.heading("Town for the weather", 13.0);
+            self.town(y);
+            return y + self.town_height() + 10.0;
+        }
         let mut y = self.heading("How much to show", 15.0);
         y = self.modes(y);
         y = self.heading("Sections", y + 14.0);
@@ -618,7 +631,7 @@ impl Page<'_, '_> {
         let rows = list.len().div_ceil(2) as f32;
         let mut h = 10.0 + rows * 24.25 + (rows - 1.0);
         let extra = match s {
-            Section::Weather if self.s.has(s) => 34.0 + self.m.towns.len() as f32 * 25.0 + if self.m.town_note.is_empty() { 0.0 } else { 20.0 },
+            Section::Weather if self.s.has(s) => self.town_height(),
             Section::Clock => 34.0 + self.m.zones.len() as f32 * 25.0,
             _ => 0.0,
         };
@@ -682,6 +695,10 @@ impl Page<'_, '_> {
             text_box(c, area, text, empty, typing);
         }
         self.widgets.push(Widget::new(a, Role::Edit, label, area).value(text));
+    }
+
+    fn town_height(&self) -> f32 {
+        34.0 + self.m.towns.len() as f32 * 25.0 + if self.m.town_note.is_empty() { 0.0 } else { 20.0 }
     }
 
     fn town(&mut self, y: f32) {

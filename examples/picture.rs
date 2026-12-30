@@ -167,19 +167,19 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     let modes = Mode::ALL.map(|mode| {
         let mut s = base.clone();
         s.set_mode(mode, &sections);
-        dash::draw(art, &s, calm, SCALE, 1.0).pixmap
+        dash::draw(art, &s, calm, SCALE, 1.0, false).pixmap
     });
     strip(&modes, SCALE).save_png(folder.join("modes.png")).unwrap();
     let mut mine = base.clone();
     let colours = [0x2de2e6, 0xf264cc, 0xffe14d, 0x5a9bff, 0xff8a3d, 0x5ff0b4];
     mine.custom = sections.iter().filter(|s| s.is_hardware()).copied().zip(colours.map(cyberdash::ui::canvas::Rgb)).collect();
-    let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE, 1.0).pixmap);
+    let themes = Theme::ALL.map(|theme| dash::draw(art, &Settings { theme, ..mine.clone() }, calm, SCALE, 1.0, false).pixmap);
     strip(&themes, SCALE).save_png(folder.join("themes.png")).unwrap();
     let mut hot = calm.clone();
     hot.gpu.used = Some(64.0);
     hot.gpu.temperature = Some(Temperature::new(94.0, Limits::CHIP, None));
     hot.fried = vec![Section::Gpu];
-    dash::draw(art, base, &hot, 2.0, 1.0).pixmap.save_png(folder.join("fried.png")).unwrap();
+    dash::draw(art, base, &hot, 2.0, 1.0, false).pixmap.save_png(folder.join("fried.png")).unwrap();
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
@@ -227,7 +227,7 @@ fn main() {
     }
     questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {
-        dash::draw(&mut art, s, r, scale, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+        dash::draw(&mut art, s, r, scale, 1.0, false).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
     };
     for mode in Mode::ALL {
         let mut s = base.clone();
@@ -431,7 +431,7 @@ fn main() {
         s.set_mode(mode, &sections);
         let start = std::time::Instant::now();
         for _ in 0..100 {
-            dash::draw(&mut art, &s, &calm, 1.0, 1.0);
+            dash::draw(&mut art, &s, &calm, 1.0, 1.0, false);
         }
         println!("{}: {:.2} ms", mode.title(), start.elapsed().as_secs_f64() * 10.0);
     }

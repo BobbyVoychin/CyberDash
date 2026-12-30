@@ -47,7 +47,8 @@ impl Drop for Panel {
 
 impl Panel {
     fn new(kind: Kind, at: (i32, i32), title: PCWSTR, extra: WINDOW_EX_STYLE) -> Option<Self> {
-        let name = match kind {
+        let name = match &kind {
+            Kind::Menu(m) if m.only_town => "Town for the weather",
             Kind::Menu(_) => "CyberDash menu",
             Kind::About { .. } => "About CyberDash",
             Kind::Speed(_) => "CyberDash internet speed",
@@ -164,8 +165,19 @@ impl Panel {
 impl App {
     /// Opens beside the dashboard, or at a point such as the icon beside the clock.
     pub fn open_menu(&mut self, at: Option<(i32, i32)>) {
+        self.show_menu(Menu::new(system::starts_with_computer()), at);
+    }
+
+    /// Only the search for a town, beside the dashboard.
+    pub fn open_town(&mut self) {
+        if self.settings.shows_town_box() {
+            self.hide_tip();
+            self.show_menu(Menu::for_town(), None);
+        }
+    }
+
+    fn show_menu(&mut self, menu: Menu, at: Option<(i32, i32)>) {
         self.close_menu();
-        let menu = Menu::new(system::starts_with_computer());
         self.menu = Panel::new(Kind::Menu(Box::new(menu)), at.unwrap_or(self.at), w!("CyberDash menu"), WS_EX_TOPMOST);
         if let Some(p) = &mut self.menu {
             p.beside = at.is_none();
@@ -359,6 +371,13 @@ impl App {
                     self.draw_panel(menu);
                 }
             }
+            WM_SETCURSOR => {
+                let p = self.panel(menu)?;
+                let over = p.hover().clone()?;
+                p.widgets().iter().find(|w| w.action == over && w.role == Role::Link)?;
+                hand();
+                return Some(LRESULT(1));
+            }
             WM_LBUTTONDOWN => self.panel_pressed(menu, point(l)),
             WM_LBUTTONUP => self.panel_released(menu, point(l)),
             // something else took the mouse, such as the lock screen
@@ -439,8 +458,9 @@ impl App {
         if *p.hover() != under {
             let link = p.widgets().iter().any(|w| Some(&w.action) == under.as_ref() && w.role == Role::Link);
             *p.hover() = under;
-            let shape = if link { IDC_HAND } else { IDC_ARROW };
-            unsafe { SetCursor(LoadCursorW(None, shape).ok()) };
+            if link {
+                hand();
+            }
             self.draw_panel(menu);
         }
     }
@@ -508,7 +528,13 @@ impl App {
             m.focus = Some(a.clone());
         }
         match m.act(a, &mut self.settings, &self.now) {
-            After::Changed => self.changed(),
+            After::Changed => {
+                let done = m.only_town;
+                self.changed();
+                if done {
+                    return self.close_menu();
+                }
+            }
             After::Redraw => {}
             After::FindTown(name) => {
                 self.fresh = false;

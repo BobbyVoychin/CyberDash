@@ -6,7 +6,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
+- **Harmless.** No admin rights needed, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install
@@ -57,6 +57,8 @@ Measured over 60 seconds on 30 December 2026, version 1.6.0, always in view: Win
 Covered by another window, it hardly works at all.
 
 ## Questions
+
+**How do I choose my town?** Click **choose a town** on the dashboard, type it and press Enter. Later, click the town to change it.
 
 **How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
 
