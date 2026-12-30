@@ -1,11 +1,11 @@
-; Builds the Windows installer with Inno Setup 6: iscc /DVersion=1.6.0 installer\cyberdash.iss
+; Builds the Windows installer with Inno Setup 6: iscc /DVersion=1.6.1 installer\cyberdash.iss
 ; For the current user only, so it does not ask for admin rights. Only the box for the CPU temperature does:
 ; it starts a second installer, made first from temperature.iss.
 
 #include "helper-version.iss"
 
 #ifndef Version
-  #error Give the version, such as /DVersion=1.6.0
+  #error Give the version, such as /DVersion=1.6.1
 #endif
 
 [Setup]

@@ -1,7 +1,7 @@
 # Security
 
 CyberDash only looks at your PC. It changes nothing, and has no account and no tracking. It needs no admin rights, except once if you choose the [CPU temperature](#cpu-temperature).
-As it starts, nothing goes online. Four things can, and only when you want them: the weather, your public IP address, a speed test and a check for updates.
+As it starts, nothing goes online. Four things can, and only when you want them: the weather with its search for towns, your public IP address, a speed test and a check for updates.
 One switch, the [Tinfoil hat](#tinfoil-hat), turns off all of them.
 This page says exactly what it does, so you can check it.
 
@@ -52,12 +52,12 @@ If another program brought the driver, it stays; it is in the same list as **Paw
 
 ## What goes online
 
-Only these four things, all over an encrypted connection. The first two repeat while they are switched on. The other two happen once for each click, never by themselves.
+Only these things, all over an encrypted connection. The weather and your public IP repeat while they are switched on. The others happen once for each click, never by themselves.
 
 | What | Who is asked | What they see | When | How to switch it off |
 | --- | --- | --- | --- | --- |
-| Weather | [Open-Meteo](https://open-meteo.com) | the town's place, rounded to about 10 km, and your public IP, as with any website | every 30 minutes, once you have chosen a town; after a failed answer, again a minute later. The town name you type is sent when you search for it. | switch Weather off in the menu |
-| Weather in the city of your second time zone | Open-Meteo, in the same request | the city's name once, to find it; then its place, rounded the same way | only with the second time zone shown, Weather on and a town chosen | untick "Weather there" under Clock in the menu |
+| Weather, of one or both clocks | [Open-Meteo](https://open-meteo.com) | the places of your towns, rounded to about 10 km, and your public IP, as with any website | one request every 30 minutes for both, while Weather or Next 3 days is ticked for a clock with a town; after a failed answer, again a minute later | untick them in the menu, under Clock and Second clock |
+| Search for a town | Open-Meteo | the name you typed and the language it is written in; then the rounded places and time zones of the towns it found, to check their time | when you press Enter or click Find. A big city out of Windows' own list needs no search; its name is sent once if you tick its weather. So is a town set before version 1.6.1, to find its time zone. | do not search, or choose a city that shows while you type |
 | Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes; after a failed answer, again a minute later. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. | untick Public IP under Network in the menu |
 | Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again" | do not click it, or type your speed |
 | Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window | do not click it |
@@ -73,7 +73,8 @@ In Nightmare your public IP is on your dashboard, so cover it before you share a
 
 **With Tinfoil hat on, CyberDash itself sends nothing over the network.** It is in the menu under Settings, and in the panel of the first start.
 
-- Weather, the town search, your public IP, the speed test and the check for updates are off. Network and cloud drives are not asked for their space. Links and email are not opened; you get the address to copy.
+- Weather, the search for towns, your public IP, the speed test and the check for updates are off. Network and cloud drives are not asked for their space. Links and email are not opened; you get the address to copy.
+- Both clocks go on in the time of their towns, which Windows knows by itself.
 - Everything that goes online passes one gate in the code, `src/win/web.rs`. With the hat on the gate refuses, also halfway through a request.
 - If the settings file is damaged and CyberDash cannot tell whether the hat was on, it stays on until you choose.
 - For many PCs, put a file with the single line `tinfoil-hat = yes` at `%APPDATA%\CyberDash\settings.txt` before the first start.
@@ -92,7 +93,7 @@ Tested on 30 December 2026: ten minutes in Nightmare with everything switched on
 ## What it saves
 
 One text file with your settings: `%APPDATA%\CyberDash\settings.txt`. You can open and read it.
-It holds the town, the second time zone with its city and rounded place, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
+It holds the towns of both clocks with their time zones and rounded places, the internet speed you gave beside the number Windows uses for that network (not its name), and the names of adapters you picked.
 If you choose "Start with the computer", also one start-up entry for your user, which Task Manager shows.
 
 To remove everything: Windows Settings, Apps, CyberDash, Uninstall. It asks whether to delete your settings too.
@@ -125,17 +126,17 @@ We have not tested which antivirus programs accept CyberDash, so we make no prom
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.0-windows.exe
+Get-FileHash .\CyberDash-1.6.1-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.0-READ-ME.txt` beside the installer.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.1-READ-ME.txt` beside the installer.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 With [GitHub's own tool](https://cli.github.com) you can also check that GitHub built the file from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.0-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.1-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 ## Reporting a problem

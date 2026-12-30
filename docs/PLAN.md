@@ -1,13 +1,13 @@
-# CyberDash: plan for version 1.6.0
+# CyberDash: plan for version 1.6.1
 
-A small, very light system dashboard for the Windows desktop. The first release is 1.6.0.
+A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
 **Mac is set aside** (30 December 2026), as nothing is built for it. What this plan says about Mac is research, kept for later. Reopen if: enough people ask for it.
 Look: open `docs/mockup/index.html` in a browser. The first design; where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 ## What it does
-- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (space used, activity) and network. Always in this order.
+- Shows time, an optional second clock, weather in both places (now, and 3 days for the first), CPU (use, speed, cores), RAM, GPU, drives (space used, activity) and network. Always in this order.
 - **Every hardware section is built the same way**, so all are the same height. The first line is what you would act on, the second the runner-up and the technical detail:
 
 | | Main number and bar | Beside the name | Graph | First line | | Second line | |
@@ -26,10 +26,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   If both speeds of a pair are 10,000 or more, leave the unit out so the line fits.
 - Ten tick boxes for CPU, GPU and drives: icon, main number, bar, live figure, graph, temperature, and the four in the two lines. RAM and network have nine, without a temperature.
 - Four ready-made modes, each adding to the one before:
-  - **Noob**: icon, main number, bar and live figure. Time, date and weather now.
-  - **Player** (the default): adds the temperature and the first line. Second time zone and the next 3 days.
+  - **Noob**: icon, main number, bar and live figure. Time and date. Of the weather only now.
+  - **Player** (the default): adds the temperature and the first line. The next 3 days, where the weather is on.
   - **Tryhard**: adds the history graphs.
   - **Nightmare**: adds the second line.
+  - No mode switches the weather or the second clock on: the one goes online, the other needs a town. They stay as the user left them.
   - The first start opens in Player. After that the app opens as the user left it.
   - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
   Ticking single details after that is fine; the menu then says "your own mix".
@@ -81,7 +82,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
   - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
     - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
-    - Weather is hidden and its place given back; town search, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
+    - Weather is hidden and its place given back; the search for towns, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
+    - Both clocks go on, each in its own time zone, which Windows knows. Big cities can still be chosen, from Windows' own list.
     - Typing the internet speed still works, and so do the live speeds, which are Windows' own counters.
     - Network and cloud drives are not asked for their space, since that can go over the network. They say "paused".
     - Links and email are not opened. The address is shown with a Copy button.
@@ -92,26 +94,33 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
-- Town and second time zone: set in the lines of Weather and Clock themselves, one click away and without a line of their own (30 December 2026). Not in the mock-up. A small button there, with a pin or a globe, shows the town or city, or "Set town" and "Add time zone". These two lines show it in place of the number of details.
-  - A click turns it into a box in the same line. Enter or "Find" searches for a town, a city is found while typing. Esc, or a click elsewhere, changes nothing.
-  - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them.
-  - Choosing a second time zone also shows it, and the small x takes it away. The button goes when its section is off, and that of the town under the tinfoil hat.
-  - Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
-  - Nothing on the dashboard itself can be clicked (30 December 2026).
-- Weather of the second time zone: a small icon and the degrees beside its time (30 December 2026; the icon came first, the degrees the same day). Not in the mock-up. Pointing at it says "Sofia now: fog, -1°". Where both do not fit, as with AM and PM, the icon stands alone. Its own tick under Clock, "Weather there", on by default. No weather, no icon and no gap.
-  - Beside the time and not the city, so a long city name is not cut any shorter.
-  - One request to Open-Meteo for both places, so it adds none to the 30 minutes.
-  - Only with Weather on and a town chosen: adding a time zone alone never goes online. Nothing is asked with the tinfoil hat on, or while the zone or its tick is off.
-  - Windows knows cities only by name. The city is looked up once by that name, and its place is kept in the settings. It counts only if it is a town, Windows says it is in exactly the chosen zone, and it is the first answer or has exactly that name. Else there is no icon, never a guess: "Alaska" would have shown Anchorage.
-  - So regions, a few cities whose zone Windows and the service see differently (Astana), and names in another alphabet have no icon. Reopen if: people with Windows in such a language ask for it; the search can take the language along.
+- **Two clocks, one town each** (30 December 2026). The menu starts with "Clock" and "Second clock". There is no Weather line any more: weather belongs to a clock. This replaces the second time zone under Clock, and the mock-up does not show it yet.
+  - One town gives a clock both its time and its weather. The two can never be set apart, so the weather of one place never stands beside the time of another.
+  - Clock has the ticks Time, Date, Weather and Next 3 days. Second clock has Weather and Hours apart. Under them stands the time zone, such as "Time zone of Sofia: UTC+2".
+  - The first clock follows its town, also when the PC travels. Without a town it has the time of the PC and no weather. Its list offers "No town: the time of this PC" to go back.
+  - The second clock does not need the first: it has its weather also while the first has none. Its switch asks for a town when there is none yet, and choosing one switches it on.
+  - Choosing a town never switches the weather on. On a new install the weather ticks are off.
+  - "Hours apart" is counted between the two clocks.
+- The town button stands in the line of each clock, with a pin and the town, or "Set town". A click turns it into a box in the same line. Big cities are found while typing, in Windows' own list; Enter or "Find" searches for any town. Esc, or a click elsewhere, changes nothing.
+  - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them. Each says how far the town is from UTC.
+  - Nothing on the dashboard itself can be clicked.
+- The search for towns, the same for both clocks:
+  - Only on Enter or "Find", with at most two requests, both to Open-Meteo: the towns, then what time it is there. A town whose time Windows has differently is left out, never shown with a wrong time.
+  - Windows' own table of time zone names is out of date for 13 zones; the app corrects those (`MOVED` in `src/win/system.rs`).
+  - "Richmond, UK" and "Springfield, Ohio" work. Towns with the same name get their county, then their district, then their rounded place, such as "(55.0°, 34.3°)".
+  - The service finds a name only in the language it is asked for. The app picks that from the letters typed; where several languages share them, from the letters only some of them have, then from the languages the PC is used with. So "Лещен", "Αθήνα" and "北京" are found.
+  - Not every name is in the service's list. Local names in Latin letters, such as "Firenze", are often missing, and so are some large cities in Japanese and Korean. The menu then says to try the English name. A third request in another language was turned down: two are the limit. Reopen if: people ask for it.
+- On the dashboard the second clock is smaller, at the right edge: its town above its time, with "+2h" beside it, and the weather there. A long name moves to the left. AM and PM are very small on both clocks. Where the degrees do not fit, the icon stands alone.
+- One request to Open-Meteo every 30 minutes for both towns together.
+- A city from Windows' list comes without its place. Only when its weather is ticked is it looked up, once, by its name, and then kept in the settings. It counts only if it is a town, Windows says it is in exactly that time zone, and it is the first answer or has exactly that name. Else there is no weather and the menu says so, never a guess: "Alaska" would have shown Anchorage.
+- Settings from before 1.6.1 are taken over: the town, the second time zone and what was hidden. The old town had no time zone. It is looked up once by its name and rounded place, and until then the clock has the time of the PC. Where the weather was off it stays off.
 - With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
   - A drive without a disk behind it has no activity.
   - A network drive is only asked for its space while it is shown.
   - Slow drives are asked in the background, about once a minute, so they never hold up the dashboard. A sleeping hard disk is not woken.
-- Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
-  The menu says so in a sentence under the Weather section when it is open. The line about it under Settings went, to keep the menu short.
+- Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. Without a town, or with all weather ticks off, it never updates and never goes online.
 - Mode icons are small faces: a baby with a dummy (Noob), a gamer with a headset (Player), a sweating one with a headband (Tryhard) and a horned skull (Nightmare).
 - Themes: Spectrum (the default: a different colour for each section), Gold (`#E2B04A`), Matrix and Custom.
 - Custom: pick "All" or one section, then a colour. 13 ready colours, plus any colour through a small picker of our own with a box for the colour code.
@@ -171,8 +180,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Works on a Ryzen 7 3700X (30 December 2026): 74 degrees with the PC in use, 79 with twelve more busy programs, the helper at 0.8 MB and without connections. Not compared with another program. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
   - Early Ryzens that report 10 to 27 degrees too much are corrected by name, from the maker's list.
   - Known side effect: some game anti-cheat tools have blocked PawnIO. FACEIT did because of its old signature; its maker says solved since 2.1.0. Not tested here.
-- Drives behind a RAID driver: left out in 1.6.0. PawnIO has no module for drives, so the helper cannot read them either; they show no temperature. Reopen if: such a module appears.
-- RAM temperature: left out in 1.6.0. Most DDR4 has no sensor, and looking for one uses the same wires as the software of the mainboard. Reopen if: a safe, read-only way turns up on memory that has a sensor.
+- Drives behind a RAID driver: left out. PawnIO has no module for drives, so the helper cannot read them either; they show no temperature. Reopen if: such a module appears.
+- RAM temperature: left out. Most DDR4 has no sensor, and looking for one uses the same wires as the software of the mainboard. Reopen if: a safe, read-only way turns up on memory that has a sensor.
 - Mac (set aside): Stats reads these sensors; follow its method.
 - Hide a temperature that cannot be read. Never estimate one.
 
@@ -192,9 +201,9 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Four things use the internet. Two by themselves: weather (of the town, and of the second time zone if shown), and the public IP if it is shown. Two only on a click: the speed test and the check for updates. Weather and public IP off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
+- Four things use the internet. Two by themselves: weather (of the towns of both clocks, where it is ticked), and the public IP if it is shown. Two only on a click: the speed test and the check for updates. Weather and public IP off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
-  town the user typed.
+  towns the user chose.
 - Each connection ends with its answer. Windows would keep it open for another minute, also after the tinfoil hat goes on.
 - Tests feed spoiled, cut off, random and oversized data to everything that reads from outside. Certificates that are expired, for another site or made at home are refused (`cargo test bad_certificates -- --ignored`, goes online).
 - Names from outside lose hidden and direction-changing letters and are cut to 80, so none can pass for another or hold up the drawing.
@@ -205,7 +214,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   leaked secrets (secret scanning with push protection).
 - `.github/workflows/scan.yml`: code scanning (CodeQL). On its own, because a release calls the checks and may not hand them more rights than it has.
 - GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
-- `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. Its text is in `docs/releases`. It is published by hand.
+- `.github/workflows/release.yml`: a tag such as `v1.6.1` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. Its text is in `docs/releases`. It is published by hand.
 - To do before the release: check the installer with several antivirus engines. The README may only mention it once done.
 - Actions pinned by commit, minimum permissions, locked library versions, a few days' wait before routine updates.
 - Dependabot proposes library updates. Nothing merges by itself.
@@ -267,10 +276,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. Mac is set aside.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. Mac is set aside.
 
-## For 1.6.1
-Not built yet, and nothing here holds up 1.6.0.
+## Later
+Not built yet, and nothing here holds up 1.6.1.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

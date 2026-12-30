@@ -20,6 +20,7 @@ use crate::readings::{Held, Link, Readings, State};
 use crate::settings;
 use crate::ui::canvas::Art;
 use crate::ui::dash;
+use crate::ui::menu::LOOKING;
 use panel::Panel;
 use reader::{Reader, Want};
 use std::cell::RefCell;
@@ -221,6 +222,8 @@ struct App {
     /// No settings file and nothing chosen yet: until then nothing may go online.
     fresh: bool,
     now: Readings,
+    /// For the moment after a town is chosen; otherwise the readings bring the time.
+    clocks: system::Clocks,
     reader: Reader,
     dash: HWND,
     surface: Surface,
@@ -243,7 +246,8 @@ struct App {
     held_speed: Held,
     /// When the last alarm for heat started, while its light still moves.
     alarm: Option<Instant>,
-    zones: Vec<crate::model::Choice>,
+    /// The cities Windows knows by itself, while the menu is open.
+    cities: Vec<crate::model::Choice>,
     tray: tray::Tray,
     covered: bool,
 }
@@ -262,6 +266,7 @@ impl App {
             path,
             unsaved: false,
             now: Readings::default(),
+            clocks: system::Clocks::default(),
             dash,
             surface: Surface::new(),
             at: (0, 0),
@@ -279,7 +284,7 @@ impl App {
             dialog: None,
             held_speed: Held::default(),
             alarm: None,
-            zones: Vec::new(),
+            cities: Vec::new(),
             tray: tray::Tray::new(dash),
             covered: false,
         }
@@ -387,6 +392,9 @@ impl App {
         self.set_gate();
         self.tell_reader();
         self.layer();
+        if self.now.leave_old_towns(&self.settings) {
+            self.now.clock = self.clocks.of(&self.settings);
+        }
         self.draw();
         self.save_soon();
     }
@@ -437,22 +445,15 @@ impl App {
                 _ => {}
             },
             WM_TOWNS => {
-                if let (Some(found), Some(menu)) = (self.reader.towns(), self.menu.as_mut().and_then(Panel::menu)) {
-                    menu.town_note = match &found {
+                // only while it is still waited for: the box may be closed, or that of the other clock
+                let menu = self.menu.as_mut().and_then(Panel::menu).filter(|m| m.note == LOOKING);
+                if let (Some(found), Some(menu)) = (self.reader.towns(), menu) {
+                    menu.note = match &found {
                         None => "No answer. Is the internet on?",
-                        Some(t) if t.is_empty() => "Nothing found with that name.",
+                        Some(t) if t.is_empty() => "Nothing found. Try the English name.",
                         _ => "",
                     };
                     menu.towns = found.unwrap_or_default();
-                    self.draw_found();
-                }
-                if let (Some(found), Some(menu)) = (self.reader.zones(), self.menu.as_mut().and_then(Panel::menu)) {
-                    menu.zone_note = match &found {
-                        None => "No answer. Is the internet on?",
-                        Some(z) if z.is_empty() => "No town with a certain time found.",
-                        _ => "",
-                    };
-                    menu.zones = found.unwrap_or_default();
                     self.draw_found();
                 }
             }
@@ -503,21 +504,26 @@ impl App {
             self.covered = covered;
             self.tell_reader();
         }
-        let now = self.reader.latest();
+        let mut now = self.reader.latest();
         self.correct_speed(&now);
         let vpns = now.adapters.iter().filter(|a| a.link == Link::Vpn).map(|a| (a.id, a.title.as_str()));
         if self.settings.keep_vpns(vpns) {
             self.tell_reader();
             self.save_soon();
         }
-        let placed = self.settings.place_zone(now.placed.as_ref());
-        if placed {
+        let [first, second] = &now.completed;
+        let completed = self.settings.complete_town(Section::Clock, first.as_ref()) | self.settings.complete_town(Section::Second, second.as_ref());
+        if completed {
             self.tell_reader();
             self.save_soon();
         }
+        // read before the last change
+        if now.leave_old_towns(&self.settings) {
+            now.clock = self.clocks.of(&self.settings);
+        }
         // new drives or a first reading change the menu too
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
-        let menu_changes = self.menu.is_some() && (placed || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
+        let menu_changes = self.menu.is_some() && (completed || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
         let same = now == self.now;
         let hot: Vec<_> = now.fried.iter().filter(|s| !self.now.fried.contains(s) && self.settings.shows(**s, part::TEMPERATURE)).copied().collect();
         self.now = now;

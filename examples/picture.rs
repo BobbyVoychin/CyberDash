@@ -3,7 +3,7 @@
 
 //! Draws the sample dashboards of the mock-up into PNG files, to compare the two.
 //! cargo run --example picture -- <folder>
-//! With `readme` as a second word it draws only the pictures of the README, with `zone` only the second time zone.
+//! With `readme` as a second word it draws only the pictures of the README, with `clocks` only the two clocks.
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
@@ -41,6 +41,7 @@ fn sample(busy: bool) -> Readings {
             weekday: "Wednesday".into(),
             second: Some(Time::new("02:24", "")),
             ahead: 120,
+            from_utc: [0, 120],
             days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(String::from),
             fahrenheit: false,
         },
@@ -191,9 +192,26 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
 }
 
-/// The second time zone with short and long names, and the search for its town.
-fn second_zone(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
-    for (n, (city, ahead, there, half, celsius)) in [
+fn town(name: &str) -> Town {
+    Town { name: name.into(), zone: "Some Standard Time".into(), spot: Spot::At(42.7, 23.3) }
+}
+
+fn found<const N: usize>(all: [(&str, &str); N]) -> Vec<Choice> {
+    all.map(|(name, hours)| (town(name), hours.to_string())).into()
+}
+
+/// The menu while a town is typed for one of the clocks.
+fn typing(art: &mut Art, clock: Section, typed: &str, towns: Vec<Choice>, s: &Settings, now: &Readings) -> Pixmap {
+    let mut m = Menu::new(true);
+    m.focus = Some(Action::TownBox(clock));
+    m.draw(art, s, now, 2.0, 2000.0);
+    (m.typed, m.towns) = (typed.into(), towns);
+    m.draw(art, s, now, 2.0, 2000.0)
+}
+
+/// The second clock with short and long names, the lines of both clocks and the search for a town.
+fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
+    for (n, (name, ahead, there, half, celsius)) in [
         ("Sofia, Bulgaria", 120, "02:24", "2:24 AM", -1.3),
         ("New York", -300, "19:24", "7:24 PM", 4.0),
         ("Kathmandu, Bagmati Province, Nepal", 345, "06:09", "6:09 AM", 8.0),
@@ -204,7 +222,7 @@ fn second_zone(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &
     .enumerate()
     {
         let mut s = base.clone();
-        s.zone = Some(Zone { city: city.into(), ..base.zone.clone().unwrap() });
+        s.second = Some(town(name));
         let mut now = calm.clone();
         now.there.as_mut().unwrap().now = celsius;
         now.clock.ahead = ahead;
@@ -215,17 +233,46 @@ fn second_zone(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &
         dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("b{n}.png"))).unwrap();
         dash::draw(art, &s, &now, 1.0, 1.0).pixmap.save_png(folder.join(format!("small{n}.png"))).unwrap();
     }
-    let mut m = Menu::new(true);
-    m.zones = [("Plovdiv, Bulgaria", "UTC+2"), ("Plovdivtsi, Smolyan, Bulgaria", "UTC+2")]
-        .map(|(city, hours)| (Zone { city: city.into(), ..base.zone.clone().unwrap() }, hours.into()))
-        .into();
-    (m.focus, m.zone_text) = (Some(Action::ZoneBox), "Plovdiv".into());
-    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu-zone.png")).unwrap();
-    m.zones = [("Richmond, South Australia", "UTC+10½"), ("Richmond, England, United Kingdom", "UTC+0"), ("Richmond, Tasman, New Zealand", "UTC+13")]
-        .map(|(city, hours)| (Zone { city: city.into(), ..base.zone.clone().unwrap() }, hours.into()))
-        .into();
-    m.zone_text = "Richmond".into();
-    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu-zones.png")).unwrap();
+    for (name, hidden) in [
+        ("second-alone", &[part::TIME, part::DATE, part::SKY, part::DAYS][..]),
+        ("time-hidden", &[part::TIME]),
+        ("date-hidden", &[part::DATE]),
+        ("next-days-only", &[part::SKY]),
+    ] {
+        let mut s = base.clone();
+        hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
+        dash::draw(art, &s, calm, 2.0, 1.0).pixmap.save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
+    let hat = Settings { hat: true, ..base.clone() };
+    for (name, open, s) in [
+        ("closed", None, base),
+        ("first", Some(Section::Clock), base),
+        ("second", Some(Section::Second), base),
+        ("first-new", Some(Section::Clock), &Settings::default()),
+        ("second-new", Some(Section::Second), &Settings::default()),
+        ("first-hat", Some(Section::Clock), &hat),
+        ("second-hat", Some(Section::Second), &hat),
+    ] {
+        let mut m = Menu::new(true);
+        m.open = open;
+        m.draw(art, s, calm, 1.5, 2000.0).save_png(folder.join(format!("clock-{name}.png"))).unwrap();
+    }
+    let mut save = |name: &str, clock, typed: &str, all: Vec<Choice>| {
+        typing(art, clock, typed, all, base, calm).save_png(folder.join(format!("type-{name}.png"))).unwrap();
+    };
+    save("none", Section::Clock, "", vec![]);
+    save("own-letters", Section::Clock, "Лещен", found([("Лещен, Благоевград, България", "UTC+2")]));
+    save(
+        "same-name",
+        Section::Second,
+        "Richmond",
+        found([
+            ("Richmond, Virginia, United States", "UTC-5"),
+            ("Richmond, Greater London, England, United Kingdom", "UTC+0"),
+            ("Richmond, North Yorkshire, England, United Kingdom", "UTC+0"),
+            ("Richmond, Tasman, New Zealand", "UTC+13"),
+        ]),
+    );
 }
 
 /// The panel that asks for the internet speed, in all its states.
@@ -263,16 +310,14 @@ fn main() {
     }
     let calm = sample(false);
     let sections = calm.sections();
-    let base = Settings {
-        town: Town::new("London", 51.5, -0.1),
-        zone: Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::At(42.7, 23.3) }),
-        ..Default::default()
-    };
+    let mut base = Settings { town: Some(town("London")), ..Default::default() };
+    base.set_town(Section::Second, Some(town("Sofia")));
+    [(Section::Clock, part::SKY), (Section::Clock, part::DAYS), (Section::Second, part::THERE)].into_iter().for_each(|(s, d)| base.toggle_detail(s, d));
     if std::env::args().nth(2).is_some_and(|a| a == "readme") {
         return readme(&mut art, &folder, &base, &calm);
     }
-    if std::env::args().nth(2).is_some_and(|a| a == "zone") {
-        return second_zone(&mut art, &folder, &base, &calm);
+    if std::env::args().nth(2).is_some_and(|a| a == "clocks") {
+        return clocks(&mut art, &folder, &base, &calm);
     }
     questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {
@@ -382,7 +427,7 @@ fn main() {
     long.drives[0].response = Some(1240.0);
     long.net.name = Some("水曜日のネットワーク 5G".into());
     let mut far = wide.clone();
-    far.zone = Some(Zone { city: "Petropavlovsk-Kamchatsky".into(), id: String::new(), spot: Spot::At(53.0, 158.7) });
+    far.second = Some(town("Petropavlovsk-Kamchatsky"));
     save("long", &far, &long, 1.0);
     save("long-small", &far, &long, 0.8);
     long.net.name = Some("Guest network of the third floor".into());
@@ -467,22 +512,12 @@ fn main() {
     custom.set_theme(Theme::Custom, &sections);
     m.colour_for = Some(Section::Gpu);
     m.picker = true;
-    m.open = Some(Section::Weather);
-    m.towns = vec![Town::new("London, England, United Kingdom", 51.5, -0.1).unwrap()];
-    (m.focus, m.town_text) = (Some(Action::TownBox), "Lond".into());
+    m.open = Some(Section::Clock);
     picture("menu-custom", &mut m, &custom, &calm, 2000.0);
     let mut m = Menu::new(true);
     picture("menu-plain", &mut m, &base, &calm, 2000.0);
-    m.towns = ["London, England, United Kingdom", "London, Ontario, Canada", "Londonderry, Northern Ireland, United Kingdom"]
-        .map(|t| Town::new(t, 51.5, -0.1).unwrap())
-        .into();
-    (m.focus, m.town_text) = (Some(Action::TownBox), "Lond".into());
-    picture("menu-typing", &mut m, &base, &calm, 2000.0);
-    m.focus = None;
-    let mut none = base.clone();
-    (none.town, none.zone) = (None, None);
-    m.hover = Some(Action::TownBox);
-    picture("menu-none", &mut m, &none, &calm, 2000.0);
+    m.hover = Some(Action::TownBox(Section::Clock));
+    picture("menu-none", &mut m, &Settings::default(), &calm, 2000.0);
     picture("menu-hint", &mut m, &base, &calm, 2000.0);
     let mut m = Menu::new(true);
     (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);

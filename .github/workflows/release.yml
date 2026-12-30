@@ -1,6 +1,6 @@
 name: Release
 
-# A tag such as v1.6.0 builds the installer and prepares a draft release.
+# A tag such as v1.6.1 builds the installer and prepares a draft release.
 # Nobody else sees a draft: it is published by hand. Its text is in docs/releases.
 on:
   push:

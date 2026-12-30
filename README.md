@@ -3,7 +3,7 @@
 **CyberDash is a free, open source, lightweight system monitor and desktop dashboard for Windows 11.**
 It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in one small window on your desktop.
 
-### [Download CyberDash 1.6.0 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.0/CyberDash-1.6.0-windows.exe)
+### [Download CyberDash 1.6.1 for Windows 11](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.1/CyberDash-1.6.1-windows.exe)
 
 8 MB, free. [Checksum and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest) · [How to install](#install)
 
@@ -15,7 +15,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 ## Install
 
-1. Download [`CyberDash-1.6.0-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.0/CyberDash-1.6.0-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [`CyberDash-1.6.1-windows.exe`](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.1/CyberDash-1.6.1-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop.
 
@@ -30,7 +30,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **GPU** | use, memory used | temperature, busiest apps, free memory, speed, history |
 | **Drives** | space used, read and write speed | temperature\*, activity, free space, response time, history |
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
-| **Time and weather** | time, date, weather now | a second time zone with the weather there, the next 3 days |
+| **Time and weather** | time and date of the PC or of a town you choose | weather now and the next 3 days, a second clock for another town with the weather there |
 
 \* For the CPU temperature, tick its box in the installer. Drive temperatures show when the drive shares them.
 
@@ -62,7 +62,9 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How do I choose my town or a second time zone?** Right-click CyberDash and click **Set town** beside **Weather**, or **Add time zone** beside **Clock**. Type and press Enter. With both set, the second time zone shows the weather and temperature there. If your PC shows times with AM and PM, there may be room for the icon only: point at it for the temperature. A region such as "Alaska" gets none, because it is not one place.
+**How do I set my town, or a second clock?** Right-click CyberDash and click **Set town** beside **Clock** or **Second clock**. Type a town, press Enter and choose it from the list. The town sets the time. For its weather, open the arrow in the same line and tick **Weather**.
+
+**My town is not found?** Try its English name, or add the country or region, as in "Richmond, UK". Names in other alphabets work too, such as "София", though not every town is in the list.
 
 **How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
 
@@ -107,7 +109,7 @@ For the installer you also need [Inno Setup 6](https://jrsoftware.org/isdl.php),
 ```powershell
 installer\fetch.ps1
 ISCC.exe installer\temperature.iss
-ISCC.exe /DVersion=1.6.0 installer\cyberdash.iss
+ISCC.exe /DVersion=1.6.1 installer\cyberdash.iss
 ```
 
 It is then in `target\installer`. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.

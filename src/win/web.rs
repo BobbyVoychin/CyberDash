@@ -187,9 +187,8 @@ mod tests {
     fn answers_are_quick() {
         use crate::weather::*;
         allow(true);
-        let town = crate::model::Town::new("London", 51.5, -0.1).unwrap();
         for (host, path) in
-            [(WEATHER_HOST, weather_path(&[(town.lat, town.lon), (51.5, -0.1)])), (TOWN_HOST, town_path("Sofia")), ("1.1.1.1", "/cdn-cgi/trace".into())]
+            [(WEATHER_HOST, weather_path(&[(42.7, 23.3), (51.5, -0.1)])), (TOWN_HOST, town_path("Sofia", "en")), ("1.1.1.1", "/cdn-cgi/trace".into())]
         {
             for _ in 0..2 {
                 let from = Instant::now();
@@ -206,12 +205,14 @@ mod tests {
         use crate::weather::*;
         use crate::{model::Spot, win::system::is_same_zone};
         allow(true);
-        let find = |city: &str, id: &str| read_spot(&get(TOWN_HOST, &town_path(city)).unwrap(), city, |z| is_same_zone(z, id)).unwrap();
+        let path = |city: &str| town_path(city, language(city, &[]));
+        let find = |city: &str, id: &str| read_spot(&get(TOWN_HOST, &path(city)).unwrap(), city, |z| is_same_zone(z, id)).unwrap();
         for (city, id) in [
             ("Sofia", "FLE Standard Time"),
             ("La Paz", "SA Western Standard Time"),
             ("New York", "Eastern Standard Time"),
             ("München", "W. Europe Standard Time"),
+            ("Москва", "Russian Standard Time"),
         ] {
             let spot = find(city, id);
             println!("{city}: {spot:?}");
@@ -231,9 +232,11 @@ mod tests {
     #[ignore = "goes online"]
     fn towns_have_the_right_time() {
         use crate::weather::*;
-        use crate::win::{reader::places, system::*};
-        use crate::{model::Spot, model::Zone};
+        use crate::win::{reader::towns, system::*};
+        use crate::{model::Spot, model::Town};
         allow(true);
+        let bulgarian = ["en".to_string(), "bg".to_string()];
+        let search = |typed: &str| towns(typed, language(typed, &bulgarian)).unwrap();
         for (typed, id) in [
             ("Plovdiv", "FLE Standard Time"),
             ("Richmond, UK", "GMT Standard Time"),
@@ -244,19 +247,30 @@ mod tests {
             ("Yangon", "Myanmar Standard Time"),
             ("Kathmandu", "Nepal Standard Time"),
             ("Urumqi", "China Standard Time"),
+            ("Лещен", "FLE Standard Time"),
+            ("София", "FLE Standard Time"),
+            ("Търговище", "FLE Standard Time"),
+            ("Харьков", "FLE Standard Time"),
+            ("Αθήνα", "GTB Standard Time"),
+            ("القاهرة", "Egypt Standard Time"),
+            ("北京", "China Standard Time"),
         ] {
-            let found = places(typed).unwrap();
-            println!("{typed}: {:?}", found.iter().map(|(z, hours)| (&z.city, hours)).collect::<Vec<_>>());
-            assert_eq!(found[0].0.id, id, "{typed}");
+            let found = search(typed);
+            println!("{typed}: {:?}", found.iter().map(|(t, hours)| (&t.name, hours)).collect::<Vec<_>>());
+            assert_eq!(found[0].0.zone, id, "{typed}");
+            let mut names: Vec<_> = found.iter().map(|(t, _)| &t.name).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), found.len(), "all different");
         }
-        assert_eq!(places("Qqzzxxy"), Some(vec![]));
+        assert_eq!(search("Qqzzxxy"), []);
         // those that Windows' own library has wrong
         let all: Vec<_> = MOVED
             .iter()
-            .map(|(world, id)| Place { zone: Zone { id: id.to_string(), city: String::new(), spot: Spot::At(10.0, 10.0) }, world: world.to_string() })
+            .map(|(world, id)| Found { town: Town { name: String::new(), zone: id.to_string(), spot: Spot::At(10.0, 10.0) }, world: world.to_string() })
             .collect();
-        for (p, hours) in all.iter().zip(read_hours(&get(WEATHER_HOST, &hours_path(&all)).unwrap())) {
-            assert_eq!(ahead_of_utc(&p.zone.id), hours, "{}", p.world);
+        for (f, hours) in all.iter().zip(read_hours(&get(WEATHER_HOST, &hours_path(&all)).unwrap())) {
+            assert_eq!(ahead_of_utc(&f.town.zone), hours, "{}", f.world);
         }
     }
 

@@ -14,6 +14,7 @@ use crate::ui::speed::{self, Answer, Ask};
 use crate::ui::text::Weight;
 use crate::ui::widgets::{self, Action, Move, Role, Widget};
 use crate::update::Update;
+use crate::weather;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
@@ -197,7 +198,7 @@ impl App {
     pub fn close_menu(&mut self) {
         self.menu = None;
         // read again next time, since summer time may have come or gone
-        self.zones = Vec::new();
+        self.cities = Vec::new();
     }
 
     pub fn draw_menu(&mut self) {
@@ -529,7 +530,7 @@ impl App {
             return self.act_dialog(a);
         }
         let Some(Kind::Menu(m)) = self.menu.as_mut().map(|p| &mut p.kind) else { return };
-        if matches!(a, Action::TownBox | Action::ZoneBox | Action::ColourCode) {
+        if matches!(a, Action::TownBox(_) | Action::ColourCode) {
             m.focus = Some(a.clone());
         }
         match m.act(a, &mut self.settings, &self.now) {
@@ -538,12 +539,8 @@ impl App {
             After::FindTown(name) => {
                 self.fresh = false;
                 self.set_gate();
-                self.reader.find_town(name);
-            }
-            After::FindZone(name) => {
-                self.fresh = false;
-                self.set_gate();
-                self.reader.find_zone(name);
+                let language = weather::language(&name, &system::languages());
+                self.reader.find_town(name, language);
             }
             After::StartWithComputer(on) => {
                 if !system::start_with_computer(on) {
@@ -677,11 +674,11 @@ impl App {
             return;
         }
         let changed = m.write(text, &mut self.settings, &self.now);
-        if m.focus == Some(Action::ZoneBox) {
-            if self.zones.is_empty() {
-                self.zones = system::cities();
+        if matches!(m.focus, Some(Action::TownBox(_))) {
+            if self.cities.is_empty() {
+                self.cities = system::cities();
             }
-            m.zones = system::find_cities(&self.zones, &m.zone_text);
+            m.towns = system::find_cities(&self.cities, &m.typed);
         }
         if changed {
             self.changed();
@@ -743,11 +740,7 @@ impl App {
             }
             VK_RETURN | VK_SPACE if !(typing && key == VK_SPACE) => {
                 let a = match focus? {
-                    Action::TownBox => match p.menu().map(|m| m.towns.is_empty()) {
-                        Some(false) => Action::Town(0),
-                        _ => Action::FindTown,
-                    },
-                    Action::ZoneBox => p.menu().map_or(Action::Zone(0), |m| m.enter_zone()),
+                    Action::TownBox(s) => p.menu()?.enter_town(s),
                     Action::DownBox | Action::UpBox => Action::SaveSpeed,
                     other => other,
                 };

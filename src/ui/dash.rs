@@ -190,9 +190,9 @@ fn there_place(left: f32, time: f32, degrees: f32) -> Option<(f32, bool)> {
 }
 
 /// Where the name of the city starts: right above its time, and further left only when it is too
-/// long for the room before the hours at the right edge, this wide.
+/// long for the room before the hours at the right edge, this wide with the gap before them.
 fn city_place(time: f32, city: f32, hours: f32) -> f32 {
-    time.min(RIGHT - hours - 6.0 - city)
+    time.min(RIGHT - hours - city)
 }
 
 fn percent(v: f32) -> String {
@@ -209,11 +209,12 @@ impl<'a> Dash<'a> {
         let muted = self.look.muted;
         let mut y = 14.0;
         let mut gap = 0.0;
-        let clock = self.s.has(Section::Clock);
-        let weather_now = self.on(Section::Weather, part::NOW) || self.on(Section::Weather, part::TOWN);
-        let days = self.on(Section::Weather, part::DAYS);
+        let second = self.s.has(Section::Second);
+        let clock = second || self.on(Section::Clock, part::TIME) || self.on(Section::Clock, part::DATE);
+        let weather_now = self.on(Section::Clock, part::SKY);
+        let days = self.on(Section::Clock, part::DAYS);
         // a short weather line fits beside the clock
-        let beside = weather_now && !days && clock && !self.on(Section::Clock, part::ZONE);
+        let beside = weather_now && !days && clock && !second;
         if clock {
             let top = y;
             y = self.clock(y, beside);
@@ -222,14 +223,14 @@ impl<'a> Dash<'a> {
             if beside {
                 words.extend(self.weather_words());
             }
-            self.say(Section::Clock, top, y, words);
+            self.say(Action::Section(Section::Clock), top, y, words);
         }
         if (weather_now || days) && !beside {
             let top = y + gap;
             y = self.weather(top, weather_now, days);
             gap = 12.0;
             let words = self.weather_words();
-            self.say(Section::Weather, top, y, words);
+            self.say(Action::Detail(Section::Clock, part::SKY), top, y, words);
         }
         if self.s.hat {
             // in the empty corner, so nothing moves
@@ -273,10 +274,10 @@ impl<'a> Dash<'a> {
         }
     }
 
-    fn say(&mut self, s: Section, top: f32, bottom: f32, words: Vec<String>) {
+    fn say(&mut self, a: Action, top: f32, bottom: f32, words: Vec<String>) {
         if self.c.is_some() {
             let area = Area::new(LEFT, top, RIGHT - LEFT, bottom - top);
-            self.words.push(Widget::new(Action::Section(s), Role::Text, words.join(", "), area));
+            self.words.push(Widget::new(a, Role::Text, words.join(", "), area));
         }
     }
 
@@ -290,10 +291,9 @@ impl<'a> Dash<'a> {
             w.push(now.date.clone());
             w.extend(Some(now.weekday.clone()).filter(|d| !now.date.contains(d)));
         }
-        if self.on(Section::Clock, part::ZONE)
-            && let (Some(z), Some(t)) = (&self.s.zone, &now.second)
-        {
-            w.push(format!("{} {}, {}", z.short(), t.text(), r::hours(now.ahead)));
+        if let Some((town, t)) = self.second() {
+            let apart = if self.on(Section::Second, part::APART) { format!(", {}", r::hours(now.ahead)) } else { String::new() };
+            w.push(format!("{} {}{apart}", town.short(), t.text()));
             if let Some(there) = self.there() {
                 w.push(format!("{} {}", now.outside(there.now), there.sky.word()));
             }
@@ -301,9 +301,14 @@ impl<'a> Dash<'a> {
         w
     }
 
-    /// The weather in the city of the second time zone.
+    /// The second clock: its town and its time.
+    fn second(&self) -> Option<(&'a Town, &'a r::Time)> {
+        self.s.second.as_ref().filter(|_| self.s.has(Section::Second)).zip(self.now.clock.second.as_ref())
+    }
+
+    /// The weather in its town.
     fn there(&self) -> Option<&'a r::Weather> {
-        self.now.there.as_ref().filter(|_| self.on(Section::Clock, part::THERE) && self.s.zone.is_some())
+        self.now.there.as_ref().filter(|_| self.on(Section::Second, part::THERE))
     }
 
     fn weather_words(&self) -> Vec<String> {
@@ -311,7 +316,7 @@ impl<'a> Dash<'a> {
         if let Some(now) = &self.now.weather {
             let clock = &self.now.clock;
             w.push(format!("{} {}", clock.outside(now.now), now.sky.word()));
-            if self.on(Section::Weather, part::DAYS) {
+            if self.on(Section::Clock, part::DAYS) {
                 w.extend(now.days.iter().map(|d| format!("{} {}, {} to {}", clock.day(d.weekday), d.sky.word(), clock.outside(d.low), clock.outside(d.high))));
             }
         }
@@ -320,10 +325,10 @@ impl<'a> Dash<'a> {
 
     fn clock(&mut self, y: f32, beside: bool) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
-        let zone = self.on(Section::Clock, part::ZONE);
+        let second = self.s.has(Section::Second);
         let sky_h = if beside { self.sky_height() } else { 0.0 };
         let time = self.on(Section::Clock, part::TIME);
-        let h = f32::max(if time { 36.0 } else { 0.0 }, if zone { 31.0 } else { sky_h });
+        let h = f32::max(if time { 36.0 } else { 0.0 }, if second { 31.0 } else { sky_h });
         let now = &self.now.clock;
         let mut end = LEFT;
         if time && let Some(c) = &mut self.c {
@@ -338,43 +343,44 @@ impl<'a> Dash<'a> {
             if !t.half_first && !t.half.is_empty() {
                 end = half(c, end + 3.0);
             }
+            if let Some(town) = self.s.town.as_ref().filter(|t| !t.zone.is_empty()) {
+                self.hint(Area::new(LEFT, y + h - 36.0, end - LEFT, 36.0), format!("Time in {}", town.name));
+            }
         }
         if beside && let Some(c) = &self.c {
             let w = self.sky_width(c);
             self.sky(RIGHT - w, y + h - sky_h);
         }
-        if zone {
-            // smaller than the time of the PC, on the same line, with how far it is ahead
+        if self.c.is_some()
+            && let Some((town, t)) = self.second()
+        {
+            // smaller than the first clock, on the same line, with how far it is ahead
             let line = y + h - 5.0;
             let above = line - 16.0;
-            if let (Some(z), Some(t), true) = (&self.s.zone, &now.second, self.c.is_some()) {
-                let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
-                let (hours, half) = (r::hours(now.ahead), if t.half.is_empty() { 0.0 } else { width(&t.half, Regular, 8.0) + 2.0 });
-                let (long, apart) = (width(&t.digits, Medium, 14.0) + half, width(&hours, Regular, 10.0));
-                let city = self.fit(z.short(), 11.0, (RIGHT - end - 10.0 - apart - 6.0).min(100.0));
-                let name = width(&city, Regular, 11.0);
-                let degrees = self.there().map_or(String::new(), |w| now.outside(w.now));
-                let wide = width(&degrees, Regular, 11.0);
-                let place = self.there().and_then(|w| Some((w, there_place(end + 12.0, long, wide)?)));
-                let from = place.as_ref().map_or(RIGHT, |(_, (x, _))| x - 7.0) - long;
-                self.text(&city, city_place(from, name, apart), on_line(above, 11.0), 11.0, Regular, muted);
-                self.right(&hours, RIGHT, on_line(above, 10.0), 10.0, Regular, muted);
-                let (digits, small) = if t.half_first { (from + half, from) } else { (from, from + long - half + 2.0) };
-                self.text(&t.digits, digits, on_line(line, 14.0), 14.0, Medium, text);
-                self.text(&t.half, small, on_line(line, 8.0), 8.0, Regular, muted);
-                if let Some((w, (x, whole))) = place {
-                    let area = Area::new(x, line - 11.5, if whole { 16.0 + wide } else { 13.0 }, 13.0);
-                    if let Some(c) = &mut self.c {
-                        c.icon(w.sky.icon(), area.x, area.y, 13.0, muted);
-                    }
-                    if whole {
-                        self.text(&degrees, x + 16.0, on_line(line, 11.0), 11.0, Regular, muted);
-                    }
-                    self.hint(area.grow(3.0), format!("{} now: {}, {}", z.short(), w.sky.word(), now.outside(w.now)));
+            let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
+            let hours = if self.on(Section::Second, part::APART) { r::hours(now.ahead) } else { String::new() };
+            let half = if t.half.is_empty() { 0.0 } else { width(&t.half, Regular, 8.0) + 2.0 };
+            let (long, apart) = (width(&t.digits, Medium, 14.0) + half, if hours.is_empty() { 0.0 } else { width(&hours, Regular, 10.0) + 6.0 });
+            let city = self.fit(town.short(), 11.0, (RIGHT - end - 10.0 - apart).min(100.0));
+            let name = width(&city, Regular, 11.0);
+            let degrees = self.there().map_or(String::new(), |w| now.outside(w.now));
+            let wide = width(&degrees, Regular, 11.0);
+            let place = self.there().and_then(|w| Some((w, there_place(end + 12.0, long, wide)?)));
+            let from = place.as_ref().map_or(RIGHT, |(_, (x, _))| x - 7.0) - long;
+            self.text(&city, city_place(from, name, apart), on_line(above, 11.0), 11.0, Regular, muted);
+            self.right(&hours, RIGHT, on_line(above, 10.0), 10.0, Regular, muted);
+            let (digits, small) = if t.half_first { (from + half, from) } else { (from, from + long - half + 2.0) };
+            self.text(&t.digits, digits, on_line(line, 14.0), 14.0, Medium, text);
+            self.text(&t.half, small, on_line(line, 8.0), 8.0, Regular, muted);
+            if let Some((w, (x, whole))) = place {
+                let area = Area::new(x, line - 11.5, if whole { 16.0 + wide } else { 13.0 }, 13.0);
+                if let Some(c) = &mut self.c {
+                    c.icon(w.sky.icon(), area.x, area.y, 13.0, muted);
                 }
-            } else if self.s.zone.is_none() {
-                self.right("second time zone", RIGHT, on_line(above, 11.0), 11.0, Regular, muted);
-                self.right("choose a town", RIGHT, on_line(line, 11.0), 11.0, Regular, muted);
+                if whole {
+                    self.text(&degrees, x + 16.0, on_line(line, 11.0), 11.0, Regular, muted);
+                }
+                self.hint(area.grow(3.0), format!("{} now: {}, {}", town.short(), w.sky.word(), now.outside(w.now)));
             }
         }
         if !self.on(Section::Clock, part::DATE) {
@@ -397,12 +403,11 @@ impl<'a> Dash<'a> {
     }
 
     fn town(&self) -> String {
-        self.s.town.as_ref().map_or("choose a town".into(), |t| t.name.split(',').next().unwrap_or_default().to_string())
+        self.s.town.as_ref().map_or(String::new(), |t| t.short().to_string())
     }
 
     fn sky_height(&self) -> f32 {
-        let n = if self.on(Section::Weather, part::NOW) { 26.0 } else { 0.0 };
-        n + if self.on(Section::Weather, part::TOWN) { 14.3 } else { 0.0 }
+        if self.on(Section::Clock, part::SKY) { 40.3 } else { 0.0 }
     }
 
     fn degrees(&self) -> String {
@@ -410,35 +415,29 @@ impl<'a> Dash<'a> {
     }
 
     fn sky_width(&self, c: &Canvas) -> f32 {
-        let a = if self.on(Section::Weather, part::NOW) { 34.0 + c.width(&self.degrees(), Medium, 21.0) } else { 0.0 };
-        let b = if self.on(Section::Weather, part::TOWN) { c.width(&self.town(), Regular, 11.0) } else { 0.0 };
-        a.max(b)
+        (34.0 + c.width(&self.degrees(), Medium, 21.0)).max(c.width(&self.town(), Regular, 11.0))
     }
 
     /// Weather now and the town, at its left top corner.
     fn sky(&mut self, x: f32, mut y: f32) {
         let (text, muted) = (self.look.text, self.look.muted);
-        if self.on(Section::Weather, part::NOW) {
-            let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
-            let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
-            if let Some(c) = &mut self.c {
-                c.icon(icon, x, y, 26.0, text.alpha(dim));
-            }
-            let t = self.degrees();
-            self.text(&t, x + 34.0, text_top(y + 2.5, 21.0, 21.0), 21.0, Medium, text);
-            y += 26.0;
+        let icon = self.now.weather.as_ref().map_or(Icon::Cloud, |w| w.sky.icon());
+        let dim = if self.now.weather.is_some() { 1.0 } else { 0.35 };
+        if let Some(c) = &mut self.c {
+            c.icon(icon, x, y, 26.0, text.alpha(dim));
         }
-        if self.on(Section::Weather, part::TOWN) {
-            let town = self.fit(&self.town(), 11.0, 100.0);
-            self.text(&town, x, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
-        }
+        let t = self.degrees();
+        self.text(&t, x + 34.0, text_top(y + 2.5, 21.0, 21.0), 21.0, Medium, text);
+        y += 26.0;
+        let town = self.fit(&self.town(), 11.0, 100.0);
+        self.text(&town, x, text_top(y, 14.3, 11.0), 11.0, Regular, muted);
     }
 
     fn weather(&mut self, y: f32, now: bool, days: bool) -> f32 {
         let (text, muted) = (self.look.text, self.look.muted);
         let h = if days { 55.9 } else { self.sky_height() };
         // with the days beside it, "Now" stands above it as the weekdays do above theirs
-        let heading = days && self.on(Section::Weather, part::NOW);
+        let heading = days && now;
         if now {
             self.sky(LEFT, if heading { y + 15.6 } else { y + h - self.sky_height() });
         }
@@ -710,7 +709,7 @@ impl<'a> Dash<'a> {
             under += 24.0;
         }
         let bottom = bottom.max(under);
-        self.say(s, y, bottom, words);
+        self.say(Action::Section(s), y, bottom, words);
         bottom
     }
 
@@ -946,8 +945,8 @@ mod tests {
 
     #[test]
     fn the_city_is_above_its_time_until_it_is_too_long() {
-        assert_eq!(city_place(165.0, 27.0, 17.0), 165.0);
-        assert_eq!(city_place(165.0, 60.0, 17.0), 165.0, "up to the hours");
-        assert_eq!(city_place(165.0, 100.0, 17.0), 125.0, "then it grows to the left");
+        assert_eq!(city_place(165.0, 27.0, 23.0), 165.0);
+        assert_eq!(city_place(165.0, 60.0, 23.0), 165.0, "up to the hours");
+        assert_eq!(city_place(165.0, 100.0, 23.0), 125.0, "then it grows to the left");
     }
 }

@@ -35,14 +35,14 @@ pub enum Action {
     GetHelp,
     Suggest,
     CopyAddress,
-    TownBox,
-    FindTown,
-    Town(usize),
-    ZoneBox,
-    FindZone,
-    /// No second time zone any more.
-    NoZone,
-    Zone(usize),
+    /// The town of a clock: where it is typed, the search for it, and one that was found.
+    TownBox(Section),
+    FindTown(Section),
+    Town(Section, usize),
+    /// Back to the time of the PC.
+    NoTown,
+    /// The lines about a town, only read aloud.
+    TownInfo,
     /// The switch that keeps the app from sending anything.
     Hat,
     OnTop,

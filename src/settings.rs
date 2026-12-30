@@ -61,7 +61,8 @@ pub fn parse(text: &str) -> Settings {
     let mut hidden = Vec::new();
     // a damaged file must never take the hat off: only a clear "no" does
     let (mut on, mut off) = (false, false);
-    let mut spot = Spot::Unknown;
+    let mut spots = [Spot::Unknown; 2];
+    let mut old = Old::default();
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
         if line.starts_with('#') {
@@ -81,16 +82,15 @@ pub fn parse(text: &str) -> Settings {
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
             "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse::<i32>().ok()?.clamp(-FAR, FAR), y.parse::<i32>().ok()?.clamp(-FAR, FAR)))),
-            "town" => s.town = town(value),
-            "zone" => {
-                s.zone = pair(value)
-                    .map(|(id, city)| Zone { id: name(id), city: name(city), spot: Spot::Unknown })
-                    .filter(|z| !z.id.is_empty() && !z.city.is_empty())
-            }
-            "zone-place" if value == "none" => spot = Spot::Nowhere,
-            "zone-place" => {
-                spot = pair(value).and_then(|(lat, lon)| place(lat.parse().ok()?, lon.parse().ok()?)).map_or(Spot::Unknown, |(lat, lon)| Spot::At(lat, lon))
-            }
+            "first-clock" => s.town = town(value),
+            "second-clock" => s.second = town(value),
+            "first-clock-place" => spots[0] = spot(value),
+            // both had another name before 1.6.1
+            "second-clock-place" | "zone-place" => spots[1] = spot(value),
+            "town" => old.town = old_town(value),
+            "zone" => old.zone = town(value).filter(|t| !t.zone.is_empty()),
+            "hide.clock" => old.clock = Some(value.to_string()),
+            "hide.weather" => old.weather = Some(value.to_string()),
             _ => {
                 if let Some(section) = key.strip_prefix("colour.").and_then(Section::from_key) {
                     if let Some(c) = colour(value).filter(|_| section.is_hardware()) {
@@ -109,7 +109,12 @@ pub fn parse(text: &str) -> Settings {
         }
     }
     s.hat = on || !off;
-    s.zone.iter_mut().for_each(|z| z.spot = spot);
+    old.take_over(&mut s);
+    // a town without a zone is only kept for its place
+    let with =
+        |t: Option<Town>, spot| t.map(|t| if t.spot == Spot::Unknown { Town { spot, ..t } } else { t }).filter(|t| !t.zone.is_empty() || t.place().is_some());
+    s.town = with(s.town.take(), spots[0]);
+    s.second = with(s.second.take(), spots[1]).filter(|t| !t.zone.is_empty());
     for (section, value) in hidden {
         let mut v = Shown::default();
         for word in value.split_whitespace() {
@@ -142,15 +147,14 @@ pub fn write(s: &Settings) -> String {
     if let Some((x, y)) = s.place {
         line("place", &format!("{x}, {y}"));
     }
-    if let Some(v) = &s.town {
-        line("town", &format!("{:.1}, {:.1}, {}", v.lat, v.lon, v.name));
-    }
-    if let Some(z) = &s.zone {
-        line("zone", &format!("{}, {}", z.id, z.city));
-        match z.spot {
+    for section in [Section::Clock, Section::Second] {
+        let Some(town) = s.town(section) else { continue };
+        let key = section.key();
+        line(&key, &format!("{}, {}", town.zone, town.name));
+        match town.spot {
             Spot::Unknown => (),
-            Spot::Nowhere => line("zone-place", "none"),
-            Spot::At(lat, lon) => line("zone-place", &format!("{lat:.1}, {lon:.1}")),
+            Spot::Nowhere => line(&format!("{key}-place"), "none"),
+            Spot::At(lat, lon) => line(&format!("{key}-place"), &format!("{lat:.1}, {lon:.1}")),
         }
     }
     for (network, v) in &s.internet {
@@ -189,10 +193,23 @@ fn internet(v: &str) -> Option<Internet> {
     Some(speed)
 }
 
+/// "FLE Standard Time, Sofia, Bulgaria": the zone, then the name.
 fn town(v: &str) -> Option<Town> {
+    let (zone, town) = pair(v)?;
+    Some(Town { name: name(town), zone: name(zone), spot: Spot::Unknown }).filter(|t| !t.name.is_empty())
+}
+
+/// "51.5, -0.1, London, England": from before 1.6.1.
+fn old_town(v: &str) -> Option<Town> {
     let (lat, rest) = pair(v)?;
     let (lon, town) = pair(rest)?;
-    Town::new(&name(town), lat.parse().ok()?, lon.parse().ok()?)
+    let (lat, lon) = place(lat.parse().ok()?, lon.parse().ok()?)?;
+    Some(Town { name: name(town), zone: String::new(), spot: Spot::At(lat, lon) }).filter(|t| !t.name.is_empty())
+}
+
+fn spot(v: &str) -> Spot {
+    let at = || pair(v).and_then(|(lat, lon)| place(lat.parse().ok()?, lon.parse().ok()?));
+    if v == "none" { Spot::Nowhere } else { at().map_or(Spot::Unknown, |(lat, lon)| Spot::At(lat, lon)) }
 }
 
 /// Rounds a place on Earth, so the weather service never gets an exact location.
@@ -202,11 +219,42 @@ pub fn place(lat: f32, lon: f32) -> Option<(f32, f32)> {
     ok.then(|| (round(lat), round(lon)))
 }
 
-impl Town {
-    pub fn new(town: &str, lat: f32, lon: f32) -> Option<Town> {
-        let (lat, lon) = place(lat, lon)?;
-        let town = name(town);
-        (!town.is_empty()).then_some(Town { name: town, lat, lon })
+/// Before 1.6.1 the weather was a section of its own, with the town, and the second time zone a
+/// detail of the clock.
+#[derive(Default)]
+struct Old {
+    town: Option<Town>,
+    zone: Option<Town>,
+    /// What was hidden, in words.
+    clock: Option<String>,
+    weather: Option<String>,
+}
+
+impl Old {
+    /// Everything that was on the dashboard stays there, and nothing new goes online.
+    fn take_over(self, s: &mut Settings) {
+        if self.town.is_none() && self.zone.is_none() && self.clock.is_none() && self.weather.is_none() {
+            return;
+        }
+        let shows = |hidden: &Option<String>, word: &str, by_itself: bool| {
+            hidden.as_ref().map_or(by_itself, |all| !all.split_whitespace().any(|w| w == word || w == "all"))
+        };
+        let more = s.mode != Mode::Noob;
+        let weather = self.town.is_some();
+        let clock = [
+            shows(&self.clock, "time", true),
+            shows(&self.clock, "date", true),
+            weather && shows(&self.weather, "now", true),
+            weather && shows(&self.weather, "days", more),
+        ];
+        let bits = |all: &[bool]| all.iter().enumerate().filter(|(_, on)| !**on).fold(0, |v, (i, _)| v | 1 << i);
+        // all hidden is the same as off, and then it comes back as it starts
+        let off = !clock.contains(&true);
+        s.shown.insert(Section::Clock, Shown { off, hidden: if off { s.mode.hides(Section::Clock) } else { bits(&clock) } });
+        // the second time zone had weather only beside the first
+        let there = clock[2..].contains(&true) && shows(&self.clock, "there", true);
+        s.shown.insert(Section::Second, Shown { off: !shows(&self.clock, "zone", more), hidden: bits(&[there, true]) });
+        (s.town, s.second) = (self.town, self.zone);
     }
 }
 
@@ -227,8 +275,10 @@ mod tests {
     fn everything_survives_a_round_trip() {
         let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, ..Default::default() };
         s.place = Some((-1200, 35));
-        s.town = Town::new("Stoke-on-Trent, England", 53.0042, -2.1854);
-        s.zone = Some(Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::At(42.7, 23.3) });
+        s.town = Some(Town { name: "Stoke-on-Trent, England".into(), zone: "GMT Standard Time".into(), spot: Spot::At(53.0, -2.2) });
+        s.second = Some(Town { name: "София, България".into(), zone: "FLE Standard Time".into(), spot: Spot::Nowhere });
+        s.toggle_detail(Section::Clock, part::SKY);
+        s.toggle_detail(Section::Second, part::APART);
         s.custom.insert(Section::Drive('D'), Rgb(0x00ff7f));
         s.toggle_detail(Section::Cpu, part::GRAPH);
         s.toggle_section(Section::Drive('C'));
@@ -239,26 +289,64 @@ mod tests {
         s.set_internet(0x77, Internet::new([500, 50]));
         s.set_internet(0x78, Some(Internet { typed: [900, 900], seen: [940, 0] }));
         assert_eq!(parse(&write(&s)), s);
-        assert_eq!(s.town.unwrap().lat, 53.0);
+        // a town whose zone is still to be found
+        s.town.as_mut().unwrap().zone.clear();
+        assert_eq!(parse(&write(&s)), s);
     }
 
     #[test]
-    fn the_place_of_the_zone_is_kept_and_may_be_missing() {
-        let spot = |more: &str| parse(&format!("zone = FLE Standard Time, Sofia\n{more}")).zone.unwrap().spot;
-        assert_eq!(spot(""), Spot::Unknown, "from before there was one");
-        assert_eq!(spot("zone-place = 42.71, 23.32"), Spot::At(42.7, 23.3));
-        assert_eq!(spot("zone-place = none"), Spot::Nowhere);
-        assert_eq!((spot("zone-place = 99, 0"), spot("zone-place = x")), (Spot::Unknown, Spot::Unknown));
-        assert_eq!(parse("zone-place = 42.7, 23.3").zone, None);
+    fn the_place_of_a_town_is_kept_and_may_be_missing() {
+        let spot = |more: &str| parse(&format!("second-clock = FLE Standard Time, Sofia, Bulgaria\n{more}")).second.unwrap().spot;
+        assert_eq!(spot(""), Spot::Unknown);
+        assert_eq!(spot("second-clock-place = 42.71, 23.32"), Spot::At(42.7, 23.3));
+        assert_eq!(spot("second-clock-place = none"), Spot::Nowhere);
+        assert_eq!((spot("second-clock-place = 99, 0"), spot("second-clock-place = x")), (Spot::Unknown, Spot::Unknown));
+        assert_eq!(parse("second-clock-place = 42.7, 23.3").second, None);
+        // without a zone and without a place there is nothing to go by
+        assert_eq!((parse("first-clock = , London").town, parse("second-clock = , Sofia\nsecond-clock-place = 42.7, 23.3").second), (None, None));
+    }
+
+    #[test]
+    fn settings_from_before_two_clocks_are_taken_over() {
+        const BOTH: &str = "tinfoil-hat = no\ntown = 51.5, -0.1, London, England\nzone = FLE Standard Time, Sofia\nzone-place = 42.7, 23.3\n";
+        let ticks = |more: &str| {
+            let s = parse(&format!("{BOTH}{more}"));
+            assert_eq!(parse(&write(&s)), s, "{more}");
+            let on = |x, d| s.has(x) && s.has_detail(x, d);
+            let clock = [part::TIME, part::DATE, part::SKY, part::DAYS].map(|d| on(Section::Clock, d) as u8);
+            (clock, [s.has(Section::Second) as u8, on(Section::Second, part::THERE) as u8])
+        };
+        let s = parse(BOTH);
+        assert_eq!(s.town, Some(Town { name: "London, England".into(), zone: String::new(), spot: Spot::At(51.5, -0.1) }));
+        assert_eq!(s.second, Some(Town { name: "Sofia".into(), zone: "FLE Standard Time".into(), spot: Spot::At(42.7, 23.3) }));
+        assert_eq!(s.matching_mode(&[Section::Clock, Section::Second, Section::Cpu]), Some(Mode::Player));
+        for (more, want) in [
+            ("", ([1, 1, 1, 1], [1, 1])),
+            ("mode = Noob", ([1, 1, 1, 0], [0, 0])),
+            ("hide.weather = now", ([1, 1, 0, 1], [1, 1])),
+            ("hide.weather = town days", ([1, 1, 1, 0], [1, 1])),
+            ("hide.weather = all", ([1, 1, 0, 0], [1, 0])),
+            ("hide.weather = now town days", ([1, 1, 0, 0], [1, 0])),
+            ("hide.clock = there", ([1, 1, 1, 1], [1, 0])),
+            ("hide.clock = zone date", ([1, 0, 1, 1], [0, 0])),
+            ("hide.clock = all", ([0, 0, 1, 1], [0, 0])),
+            ("hide.clock = all\nhide.weather = all", ([0, 0, 0, 0], [0, 0])),
+        ] {
+            assert_eq!(ticks(more), want, "{more}");
+        }
+        // without a town for the weather nothing went online, and nothing does now
+        let s = parse("tinfoil-hat = no\nzone = FLE Standard Time, Sofia\nhide.clock = \nhide.weather = ");
+        assert!(s.has(Section::Second) && s.weather_town(Section::Second).is_none() && !s.has_detail(Section::Clock, part::SKY));
+        assert!(parse("tinfoil-hat = yes\ntown = 51.5, -0.1, London").weather_town(Section::Clock).is_none());
     }
 
     #[test]
     fn bad_lines_are_ignored() {
         let s = parse(
-            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\ninternet.zz = 1, 1\ninternet.1 = 0, 5\ninternet.2 = 5\ninternet.3 = 5, 5, 4294967296, 1\ninternet.4 = 9999999, 1\nvpn.x = A\nvpn.1 = \n\0",
+            "\u{feff}mode = Tryhard\nsize = 5000\nadapter = x, Wi-Fi\nmode\n= =\ntransparency = 9999\nplace = a, 1\ntown = 999, 0, X\nfirst-clock = X\nsecond-clock = , \ncolour.cpu = #12\ncolour.clock = #123456\nhide.cpu = nothing graph\nhide.drive-zz = all\ninternet.zz = 1, 1\ninternet.1 = 0, 5\ninternet.2 = 5\ninternet.3 = 5, 5, 4294967296, 1\ninternet.4 = 9999999, 1\nvpn.x = A\nvpn.1 = \n\0",
         );
         assert_eq!(s.mode, Mode::Tryhard);
-        assert_eq!((s.clear, s.place, s.town.clone()), (15, None, None));
+        assert_eq!((s.clear, s.place, s.town.clone(), s.second.clone()), (15, None, None, None));
         assert!(s.custom.is_empty() && s.internet.is_empty() && s.vpns.is_empty());
         assert_eq!((s.size, s.adapter.clone()), (200, None));
         assert!(!s.has_detail(Section::Cpu, part::GRAPH));
@@ -281,10 +369,10 @@ mod tests {
 
     #[test]
     fn a_file_saved_by_another_program_is_read_too() {
-        let wide: Vec<u8> = "\u{feff}town = 47.4, 8.5, Zürich".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let wide: Vec<u8> = "\u{feff}first-clock = W. Europe Standard Time, Zürich".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(parse(&decode(&wide)).town.unwrap().name, "Zürich");
         // the old Windows way of writing: one letter is lost, the rest is kept
-        let s = parse(&decode(b"mode = Tryhard\ntown = 47.4, 8.5, Z\xfcrich\non-top = yes"));
+        let s = parse(&decode(b"mode = Tryhard\nfirst-clock = W. Europe Standard Time, Z\xfcrich\non-top = yes"));
         assert!(s.on_top && s.mode == Mode::Tryhard && s.town.is_some());
     }
 }

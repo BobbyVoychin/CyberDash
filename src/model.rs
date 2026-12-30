@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Section {
+    /// The time in the user's town, or of the PC, with the date and the weather.
     Clock,
-    Weather,
+    /// The time in another town.
+    Second,
     Cpu,
     Ram,
     Gpu,
@@ -37,20 +39,20 @@ pub mod part {
     /// Last, because a network has none.
     pub const TEMPERATURE: u8 = 9;
 
-    // the clock and the weather have their own
+    // the clocks have their own
     pub const TIME: u8 = 0;
     pub const DATE: u8 = 1;
-    pub const ZONE: u8 = 2;
-    pub const THERE: u8 = 3;
-    pub const NOW: u8 = 0;
-    pub const TOWN: u8 = 1;
-    pub const DAYS: u8 = 2;
+    pub const SKY: u8 = 2;
+    pub const DAYS: u8 = 3;
+    // and the second one
+    pub const THERE: u8 = 0;
+    pub const APART: u8 = 1;
 }
 
 type Names = &'static [(&'static str, &'static str)];
 
-const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("zone", "Second time zone"), ("there", "Weather there")];
-const WEATHER: Names = &[("now", "Now"), ("town", "Town"), ("days", "Next 3 days")];
+const CLOCK: Names = &[("time", "Time"), ("date", "Date"), ("weather", "Weather"), ("days", "Next 3 days")];
+const SECOND_CLOCK: Names = &[("weather", "Weather"), ("apart", "Hours apart")];
 
 macro_rules! details {
     ($a:expr, $b:expr, $c:expr, $d:expr $(, $more:expr)*) => {
@@ -88,7 +90,7 @@ impl Section {
     pub fn details(self) -> Names {
         match self {
             Section::Clock => CLOCK,
-            Section::Weather => WEATHER,
+            Section::Second => SECOND_CLOCK,
             Section::Cpu => CPU,
             Section::Ram => RAM,
             Section::Gpu => GPU,
@@ -108,7 +110,7 @@ impl Section {
     pub fn title(self) -> String {
         match self {
             Section::Clock => "Clock".into(),
-            Section::Weather => "Weather".into(),
+            Section::Second => "Second clock".into(),
             Section::Cpu => "CPU".into(),
             Section::Ram => "RAM".into(),
             Section::Gpu => "GPU".into(),
@@ -124,6 +126,9 @@ impl Section {
             Section::Extra(l) => format!("other-drive-{}", l.to_ascii_lowercase()),
             Section::Adapter(id) => format!("adapter-{id:032x}"),
             Section::Net => "network".into(),
+            // "clock" alone was something else before 1.6.1
+            Section::Clock => "first-clock".into(),
+            Section::Second => "second-clock".into(),
             other => other.title().to_lowercase(),
         }
     }
@@ -142,13 +147,13 @@ impl Section {
         if let Some(rest) = key.strip_prefix("adapter-") {
             return u128::from_str_radix(rest, 16).ok().map(Section::Adapter);
         }
-        [Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu, Section::Net].into_iter().find(|s| s.key() == key)
+        [Section::Clock, Section::Second, Section::Cpu, Section::Ram, Section::Gpu, Section::Net].into_iter().find(|s| s.key() == key)
     }
 
     pub fn icon(self) -> Icon {
         match self {
             Section::Clock => Icon::Clock,
-            Section::Weather => Icon::Cloud,
+            Section::Second => Icon::Net,
             Section::Cpu => Icon::Cpu,
             Section::Ram => Icon::Ram,
             Section::Gpu => Icon::Gpu,
@@ -158,7 +163,7 @@ impl Section {
     }
 
     pub fn is_hardware(self) -> bool {
-        !matches!(self, Section::Clock | Section::Weather)
+        !matches!(self, Section::Clock | Section::Second)
     }
 
     /// Off until the user switches it on.
@@ -168,6 +173,11 @@ impl Section {
 
     pub fn is_net(self) -> bool {
         matches!(self, Section::Net | Section::Adapter(_))
+    }
+
+    /// This detail comes from the weather service.
+    pub fn is_weather(self, detail: u8) -> bool {
+        matches!((self, detail), (Section::Clock, part::SKY | part::DAYS) | (Section::Second, part::THERE))
     }
 
     pub fn letter(self) -> Option<char> {
@@ -204,7 +214,8 @@ impl Mode {
         [Icon::Noob, Icon::Player, Icon::Tryhard, Icon::Nightmare][self as usize]
     }
 
-    /// Details this mode leaves out, one bit each.
+    /// Details this mode leaves out, one bit each. No mode switches the weather on: it goes online,
+    /// so that is up to the user.
     pub fn hides(self, s: Section) -> u16 {
         use part::*;
         let bit = |b: u8| 1u16 << b;
@@ -212,9 +223,8 @@ impl Mode {
         // not every section has all of them
         s.all()
             & match (s, self) {
-                (Section::Clock, Mode::Noob) => bit(ZONE),
-                (Section::Weather, Mode::Noob) => bit(DAYS),
-                (Section::Clock | Section::Weather, _) => 0,
+                (Section::Clock, _) => bit(SKY) | bit(DAYS),
+                (Section::Second, _) => bit(THERE),
                 (_, Mode::Noob) => bit(GRAPH) | bit(TEMPERATURE) | bit(FIRST) | bit(SECOND) | second_line,
                 (_, Mode::Player) => bit(GRAPH) | second_line,
                 (_, Mode::Tryhard) => second_line,
@@ -247,7 +257,7 @@ const GREEN: Rgb = Rgb(0x2bff6a);
 pub fn spectrum(s: Section) -> Rgb {
     Rgb(match s {
         Section::Clock => 0xe9e6ff,
-        Section::Weather => 0xdfe6f5,
+        Section::Second => 0x8fb8ff,
         Section::Cpu => 0xf5a63c,
         Section::Ram => 0xc8d94a,
         Section::Gpu => 0x46dc6e,
@@ -326,42 +336,45 @@ pub struct Shown {
     pub hidden: u16,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+/// The one place a clock is set to. It gives both the time and the weather, so they never differ.
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Town {
+    /// As it was found, such as "Plovdiv, Bulgaria".
     pub name: String,
-    /// Rounded to one decimal, about 10 km.
-    pub lat: f32,
-    pub lon: f32,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct Zone {
-    /// City shown on the dashboard.
-    pub city: String,
-    /// The operating system's own name for the zone.
-    pub id: String,
+    /// The operating system's own name for its time zone. Empty for a town from before 1.6.1, until
+    /// that is looked up: then the clock has the time of the PC.
+    pub zone: String,
     pub spot: Spot,
 }
 
-/// A town to choose for the second time zone, with how far it is from UTC.
-pub type Choice = (Zone, String);
+/// A town to choose, with how far it is from UTC.
+pub type Choice = (Town, String);
 
-impl Zone {
+impl Town {
     /// "Plovdiv" of "Plovdiv, Bulgaria"
     pub fn short(&self) -> &str {
-        self.city.split(',').next().unwrap_or_default()
+        self.name.split(',').next().unwrap_or_default()
+    }
+
+    pub fn place(&self) -> Option<(f32, f32)> {
+        if let Spot::At(lat, lon) = self.spot { Some((lat, lon)) } else { None }
+    }
+
+    /// Its zone or its place still has to be looked up.
+    pub fn is_lost(&self) -> bool {
+        self.zone.is_empty() || self.spot == Spot::Unknown
     }
 }
 
-/// Where the city of the second time zone is, for its weather.
+/// Where a town is, for its weather.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Spot {
-    /// Not looked up yet.
+    /// Not looked up yet, for a city out of the list of the operating system.
     #[default]
     Unknown,
     /// Looked up, and no town that is certainly the one.
     Nowhere,
-    /// Rounded like that of a town.
+    /// Rounded to one decimal, about 10 km.
     At(f32, f32),
 }
 
@@ -435,8 +448,10 @@ pub struct Settings {
     /// 0 to 90 percent.
     pub clear: u8,
     pub on_top: bool,
+    /// Of the clock. Without one it has the time of the PC.
     pub town: Option<Town>,
-    pub zone: Option<Zone>,
+    /// Of the second clock, which is nothing without one.
+    pub second: Option<Town>,
     pub place: Option<(i32, i32)>,
     pub shown: BTreeMap<Section, Shown>,
 }
@@ -457,7 +472,7 @@ impl Default for Settings {
             clear: 15,
             on_top: false,
             town: None,
-            zone: None,
+            second: None,
             place: None,
             shown: BTreeMap::new(),
         }
@@ -473,13 +488,32 @@ impl Settings {
     /// The section is on and has something left in it.
     pub fn has(&self, s: Section) -> bool {
         let v = self.section(s);
-        !v.off && !Self::is_empty(s, v.hidden)
+        !v.off && !Self::is_empty(s, v.hidden) && (s != Section::Second || self.second.is_some())
     }
 
-    /// The weather of the second time zone is nothing without that zone.
+    /// The second clock always has its time, whatever is ticked.
     fn is_empty(s: Section, hidden: u16) -> bool {
-        let extra = if s == Section::Clock { 1 << part::THERE } else { 0 };
-        (hidden | extra) & s.all() == s.all()
+        s != Section::Second && hidden & s.all() == s.all()
+    }
+
+    /// The town of one of the two clocks.
+    pub fn town(&self, s: Section) -> Option<&Town> {
+        match s {
+            Section::Clock => self.town.as_ref(),
+            Section::Second => self.second.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Choosing a town for the second clock is asking to see it. The weather stays as it is ticked.
+    pub fn set_town(&mut self, s: Section, town: Option<Town>) {
+        if s == Section::Second {
+            let v = self.section(s);
+            self.shown.insert(s, Shown { off: town.is_none(), ..v });
+            self.second = town;
+        } else {
+            self.town = town;
+        }
     }
 
     pub fn has_detail(&self, s: Section, detail: u8) -> bool {
@@ -489,18 +523,13 @@ impl Settings {
     /// Left out by the tinfoil hat, whatever is ticked: what comes from the internet, and the
     /// last line of a network.
     pub fn is_blocked(&self, s: Section, detail: u8) -> bool {
-        self.hat && (s == Section::Weather || (s, detail) == (Section::Clock, part::THERE) || s.is_net() && matches!(detail, part::THIRD | part::FOURTH))
+        self.hat && (s.is_weather(detail) || s.is_net() && matches!(detail, part::THIRD | part::FOURTH))
     }
 
     /// Section and detail are both visible.
     pub fn shows(&self, s: Section, detail: u8) -> bool {
-        let alone = (s, detail) != (Section::Clock, part::THERE) || self.has_detail(s, part::ZONE);
-        self.has(s) && self.has_detail(s, detail) && alone && !self.is_blocked(s, detail)
-    }
-
-    /// A town is only looked for while the weather is on.
-    pub fn shows_town_box(&self) -> bool {
-        !self.hat && self.has(Section::Weather)
+        let known = !s.is_weather(detail) || self.town(s).is_some_and(|t| t.spot != Spot::Nowhere);
+        self.has(s) && self.has_detail(s, detail) && known && !self.is_blocked(s, detail)
     }
 
     pub fn count(&self, s: Section) -> usize {
@@ -526,26 +555,35 @@ impl Settings {
         self.shown.insert(s, v);
     }
 
-    /// Sections switched off as a whole stay off.
+    /// Sections switched off as a whole stay off. The second clock is as its own switch and ticks
+    /// say, and so is the weather, but where that is on, Noob leaves the next days out.
     pub fn set_mode(&mut self, mode: Mode, sections: &[Section]) {
         let mut all: Vec<Section> = sections.to_vec();
         all.extend(self.shown.keys());
         for s in all {
-            let off = self.section(s).off;
+            let Shown { off, hidden } = self.section(s);
+            let weather = 1 << part::SKY | 1 << part::DAYS;
+            let hidden = match s {
+                Section::Second => hidden,
+                Section::Clock if hidden & weather == weather => weather,
+                Section::Clock if mode == Mode::Noob => 1 << part::DAYS,
+                Section::Clock => 0,
+                _ => mode.hides(s),
+            };
             // an extra that is off is not kept in the settings
             if !(off && s.is_extra()) {
-                self.shown.insert(s, Shown { off, hidden: mode.hides(s) });
+                self.shown.insert(s, Shown { off, hidden });
             }
         }
         self.shown.retain(|s, v| !(v.off && s.is_extra()));
         self.mode = mode;
     }
 
-    /// The mode the ticked details match, or nothing for the user's own mix.
+    /// The mode the ticked details of the hardware match, or nothing for the user's own mix.
     pub fn matching_mode(&self, sections: &[Section]) -> Option<Mode> {
         Mode::ALL.into_iter().find(|m| {
             // an extra that is off says nothing about the mode
-            sections.iter().filter(|s| !s.is_extra() || self.has(**s)).all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() == 0)
+            sections.iter().filter(|s| s.is_hardware() && (!s.is_extra() || self.has(**s))).all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() == 0)
         })
     }
 
@@ -620,22 +658,18 @@ impl Settings {
         self.vpns != before
     }
 
-    /// Anything on the internet that is allowed right now.
-    pub fn wants_weather(&self) -> bool {
-        !self.hat && self.has(Section::Weather) && self.town.is_some()
-    }
-    /// The second time zone, when its weather is shown. Without a town for the weather nothing is
-    /// asked for the zone either, so adding a time zone alone never goes online.
-    pub fn zone_with_weather(&self) -> Option<&Zone> {
-        self.zone.as_ref().filter(|_| self.wants_weather() && self.shows(Section::Clock, part::THERE))
+    /// The town of a clock, when its weather is shown. Only then anything is asked for it.
+    pub fn weather_town(&self, s: Section) -> Option<&Town> {
+        self.town(s).filter(|_| (0..s.details().len() as u8).any(|d| s.is_weather(d) && self.shows(s, d)))
     }
 
-    /// Keeps where the city of the second time zone is. True when that is new.
-    pub fn place_zone(&mut self, found: Option<&Zone>) -> bool {
-        let (Some(z), Some(found)) = (&mut self.zone, found) else { return false };
-        let new = z.spot == Spot::Unknown && found.spot != Spot::Unknown && (&z.id, &z.city) == (&found.id, &found.city);
+    /// Keeps what was looked up for a town. True when that is new.
+    pub fn complete_town(&mut self, s: Section, found: Option<&Town>) -> bool {
+        let town = if s == Section::Second { &mut self.second } else { &mut self.town };
+        let (Some(t), Some(found)) = (town, found) else { return false };
+        let new = t.is_lost() && t.name == found.name && (t.zone.is_empty() || t.zone == found.zone) && t != found;
         if new {
-            z.spot = found.spot;
+            *t = found.clone();
         }
         new
     }
@@ -650,7 +684,19 @@ mod tests {
     use super::*;
 
     const ALL: [Section; 8] =
-        [Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu, Section::Drive('C'), Section::Drive('D'), Section::Net];
+        [Section::Clock, Section::Second, Section::Cpu, Section::Ram, Section::Gpu, Section::Drive('C'), Section::Drive('D'), Section::Net];
+
+    fn town(name: &str, zone: &str, spot: Spot) -> Option<Town> {
+        Some(Town { name: name.into(), zone: zone.into(), spot })
+    }
+
+    /// Both clocks with a town, and all their weather ticked.
+    fn two_clocks() -> Settings {
+        let mut s = Settings { town: town("London, England", "GMT Standard Time", Spot::At(51.5, -0.1)), ..Default::default() };
+        s.set_town(Section::Second, town("Sofia, Bulgaria", "FLE Standard Time", Spot::At(42.7, 23.3)));
+        [(Section::Clock, part::SKY), (Section::Clock, part::DAYS), (Section::Second, part::THERE)].iter().for_each(|(x, d)| s.toggle_detail(*x, *d));
+        s
+    }
 
     #[test]
     fn the_internet_speed_is_only_corrected_upwards() {
@@ -775,26 +821,46 @@ mod tests {
 
     #[test]
     fn nothing_goes_online_until_the_user_asks() {
-        let s = Settings::default();
-        assert!(!s.wants_weather() && !s.wants_public_ip());
+        let mut s = Settings::default();
+        let quiet = |s: &Settings| s.weather_town(Section::Clock).is_none() && s.weather_town(Section::Second).is_none() && !s.wants_public_ip();
+        assert!(quiet(&s));
+        // a town alone does not switch the weather on, and neither does a mode
+        let some = two_clocks();
+        s.set_town(Section::Clock, some.town.clone());
+        s.set_town(Section::Second, some.second.clone());
+        for mode in [Mode::Noob, Mode::Player, Mode::Tryhard] {
+            s.set_mode(mode, &ALL);
+            assert!(quiet(&s) && s.has(Section::Second), "{mode:?}");
+            assert_eq!(s.matching_mode(&ALL), Some(mode));
+        }
     }
 
     #[test]
     fn with_a_tinfoil_hat_nothing_wants_the_internet() {
-        let mut s = Settings { town: Town::new("Sofia", 42.7, 23.3), ..Default::default() };
+        let mut s = two_clocks();
         s.set_mode(Mode::Nightmare, &ALL);
         let before = s.clone();
-        assert!(s.wants_weather() && s.wants_public_ip());
+        assert!(s.weather_town(Section::Clock).is_some() && s.weather_town(Section::Second).is_some() && s.wants_public_ip());
         s.hat = true;
         for mode in Mode::ALL {
             let mut s = s.clone();
             s.set_mode(mode, &ALL);
             s.toggle_section(Section::Adapter(7));
-            assert!(!s.wants_weather() && !s.wants_public_ip(), "{mode:?}");
-            assert_eq!(s.count(Section::Weather), 0);
+            for clock in [Section::Clock, Section::Second] {
+                assert!(s.weather_town(clock).is_none(), "{mode:?}");
+                assert!((0..4).all(|d| !clock.is_weather(d) || !s.shows(clock, d) && s.is_blocked(clock, d)));
+                // the clocks themselves go on, each in its own town
+                assert!(s.has(clock) && s.town(clock).is_some_and(|t| !t.zone.is_empty()));
+            }
+            assert!(!s.wants_public_ip() && s.shows(Section::Clock, part::TIME) && s.shows(Section::Second, part::APART));
             for net in [Section::Net, Section::Adapter(7)] {
                 assert!(!s.shows(net, part::THIRD) && !s.shows(net, part::FOURTH), "{mode:?}");
             }
+            // ticking or choosing something does not open a way out
+            s.toggle_detail(Section::Clock, part::SKY);
+            s.toggle_detail(Section::Clock, part::DAYS);
+            s.set_town(Section::Second, town("Riga", "FLE Standard Time", Spot::Unknown));
+            assert!(s.weather_town(Section::Clock).is_none() && s.weather_town(Section::Second).is_none());
         }
         assert_eq!(s.matching_mode(&ALL), Some(Mode::Nightmare), "the mode stays");
         assert_eq!(s.count(Section::Net), 7);
@@ -803,38 +869,64 @@ mod tests {
     }
 
     #[test]
-    fn the_weather_of_the_zone_needs_the_zone_and_the_weather() {
-        let zone = Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown };
-        let on = Settings { town: Town::new("London", 51.5, -0.1), zone: Some(zone.clone()), ..Default::default() };
-        assert_eq!(on.zone_with_weather(), Some(&zone));
-        let off = |change: &dyn Fn(&mut Settings)| {
+    fn each_clock_has_its_own_weather() {
+        let on = two_clocks();
+        let wants = |change: &dyn Fn(&mut Settings)| {
             let mut s = on.clone();
             change(&mut s);
-            s.zone_with_weather().is_none()
+            [Section::Clock, Section::Second].map(|c| s.weather_town(c).is_some())
         };
-        assert!(off(&|s| s.town = None), "adding a time zone alone never goes online");
-        assert!(off(&|s| s.hat = true));
-        assert!(off(&|s| s.toggle_section(Section::Weather)));
-        assert!(off(&|s| s.toggle_section(Section::Clock)));
-        assert!(off(&|s| s.toggle_detail(Section::Clock, part::ZONE)));
-        assert!(off(&|s| s.toggle_detail(Section::Clock, part::THERE)));
-        assert!(off(&|s| s.set_mode(Mode::Noob, &ALL)));
-        // the clock is empty without its own three
-        let mut s = on.clone();
-        [part::TIME, part::DATE, part::ZONE].iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
-        assert!(!s.has(Section::Clock) && s.count(Section::Clock) == 0);
-        s.toggle_section(Section::Clock);
-        assert_eq!(s.count(Section::Clock), 4, "everything back");
+        assert_eq!(wants(&|_| ()), [true, true]);
+        assert_eq!(wants(&|s| s.town = None), [false, true], "the second does not need the first");
+        assert_eq!(wants(&|s| s.toggle_section(Section::Clock)), [false, true]);
+        assert_eq!(wants(&|s| s.second = None), [true, false]);
+        assert_eq!(wants(&|s| s.toggle_section(Section::Second)), [true, false]);
+        assert_eq!(wants(&|s| s.toggle_detail(Section::Second, part::THERE)), [true, false]);
+        assert_eq!(wants(&|s| s.toggle_detail(Section::Clock, part::SKY)), [true, true], "the next days are weather too");
+        assert_eq!(wants(&|s| [part::SKY, part::DAYS].iter().for_each(|d| s.toggle_detail(Section::Clock, *d))), [false, true]);
+        assert_eq!(wants(&|s| s.town.as_mut().unwrap().spot = Spot::Nowhere), [false, true]);
+        assert_eq!(wants(&|s| s.town.as_mut().unwrap().spot = Spot::Unknown), [true, true], "to look it up");
     }
 
     #[test]
-    fn only_the_zone_that_was_looked_up_is_placed() {
-        let zone = |city: &str, spot| Zone { id: "FLE Standard Time".into(), city: city.into(), spot };
-        let mut s = Settings { zone: Some(zone("Sofia", Spot::Unknown)), ..Default::default() };
-        assert!(!s.place_zone(None) && !s.place_zone(Some(&zone("Riga", Spot::At(56.9, 24.1)))), "changed in the meantime");
-        assert!(s.place_zone(Some(&zone("Sofia", Spot::At(42.7, 23.3)))));
-        assert!(!s.place_zone(Some(&zone("Sofia", Spot::Nowhere))), "once is enough");
-        assert_eq!(s.zone.unwrap().spot, Spot::At(42.7, 23.3));
+    fn modes_leave_the_second_clock_alone_and_noob_shows_no_next_days() {
+        let mut s = two_clocks();
+        s.toggle_detail(Section::Second, part::APART);
+        let second = s.section(Section::Second);
+        for (mode, days) in [(Mode::Noob, false), (Mode::Player, true), (Mode::Nightmare, true)] {
+            s.set_mode(mode, &ALL);
+            assert_eq!((s.shows(Section::Clock, part::SKY), s.shows(Section::Clock, part::DAYS)), (true, days), "{mode:?}");
+            assert_eq!((s.section(Section::Second), s.matching_mode(&ALL)), (second, Some(mode)));
+        }
+    }
+
+    #[test]
+    fn the_second_clock_needs_a_town_and_keeps_it_while_off() {
+        let mut s = Settings::default();
+        assert!(!s.has(Section::Second));
+        s.set_town(Section::Second, two_clocks().second);
+        assert!(s.has(Section::Second));
+        s.toggle_section(Section::Second);
+        assert!(!s.has(Section::Second) && s.second.is_some());
+        s.toggle_section(Section::Second);
+        // nothing ticked is still a clock
+        s.toggle_detail(Section::Second, part::APART);
+        assert!(s.has(Section::Second) && s.count(Section::Second) == 0);
+    }
+
+    #[test]
+    fn only_the_town_that_was_looked_up_is_completed() {
+        let mut s = Settings { second: town("Sofia", "FLE Standard Time", Spot::Unknown), ..Default::default() };
+        let at = Spot::At(42.7, 23.3);
+        let mut give = |found: Option<Town>| s.complete_town(Section::Second, found.as_ref());
+        assert!(!give(None) && !give(town("Riga", "FLE Standard Time", at)), "changed in the meantime");
+        assert!(give(town("Sofia", "FLE Standard Time", at)));
+        assert!(!give(town("Sofia", "FLE Standard Time", Spot::Nowhere)), "once is enough");
+        // one from before 1.6.1 has a place and no zone
+        s.town = town("London, England", "", Spot::At(51.5, -0.1));
+        assert!(!s.complete_town(Section::Clock, s.town.clone().as_ref()), "nothing found");
+        assert!(s.complete_town(Section::Clock, town("London, England", "GMT Standard Time", Spot::At(51.5, -0.1)).as_ref()));
+        assert_eq!((s.town.unwrap().zone.as_str(), s.second.unwrap().spot), ("GMT Standard Time", at));
     }
 
     #[test]

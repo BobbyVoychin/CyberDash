@@ -29,7 +29,7 @@ Installed only with the box for the CPU temperature ticked, unchanged and as sep
 
 Their source is installed beside them, in `PawnIO-source.zip`. `installer/fetch.ps1` says which exact versions it holds.
 
-Weather and town names: [Open-Meteo](https://open-meteo.com), CC BY 4.0. Nothing of it is part of the app; it is asked for only after a town is chosen.
+Weather and town names: [Open-Meteo](https://open-meteo.com), CC BY 4.0. Nothing of it is part of the app; it is asked only when you search for a town or tick its weather.
 
 No code was copied from other dashboards.
 

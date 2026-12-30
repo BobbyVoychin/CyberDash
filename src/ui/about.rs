@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn copied_details_hold_nothing_private() {
         let d = super::details("Windows 11 Pro 26H2, 64-bit");
-        assert_eq!(d, "CyberDash 1.6.0 (64-bit)\r\n30 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
+        assert_eq!(d, "CyberDash 1.6.1 (64-bit)\r\n30 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
     }
 
     #[test]
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(
             m,
             "mailto:cyberdash@voychin.pro?subject=CyberDash%3A%20an%20idea&body=What%20would%20you%20like%20CyberDash%20to%20do%3F%0D%0A%0D%0A%0D%0A%0D%0A\
-             CyberDash%201.6.0%2C%20Windows%2011%20Pro%2026H2%2C%2064-bit%2C%20Player%20mode"
+             CyberDash%201.6.1%2C%20Windows%2011%20Pro%2026H2%2C%2064-bit%2C%20Player%20mode"
         );
         assert!(super::mail(false, "", "").contains("I%20need%20help"));
     }

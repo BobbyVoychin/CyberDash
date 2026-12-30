@@ -7,15 +7,17 @@
 use crate::json::Json;
 use crate::model::{Internet, SIZES, Spot};
 use crate::settings;
-use crate::weather::{read_hours, read_places, read_public_ip, read_spot, read_towns, read_weather};
+use crate::weather::{language, read_hours, read_public_ip, read_spot, read_towns, read_weather};
 use std::time::Instant;
 
 const FORECAST: &str = r#"{"current":{"temperature_2m":5.6,"weather_code":3,"is_day":0},"daily":{"time":["2026-12-30","2026-12-31","2027-01-01","2027-01-02"],"weather_code":[3,61,2,0],"temperature_2m_max":[7,8.2,7.4,5],"temperature_2m_min":[3,4,1.6,-0.4]}}"#;
 const TOWNS: &str = r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"България","admin1":"\u0421\ud83d\ude00","feature_code":"PPLC","timezone":"Europe/Sofia"}],"utc_offset_seconds":7200}"#;
 const ADDRESS: &str = "fl=1\nh=1.1.1.1\nip=203.0.113.24\nts=1.5\n";
-const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\ntown = 47.4, 8.5, Zürich\nzone = FLE Standard Time, Sofia\nzone-place = 42.7, 23.3\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\n";
+const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\nfirst-clock = W. Europe Standard Time, Zürich\nfirst-clock-place = 47.4, 8.5\nsecond-clock = FLE Standard Time, Sofia\nsecond-clock-place = 42.7, 23.3\nhide.second-clock = weather\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\n";
 const RELEASE: &str = r#"{"url":"https://example.com","tag_name":"v1.7.0","draft":false,"assets":[{"name":"a.exe","size":1}],"body":"a\r\nb"}"#;
-const SAMPLES: [&str; 5] = [FORECAST, TOWNS, ADDRESS, SETTINGS, RELEASE];
+/// As written before 1.6.1.
+const OLD: &str = "tinfoil-hat = no\nmode = Noob\ntown = 47.4, 8.5, Zürich\nzone = FLE Standard Time, Sofia\nzone-place = 42.7, 23.3\nhide.clock = there\nhide.weather = now days\n";
+const SAMPLES: [&str; 6] = [FORECAST, TOWNS, ADDRESS, SETTINGS, RELEASE, OLD];
 /// Pieces that readers tend to trip over.
 const ODD: [&str; 26] = [
     "",
@@ -86,12 +88,10 @@ fn read_all(text: &str) {
         assert!((-100.0..=70.0).contains(&w.now) && w.days.len() <= 3);
         assert!(w.days.iter().all(|d| d.weekday < 7 && d.high.is_finite() && d.low.is_finite()));
     }
-    for t in read_towns(text, "Sofia").unwrap_or_default() {
-        assert!(t.lat.abs() <= 90.0 && t.lon.abs() <= 180.0 && is_plain(&t.name), "{t:?}");
+    for f in read_towns(text, "Sofia, ", |w| Some(w.to_string())).unwrap_or_default() {
+        assert!(is_plain(&f.town.name) && f.town.place().is_some_and(|(lat, lon)| lat.abs() <= 90.0 && lon.abs() <= 180.0), "{f:?}");
     }
-    for p in read_places(text, "Sofia, ", |w| Some(w.to_string())).unwrap_or_default() {
-        assert!(is_plain(&p.zone.city) && matches!(p.zone.spot, Spot::At(lat, lon) if lat.abs() <= 90.0 && lon.abs() <= 180.0));
-    }
+    assert!(language(text, &["bg".into()]).len() == 2);
     _ = read_hours(text);
     if let Some(Spot::At(lat, lon)) = read_spot(text, "Sofia", |_| true) {
         assert!(lat.abs() <= 90.0 && lon.abs() <= 180.0);
@@ -103,7 +103,7 @@ fn read_all(text: &str) {
     let s = settings::parse(text);
     assert!(SIZES.contains(&s.size) && s.clear <= 90 && s.internet.len() <= Internet::NETWORKS);
     assert!(s.internet.values().all(|v| v.speed().iter().all(|n| (1..=Internet::MOST).contains(n))));
-    assert!(s.town.iter().all(|t| is_plain(&t.name)) && s.zone.iter().all(|z| is_plain(&z.city) && is_plain(&z.id)));
+    assert!(s.town.iter().chain(&s.second).all(|t| is_plain(&t.name) && (t.zone.is_empty() || is_plain(&t.zone))));
     assert!(s.adapter.iter().all(|a| is_plain(&a.1)) && s.vpns.values().all(|v| is_plain(v)) && s.vpns.len() <= Internet::NETWORKS);
     // what was understood is written and read back the same
     assert_eq!(settings::parse(&settings::write(&s)), s);
@@ -117,7 +117,7 @@ fn is_plain(name: &str) -> bool {
 fn spoiled_answers_and_settings_do_no_harm() {
     let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
     for i in 0..40_000 {
-        read_all(&dice.spoil(SAMPLES[i % 5]));
+        read_all(&dice.spoil(SAMPLES[i % 6]));
     }
 }
 

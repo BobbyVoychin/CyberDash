@@ -3,7 +3,7 @@
 
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
-use crate::model::{Choice, Spot, Zone};
+use crate::model::{Choice, Section, Settings, Spot, Town};
 use crate::readings::{Clock, Time};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
@@ -15,6 +15,7 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Time::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, s, w};
@@ -101,31 +102,60 @@ pub fn utc(minutes: i32) -> String {
     format!("UTC{}", crate::readings::hours(minutes).trim_end_matches('h'))
 }
 
-/// Tells the time here and in one other zone. Summer time comes from Windows.
+/// Tells the time in the zones of the two clocks. Summer time comes from Windows.
 #[derive(Default)]
-pub struct Clocks {
-    id: String,
-    zone: Option<DYNAMIC_TIME_ZONE_INFORMATION>,
-}
+pub struct Clocks([(String, Option<DYNAMIC_TIME_ZONE_INFORMATION>); 2]);
+
+/// The two clocks, in the order of their readings.
+pub const CLOCKS: [Section; 2] = [Section::Clock, Section::Second];
 
 impl Clocks {
-    pub fn read(&mut self, zone: Option<&str>) -> Clock {
-        if self.id != zone.unwrap_or_default() {
-            self.id = zone.unwrap_or_default().to_string();
-            self.zone = time_zones().find(|z| text(&z.TimeZoneKeyName) == self.id);
+    pub fn of(&mut self, s: &Settings) -> Clock {
+        self.read(CLOCKS.map(|c| s.town(c).map(|t| t.zone.as_str())))
+    }
+
+    /// The first clock has the time of the PC without a zone, or when Windows does not know it.
+    pub fn read(&mut self, zones: [Option<&str>; 2]) -> Clock {
+        for ((id, zone), want) in self.0.iter_mut().zip(zones) {
+            if id != want.unwrap_or_default() {
+                *id = want.unwrap_or_default().to_string();
+                *zone = time_zones().find(|z| text(&z.TimeZoneKeyName) == *id);
+            }
         }
-        let now = unsafe { GetLocalTime() };
         let utc = unsafe { GetSystemTime() };
-        let there = self.zone.as_ref().and_then(|z| local(Some(z), &utc));
-        let ahead = there.zip(local(None, &utc)).map_or(0, |(there, here)| minutes(&there) - minutes(&here));
-        let second = there.map(|t| write_time(USER, &t));
+        let [first, second] = [0, 1].map(|i| self.0[i].1.as_ref().and_then(|z| local(Some(z), &utc)));
+        let now = first.or_else(|| local(None, &utc)).unwrap_or_else(|| unsafe { GetLocalTime() });
+        let ahead = second.map_or(0, |there| minutes(&there) - minutes(&now));
+        let from_utc = [Some(now), second].map(|t| t.map_or(0, |t| minutes(&t) - minutes(&utc)));
+        let second = second.map(|t| write_time(USER, &t));
         let (date, weekday) = write_date(USER, &now);
         // Windows starts its list with Monday
         let days = std::array::from_fn(|i| regional(USER, LOCALE_SABBREVDAYNAME1 + (i as u32 + 6) % 7));
         // 1 is the American way of measuring
         let fahrenheit = regional(USER, LOCALE_IMEASURE) == "1";
-        Clock { time: write_time(USER, &now), date, weekday, second, ahead, days, fahrenheit }
+        Clock { time: write_time(USER, &now), date, weekday, second, ahead, from_utc, days, fahrenheit }
     }
+}
+
+/// The languages the PC is used with, such as "bg": of the keyboard in use now, then of all
+/// keyboards, then of Windows itself. They stay on this PC.
+pub fn languages() -> Vec<String> {
+    let mut all = Vec::new();
+    unsafe {
+        let mut keyboards = [HKL::default(); 32];
+        let n = GetKeyboardLayoutList(Some(&mut keyboards)).clamp(0, 32) as usize;
+        let ids = [GetKeyboardLayout(0)].into_iter().chain(keyboards[..n].iter().copied()).map(|k| k.0 as u32 & 0xffff);
+        for id in ids.chain([GetUserDefaultUILanguage() as u32]) {
+            let mut name = [0u16; 85];
+            LCIDToLocaleName(id, Some(&mut name), 0);
+            let name = text(&name);
+            let short = name.split('-').next().unwrap_or_default().to_string();
+            if !short.is_empty() && !all.contains(&short) {
+                all.push(short);
+            }
+        }
+    }
+    all
 }
 
 /// Every city Windows names in its list of time zones, plus a few big ones it leaves out.
@@ -144,7 +174,7 @@ pub fn cities() -> Vec<Choice> {
         }
         let shown = text(&shown);
         let from = utc(ahead(&z).unwrap_or_default());
-        let new = |c: &str| (Zone { city: c.into(), id: id.clone(), spot: Spot::Unknown }, from.clone());
+        let new = |c: &str| (Town { name: c.into(), zone: id.clone(), spot: Spot::Unknown }, from.clone());
         let names = shown.split_once(") ").map_or(shown.as_str(), |p| p.1);
         all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(new));
         let more: &[&str] = match id.as_str() {
@@ -165,7 +195,7 @@ pub fn cities() -> Vec<Choice> {
         };
         all.extend(more.iter().filter(|c| !names.contains(**c)).map(|c| new(c)));
     }
-    all.sort_by(|a, b| a.0.city.cmp(&b.0.city));
+    all.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     all.dedup();
     all
 }
@@ -222,8 +252,8 @@ pub fn find_cities(all: &[Choice], typed: &str) -> Vec<Choice> {
     if typed.is_empty() {
         return Vec::new();
     }
-    let starts = |z: &&Choice| z.0.city.to_lowercase().starts_with(&typed);
-    let holds = |z: &&Choice| !starts(z) && z.0.city.to_lowercase().contains(&typed);
+    let starts = |z: &&Choice| z.0.name.to_lowercase().starts_with(&typed);
+    let holds = |z: &&Choice| !starts(z) && z.0.name.to_lowercase().contains(&typed);
     all.iter().filter(starts).chain(all.iter().filter(holds)).take(5).cloned().collect()
 }
 
@@ -366,10 +396,10 @@ mod tests {
     fn windows_knows_the_time_in_sofia() {
         let all = cities();
         let found = find_cities(&all, "sof");
-        assert_eq!(found[0].0.city, "Sofia");
+        assert_eq!(found[0].0.name, "Sofia");
         let mut c = Clocks::default();
-        let sofia = c.read(Some(&found[0].0.id)).second.unwrap();
-        let london = c.read(Some("GMT Standard Time")).second.unwrap();
+        let both = c.read([Some("GMT Standard Time"), Some(&found[0].0.zone)]);
+        let (london, sofia) = (both.time.clone(), both.second.clone().unwrap());
         // both change to summer time on the same day, so it is always two hours
         let minutes = |t: Time| {
             let all: Vec<i32> = t.digits.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
@@ -378,12 +408,22 @@ mod tests {
         // with a 12-hour clock the difference can look 12 hours off
         let gap = (minutes(sofia) - minutes(london)).rem_euclid(720);
         assert!((119..=121).contains(&gap), "{gap}");
-        assert_eq!(c.read(Some("no such zone")).second, None);
-        assert_eq!(c.read(Some("no such zone")).ahead, 0);
+        // apart is counted between the two clocks, not from the PC
+        assert_eq!((both.ahead, both.from_utc[1] - both.from_utc[0]), (120, 120));
+        assert_eq!(c.read([Some("Tokyo Standard Time"), Some("India Standard Time")]).ahead, -210);
+        // without a zone, or with one Windows does not know, the first clock is that of the PC
+        let utc = unsafe { GetSystemTime() };
+        let pc = super::minutes(&local(None, &utc).unwrap()) - super::minutes(&utc);
+        for zone in [None, Some(""), Some("no such zone")] {
+            let none = c.read([zone, zone]);
+            assert_eq!((none.second, none.ahead, none.from_utc), (None, 0, [pc, 0]));
+        }
         let gap = |a: &str, b: &str| ahead_of_utc(a).unwrap() - ahead_of_utc(b).unwrap();
         assert_eq!(gap("FLE Standard Time", "GMT Standard Time"), 120);
         assert_eq!((ahead_of_utc("India Standard Time"), ahead_of_utc("Tokyo Standard Time"), ahead_of_utc("no such zone")), (Some(330), Some(540), None));
-        assert_eq!(c.read(Some("Tokyo Standard Time")).ahead - c.read(Some("India Standard Time")).ahead, 210);
+        // the date is that of the town, which can be a day ahead
+        let [west, east] = ["Dateline Standard Time", "Line Islands Standard Time"].map(|z| c.read([Some(z), None]));
+        assert!(west.date != east.date && west.weekday != east.weekday, "26 hours apart");
         for (world, id) in [("Europe/Sofia", "FLE Standard Time"), ("Europe/London", "GMT Standard Time"), ("America/New_York", "Eastern Standard Time")] {
             assert!(is_same_zone(world, id) && !is_same_zone(world, "Tokyo Standard Time"), "{world}");
         }
@@ -405,6 +445,12 @@ mod tests {
             assert_eq!((write_time(locale, &at).text().as_str(), day.as_str()), (time, weekday));
             assert!(d == date || d.contains("2026"), "{d}");
         }
+    }
+
+    #[test]
+    fn the_pc_is_used_with_some_language() {
+        let all = languages();
+        assert!(!all.is_empty() && all.iter().all(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase())), "{all:?}");
     }
 
     #[test]

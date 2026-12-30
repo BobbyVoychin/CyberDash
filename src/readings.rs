@@ -397,8 +397,10 @@ pub struct Clock {
     pub date: String,
     pub weekday: String,
     pub second: Option<Time>,
-    /// How many minutes the second time zone is ahead of the PC.
+    /// How many minutes the second clock is ahead of the first.
     pub ahead: i32,
+    /// And both of UTC.
+    pub from_utc: [i32; 2],
     /// Short names of the days in the language of the PC, Sunday first.
     pub days: [String; 7],
     pub fahrenheit: bool,
@@ -462,10 +464,12 @@ impl Clock {
 pub struct Readings {
     pub clock: Clock,
     pub weather: Option<Weather>,
-    /// In the city of the second time zone.
+    /// In the town of the second clock.
     pub there: Option<Weather>,
-    /// The second time zone with its place, just looked up.
-    pub placed: Option<crate::model::Zone>,
+    /// The towns the clocks and the weather were read for.
+    pub towns: [Option<crate::model::Town>; 2],
+    /// The towns of the two clocks, just looked up.
+    pub completed: [Option<crate::model::Town>; 2],
     pub cpu: Cpu,
     pub ram: Ram,
     pub gpu: Gpu,
@@ -479,9 +483,26 @@ pub struct Readings {
 }
 
 impl Readings {
+    /// True when the clocks are those of other towns than the ones chosen now. Weather of another
+    /// place goes at once: it never stands under the name of the new town.
+    pub fn leave_old_towns(&mut self, s: &crate::model::Settings) -> bool {
+        let chosen = [Section::Clock, Section::Second].map(|c| s.town(c).cloned());
+        let place = |t: &Option<crate::model::Town>| t.as_ref().and_then(crate::model::Town::place);
+        let moved = [0, 1].map(|i| place(&self.towns[i]) != place(&chosen[i]));
+        if moved[0] {
+            self.weather = None;
+        }
+        if moved[1] {
+            self.there = None;
+        }
+        let other = self.towns != chosen;
+        self.towns = chosen;
+        other
+    }
+
     /// Every section this PC has, in the order they are shown.
     pub fn sections(&self) -> Vec<Section> {
-        let mut all = vec![Section::Clock, Section::Weather, Section::Cpu, Section::Ram, Section::Gpu];
+        let mut all = vec![Section::Clock, Section::Second, Section::Cpu, Section::Ram, Section::Gpu];
         all.extend(self.drives.iter().map(Drive::section));
         all.push(Section::Net);
         all.extend(self.adapters.iter().map(|n| Section::Adapter(n.id)));
@@ -793,5 +814,25 @@ mod tests {
         ] {
             assert_eq!(internet(v), want);
         }
+    }
+
+    #[test]
+    fn a_new_town_never_has_the_weather_of_the_old_one() {
+        use crate::model::{Settings, Spot, Town};
+        let town = |name: &str, zone: &str, lat| Some(Town { name: name.into(), zone: zone.into(), spot: Spot::At(lat, 1.0) });
+        let mut s = Settings { town: town("A", "Zone A", 1.0), second: town("B", "", 2.0), ..Default::default() };
+        let sky = Weather { now: 1.0, sky: Sky::Sun, days: vec![] };
+        let full = Readings { weather: Some(sky.clone()), there: Some(sky.clone()), towns: [s.town.clone(), s.second.clone()], ..Default::default() };
+        let left = |s: &Settings| {
+            let mut now = full.clone();
+            (now.leave_old_towns(s), now.weather.is_some(), now.there.is_some(), now.leave_old_towns(s))
+        };
+        assert_eq!(left(&s), (false, true, true, false));
+        s.second = town("B", "Zone B", 2.0);
+        assert_eq!(left(&s), (true, true, true, false), "only its time zone was looked up");
+        s.second = town("C", "Zone C", 3.0);
+        assert_eq!(left(&s), (true, true, false, false));
+        s.town = None;
+        assert_eq!(left(&s), (true, false, false, false));
     }
 }

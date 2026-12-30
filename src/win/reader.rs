@@ -13,7 +13,7 @@ mod heat;
 mod net;
 mod ram;
 
-use super::system::{Clocks, ahead_of_utc, is_same_zone, utc, zone_of};
+use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, utc, zone_of};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
@@ -55,13 +55,13 @@ impl Want {
 struct Shared {
     want: Mutex<Want>,
     now: Mutex<Readings>,
-    towns: Mutex<Option<Option<Vec<Town>>>>,
-    zones: Mutex<Option<Option<Vec<Choice>>>>,
+    towns: Mutex<Option<Option<Vec<Choice>>>>,
     /// The last search; answers to older ones are dropped.
     search: Mutex<String>,
     update: Mutex<Update>,
     weather: Arc<Online<Forecasts>>,
-    spot: Arc<Online<Spot>>,
+    /// What is still missing of the towns of the two clocks.
+    lost: [Arc<Online<Town>>; 2],
     public_ip: Arc<Online<String>>,
     wake: Condvar,
     window: isize,
@@ -86,11 +86,10 @@ impl Reader {
             want: Mutex::default(),
             now: Mutex::default(),
             towns: Mutex::default(),
-            zones: Mutex::default(),
             search: Mutex::default(),
             update: Mutex::default(),
             weather: Arc::default(),
-            spot: Arc::default(),
+            lost: Default::default(),
             public_ip: Arc::default(),
             wake: Condvar::new(),
             window: window.0 as isize,
@@ -115,35 +114,17 @@ impl Reader {
         open(&self.0.now).clone()
     }
 
-    pub fn find_town(&self, name: String) {
+    /// Finds towns, each with its own zone. `language` is the one the name is written in.
+    pub fn find_town(&self, name: String, language: &'static str) {
         let shared = self.0.clone();
         *open(&shared.search) = name.clone();
         in_background(move || {
-            let found = web::get(weather::TOWN_HOST, &weather::town_path(&name)).and_then(|t| weather::read_towns(&t, &name));
+            let found = towns(&name, language);
             if *open(&shared.search) == name {
                 *open(&shared.towns) = Some(found);
                 shared.tell(WM_TOWNS);
             }
         });
-    }
-
-    /// Finds towns for the second time zone, each with its own zone.
-    pub fn find_zone(&self, name: String) {
-        let shared = self.0.clone();
-        // marked, so it is never taken for a search of the weather
-        let search = format!("zone {name}");
-        *open(&shared.search) = search.clone();
-        in_background(move || {
-            let found = places(&name);
-            if *open(&shared.search) == search {
-                *open(&shared.zones) = Some(found);
-                shared.tell(WM_TOWNS);
-            }
-        });
-    }
-
-    pub fn zones(&self) -> Option<Option<Vec<Choice>>> {
-        open(&self.0.zones).take()
     }
 
     /// Asks once whether a newer version is out.
@@ -160,15 +141,15 @@ impl Reader {
     }
 
     /// The answer to the last search; nothing inside means it failed.
-    pub fn towns(&self) -> Option<Option<Vec<Town>>> {
+    pub fn towns(&self) -> Option<Option<Vec<Choice>>> {
         open(&self.0.towns).take()
     }
 }
 
 /// Only towns where Windows has the same time as the weather service: a country may have changed its
 /// time while the PC still has the old one. Nothing when there was no answer.
-pub fn places(name: &str) -> Option<Vec<Choice>> {
-    let found = weather::read_places(&web::get(weather::TOWN_HOST, &weather::town_path(name))?, name, zone_of)?;
+pub fn towns(name: &str, language: &str) -> Option<Vec<Choice>> {
+    let found = weather::read_towns(&web::get(weather::TOWN_HOST, &weather::town_path(name, language))?, name, zone_of)?;
     if found.is_empty() {
         return Some(Vec::new());
     }
@@ -176,11 +157,24 @@ pub fn places(name: &str) -> Option<Vec<Choice>> {
     if hours.len() != found.len() || hours.iter().all(Option::is_none) {
         return None;
     }
-    let sure = found.into_iter().zip(hours).filter_map(|(p, h)| {
-        let h = h.filter(|h| ahead_of_utc(&p.zone.id) == Some(*h))?;
-        Some((p.zone, utc(h)))
+    let sure = found.into_iter().zip(hours).filter_map(|(f, h)| {
+        let h = h.filter(|h| ahead_of_utc(&f.town.zone) == Some(*h))?;
+        Some((f.town, utc(h)))
     });
     Some(sure.collect())
+}
+
+/// Looks up what is missing of a town: the zone of one from before 1.6.1, or the place of a city out
+/// of the list of Windows. A town that is not found stays as it was, or has no place.
+fn complete(town: Town) -> Option<Town> {
+    if town.zone.is_empty() {
+        let all = towns(&town.name, weather::language(&town.name, &languages()))?;
+        return Some(all.into_iter().map(|c| c.0).find(|t| t.spot == town.spot).map_or(town.clone(), |t| Town { zone: t.zone, ..town }));
+    }
+    let city = weather::searched(&town.name);
+    let answer = web::get(weather::TOWN_HOST, &weather::town_path(city, weather::language(city, &languages())))?;
+    let spot = weather::read_spot(&answer, city, |world| is_same_zone(world, &town.zone))?;
+    Some(Town { spot, ..town })
 }
 
 /// False when Windows could not start another thread.
@@ -259,8 +253,8 @@ impl<T: Clone + Send + 'static> Online<T> {
 const WEATHER_EVERY: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(2 * 3600)];
 /// An address that could not be checked is hidden soon; two minutes leave time for a second try.
 const PUBLIC_IP_EVERY: [Duration; 2] = [Duration::from_secs(3600), Duration::from_secs(120)];
-/// A city stays where it is. Its place is kept in the settings as soon as it is known.
-const SPOT_EVERY: [Duration; 2] = [Duration::from_secs(24 * 3600), Duration::ZERO];
+/// A town stays where it is. What was looked up is kept in the settings as soon as it is known.
+const LOST_EVERY: [Duration; 2] = [Duration::from_secs(24 * 3600), Duration::ZERO];
 /// Seconds between two looks at all running apps.
 const APPS_EVERY: u32 = 5;
 
@@ -270,7 +264,7 @@ fn work(shared: &Shared) {
     let mut clocks = Clocks::default();
     let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
     let (mut drives, mut apps) = (drives::Drives::default(), apps::Apps::default());
-    let (mut weather_due, mut spot_due, mut ip_due) = (Due::default(), Due::default(), Due::default());
+    let (mut weather_due, mut lost_due, mut ip_due) = (Due::default(), [Due::default(), Due::default()], Due::default());
     let mut heat = Heat::default();
     let mut fitted = None;
     let mut tick = 0u32;
@@ -278,7 +272,8 @@ fn work(shared: &Shared) {
     loop {
         let want = open(&shared.want).clone();
         let mut new = open(&shared.now).clone();
-        new.clock = clocks.read(want.settings.zone.as_ref().map(|z| z.id.as_str()));
+        new.clock = clocks.of(&want.settings);
+        new.towns = CLOCKS.map(|c| want.settings.town(c).cloned());
         if want.main(Section::Cpu) {
             cpu.read(&want, &mut new.cpu);
         }
@@ -302,30 +297,26 @@ fn work(shared: &Shared) {
             [new.gpu.top, new.gpu.second] = gpu.top(&apps).map(|a| a.map(percent));
         }
 
-        let town = want.settings.town.clone().filter(|_| want.settings.wants_weather());
-        let here = town.map(|t| (t.lat, t.lon));
-        let zone = want.settings.zone_with_weather().cloned();
-        let there = zone.as_ref().and_then(|z| if let Spot::At(lat, lon) = z.spot { Some((lat, lon)) } else { None });
-        let places: Vec<_> = here.into_iter().chain(there).collect();
-        let key = here.map(|_| weather::weather_path(&places));
+        // one request for both clocks
+        let wanted = CLOCKS.map(|c| want.settings.weather_town(c));
+        let at = wanted.map(|t| t.and_then(Town::place));
+        let places: Vec<_> = at.into_iter().flatten().collect();
+        let key = (!places.is_empty()).then(|| weather::weather_path(&places));
         let path = key.clone().unwrap_or_default();
         let answer = shared.weather.read(&mut weather_due, key, WEATHER_EVERY, move || {
             let all = weather::read_weather(&web::get(weather::WEATHER_HOST, &path)?);
-            // the town counts; the other place may fail
+            // the first place counts; the other one may fail
             all.first()?.as_ref()?;
             Some(places.into_iter().zip(all).filter_map(|(p, w)| Some((p, w?))).collect())
         });
-        let at = |place: Option<(f32, f32)>| answer.as_ref()?.1.iter().find(|(p, _)| Some(*p) == place).map(|(_, w)| w.clone());
-        (new.weather, new.there) = (at(here), at(there));
-        let lost = zone.filter(|z| z.spot == Spot::Unknown);
-        let key = lost.as_ref().map(|z| format!("{}, {}", z.id, z.city));
-        let ask = lost.clone();
-        let spot = shared.spot.read(&mut spot_due, key, SPOT_EVERY, move || {
-            let z = ask?;
-            let city = weather::searched(&z.city);
-            weather::read_spot(&web::get(weather::TOWN_HOST, &weather::town_path(city))?, city, |world| is_same_zone(world, &z.id))
-        });
-        new.placed = lost.zip(spot.filter(|s| s.0)).map(|(z, (_, spot))| Zone { spot, ..z });
+        let of = |place: Option<(f32, f32)>| answer.as_ref()?.1.iter().find(|(p, _)| Some(*p) == place).map(|(_, w)| w.clone());
+        [new.weather, new.there] = at.map(of);
+        for (i, due) in lost_due.iter_mut().enumerate() {
+            let lost = wanted[i].filter(|t| t.is_lost()).cloned();
+            let key = lost.as_ref().map(|t| format!("{}, {}", t.zone, t.name));
+            let found = shared.lost[i].read(due, key, LOST_EVERY, move || complete(lost?));
+            new.completed[i] = found.filter(|f| f.0).map(|f| f.1);
+        }
         // asked again when the connection changes, since the address then changes too
         let key = (want.settings.wants_public_ip() && new.net.state == State::Online).then(|| net.changes.to_string());
         let ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
@@ -387,7 +378,7 @@ mod tests {
                 f();
                 line += &format!("  {name} {:.2}", t.elapsed().as_secs_f64() * 1000.0);
             };
-            time("clock", &mut || r.clock = clocks.read(Some("FLE Standard Time")));
+            time("clock", &mut || r.clock = clocks.read([None, Some("FLE Standard Time")]));
             time("cpu", &mut || cpu.read(&want, &mut r.cpu));
             time("ram", &mut || ram::read(&mut r.ram));
             time("gpu", &mut || gpu.read(&want, &mut r.gpu));
