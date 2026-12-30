@@ -758,11 +758,28 @@ impl App {
 
 /// A small box with one line of text.
 pub fn tip(art: &mut Art, text: &str, scale: f32) -> Pixmap {
-    let w = art.fonts.width(text, Weight::Regular, 12.0) + 20.0;
-    let mut c = Canvas::new(art, w, 26.0, scale);
-    let area = Area::new(0.0, 0.0, w, 26.0);
+    let lines = art.fonts.wrap(text, Weight::Regular, 12.0, 380.0);
+    let w = lines.iter().map(|l| art.fonts.width(l, Weight::Regular, 12.0)).fold(0.0, f32::max) + 20.0;
+    let h = 10.0 + 16.0 * lines.len() as f32;
+    let mut c = Canvas::new(art, w, h, scale);
+    let area = Area::new(0.0, 0.0, w, h);
     c.fill(area, 8.0, widgets::BACK);
     c.outline(area, 8.0, 1.0, Rgb(0xffffff).alpha(0.2));
-    c.text(text, 10.0, 6.0, 12.0, Weight::Regular, widgets::BRIGHT);
+    for (i, line) in lines.iter().enumerate() {
+        c.text(line, 10.0, 6.0 + 16.0 * i as f32, 12.0, Weight::Regular, widgets::BRIGHT);
+    }
     c.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_explanation_takes_more_lines_and_not_more_width() {
+        let mut art = Art::new();
+        let short = tip(&mut art, "CPU, last minute", 1.0);
+        let long = tip(&mut art, &"Quitting a VPN program may leave it on. ".repeat(5), 1.0);
+        assert!(short.height() == 26 && long.height() > 40 && long.width() <= 400);
+    }
 }
