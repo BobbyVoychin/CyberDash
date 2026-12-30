@@ -55,16 +55,9 @@ Check 'only administrators can change the helper' (-not ((Get-Acl "$folder\cyber
     $_.FileSystemRights -match 'Write|Modify|FullControl' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|TrustedInstaller' }))
 Check 'the helper keeps two rights only' ((sc.exe qprivs CyberDashHelper | Select-String 'Se\w+Privilege').Count -eq 2)
 
-$wake = [Threading.EventWaitHandle]::OpenExisting('Global\CyberDash.Wake', 'Modify')
-$memory = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\CyberDash.CpuTemperature', 'Read')
-$view = $memory.CreateViewAccessor(0, 8, 'Read')
-$wake.Set() | Out-Null
-Start-Sleep 2
-$word = $view.ReadUInt64(0)
-"The helper says: trouble $($word -shr 8 -band 0xFF), $(($word -shr 16 -band 0xFFFF) / 10) degrees. A virtual machine has no real temperature."
-Check 'the helper answers' (($word -band 0xFF) -eq 0xCD)
-Check 'nobody else can write the number' $(try { [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\CyberDash.CpuTemperature', 'ReadWrite'); $false } catch { $true })
-$view.Dispose(); $memory.Dispose(); $wake.Dispose()
+# a virtual machine has no real temperature, so any answer will do
+cargo test --locked --lib the_helper_answers -- --ignored --nocapture
+Check 'the helper answers, and nobody else can write the number' ($LASTEXITCODE -eq 0)
 $helper = Get-Process cyberdash-helper
 "The helper uses $([math]::Round($helper.PrivateMemorySize64 / 1MB, 1)) MB"
 

@@ -16,6 +16,13 @@ CyberDash itself is under the licence in `LICENSE.md`. These parts keep their ow
 | [log](https://crates.io/crates/log) | 0.4.35 | MIT | used by tiny-skia |
 | [strict-num](https://crates.io/crates/strict-num) | 0.1.1 | MIT | used by tiny-skia |
 
+Only with the box for the CPU temperature ticked, unchanged and as separate files:
+
+| Part | Version | Licence | What it does |
+| --- | --- | --- | --- |
+| [PawnIO](https://pawnio.eu) by namazso | 2.2.0 | free of charge, may be passed on unmodified; [source](https://github.com/namazso/PawnIO) under GPL 2.0 with an exception | the signed driver |
+| [PawnIO modules](https://github.com/namazso/PawnIO.Modules/tree/0.2.12) AMDFamily17 and IntelMSR | 0.2.12 | LGPL 2.1, installed beside them | reading a processor |
+
 Weather and town names: [Open-Meteo](https://open-meteo.com), CC BY 4.0. Nothing of it is part of the app; it is asked for only after a town is chosen.
 
 No code was copied from other dashboards.

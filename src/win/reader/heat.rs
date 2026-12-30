@@ -72,3 +72,27 @@ impl Heat {
         answer
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Threading::EVENT_ALL_ACCESS;
+
+    /// Run with: cargo test the_helper_answers -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs the helper"]
+    fn the_helper_answers() {
+        let mut heat = Heat::default();
+        let mut last = None;
+        for _ in 0..6 {
+            last = heat.read();
+            println!("{last:?}");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        assert!(last.is_some(), "no answer");
+        unsafe {
+            assert!(OpenFileMappingW(FILE_MAP_WRITE.0, false, NUMBER).is_err(), "others can write the number");
+            assert!(OpenEventW(EVENT_ALL_ACCESS, false, WAKE).is_err(), "others can do more than wake it");
+        }
+    }
+}

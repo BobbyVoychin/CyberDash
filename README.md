@@ -28,7 +28,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 | **Network** | download and upload, share of your internet speed | network name, private and public IP, internet speed, history |
 | **Time and weather** | time, date, weather now | a second time zone, the next 3 days |
 
-\* The CPU temperature is not there yet: Windows does not give it to ordinary apps. Drive temperatures show when the drive shares them.
+\* For the CPU temperature, tick its box in the installer. Drive temperatures show when the drive shares them.
 
 Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal and healthy), **Spicy** (hot, keep an eye on it) and **Fried** (too hot, do something). Spicy turns red. Fried sets off an alarm around the whole section: red light, a frame and a flame.
 
@@ -64,11 +64,11 @@ Covered by another window, it hardly works at all.
 
 **Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
 
-**Is it safe?** It only reads, needs no admin rights and has no tracking. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
+**Is it safe?** It only reads and has no tracking. It needs no admin rights, except once if you want the CPU temperature. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
 
 **Is it free?** Yes, for personal and other non-commercial use. Using it in a business needs a [licence from the author](#help-and-ideas).
 
-**Why is there no CPU temperature?** Windows gives it only to programs with a special driver. CyberDash installs no driver.
+**How do I get the CPU temperature?** Run the installer again and tick **Show the CPU temperature**. Windows gives it only to a driver, so this installs the signed [PawnIO](https://pawnio.eu) driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver. If a game complains, remove "CyberDash CPU temperature" and "PawnIO" in Windows Settings, Apps; the rest of CyberDash keeps working.
 
 **Does it work on Windows 10 or a Mac?** It is made and tested on Windows 11. A Mac version is planned.
 

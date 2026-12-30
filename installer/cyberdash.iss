@@ -35,7 +35,7 @@ SolidCompression=yes
 CloseApplications=no
 
 [Tasks]
-Name: "temperature"; Description: "Show the CPU temperature"; GroupDescription: "Windows gives it only to a driver, so this installs the signed PawnIO driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver."; Flags: unchecked; Check: not HasHelper
+Name: "temperature"; Description: "Show the CPU temperature"; GroupDescription: "Windows gives it only to a driver, so this installs the signed PawnIO driver and a small helper, and asks for admin rights once. Some game anti-cheat tools block that driver."; Flags: unchecked; Check: NoHelper
 
 [Files]
 Source: "..\target\parts\cyberdash-temperature.exe"; Flags: dontcopy
@@ -60,11 +60,20 @@ const
   Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   Helper = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#HelperId}_is1';
 
-function HasHelper: Boolean;
+function NoHelper: Boolean;
+begin
+  Result := not RegKeyExists(HKLM64, Helper);
+end;
+
+{ the box is ticked, or an update brings a newer helper to somebody who has it already }
+function PutHelper: Boolean;
 var
   Version: String;
 begin
-  Result := RegQueryStringValue(HKLM64, Helper, 'DisplayVersion', Version) and (Version = '{#HelperVersion}');
+  if NoHelper then
+    Result := WizardIsTaskSelected('temperature')
+  else
+    Result := RegQueryStringValue(HKLM64, Helper, 'DisplayVersion', Version) and (Version <> '{#HelperVersion}');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -81,11 +90,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
-  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('temperature') then
+  if (CurStep <> ssPostInstall) or not PutHelper then
     exit;
   ExtractTemporaryFile('cyberdash-temperature.exe');
   if not ShellExec('runas', ExpandConstant('{tmp}\cyberdash-temperature.exe'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    SuppressibleMsgBox('CyberDash is installed, but without the CPU temperature. To try again, run this installer once more.', mbInformation, MB_OK, IDOK);
+    SuppressibleMsgBox('CyberDash is installed, but without the newest part for the CPU temperature. To try again, run this installer once more.', mbInformation, MB_OK, IDOK);
 end;
 
 { the helper asks for admin rights to go, as it did to come }

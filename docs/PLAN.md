@@ -148,7 +148,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - It then installs the signed PawnIO driver and a tiny CyberDash helper service. The helper reads the temperature and hands over that number only. It accepts no commands and has no network access.
   - The main app keeps running without admin rights. Uninstalling removes the helper, and the driver if CyberDash installed it.
   - Never use WinRing0: Microsoft Defender flags it as a vulnerable driver.
-  - Prove it first on a Ryzen and an Intel PC. Check PawnIO's licence terms (GPL-2.0 with an exception) before bundling, and ask its author before selling.
+  - **How it is built** (`src/win/helper.rs`, `installer/temperature.iss`): a second installer inside the normal one, started only by the box. The helper lives in Program Files, because a service in a folder the user can change would give any program admin rights.
+  - The app can only wake the helper. The helper then writes one number into memory that others can read and not change. Asked nothing for a minute, it lets go of the driver and sleeps.
+  - It keeps two of the system's rights, asks the processor two questions at most, both only reading, and takes turns with other sensor programs.
+  - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them. Ask the author before selling.
+  - The helper has its own version number, so an update of CyberDash asks for admin rights only when the helper itself changed.
+  - Works on a Ryzen 7 3700X. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
+  - Early Ryzens that report 10 to 27 degrees too much are corrected by name, from the maker's list.
   - Known side effect: some game anti-cheat tools have blocked PawnIO.
 - Drives behind a RAID driver: test whether the helper can read them. If not, hide them.
 - RAM temperature: wanted, in the same place under the icon, but it needs the same driver. Only with that step, only if it can be read safely and without writing to the memory. Most DDR4 has no sensor. Until then there is no box for it.
