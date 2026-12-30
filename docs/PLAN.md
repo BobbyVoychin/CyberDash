@@ -43,11 +43,15 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
 - Network: says Wi-Fi or Ethernet, with its icon, the network name and private IP; Nightmare adds internet speed and public IP.
   - **The percentage is a share of the real internet speed**, not of the link, which says little. Download and upload are compared with their own speed and the fuller one counts.
-    The user types both speeds, once for each network. On the first start a small panel asks for them by itself: "Type your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead." It can be skipped and does not ask again; the menu has it under Network adapter.
+    The user gives both speeds, once for each network, by typing or measuring. On the first start a small panel asks for them by itself: "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead." It can be skipped and does not ask again; the menu has it under Network adapter.
     A faster speed counts when it was held for 5 seconds, is more than 2% above, and is not above the link. Never corrected downwards. Until a speed is typed, the share is that of the link.
     Kept under the number Windows gives the network, never its name.
-  - No "Measure for me" button. The two free speed services were checked on 30 December 2026: Cloudflare does not say that other apps may use its test servers, and M-Lab publishes the IP addresses of those who test. Reopen if: Cloudflare says yes in writing, or the owner agrees to run a small test server of our own (Cloudflare's terms name no ban on that; the free plan allows 100,000 requests a day).
-    If it comes: one click is one test, the first one too. Never at start, on a timer, after a network change, after sleep or as a retry, and refused under the tinfoil hat.
+  - **"Measure for me"** does it for them, with Cloudflare's public speed test (`speed.cloudflare.com`): four connections, up to 5 seconds each way, never more than 300 MB in all. The first second does not count. The result goes into the two boxes; the user saves it.
+    - One click is one test, the first one too. Never at start, on a timer, after a network change, after sleep or as a retry. A test in the code makes sure nothing else can start it. It can be stopped, and closing the panel stops it.
+    - The button is only in the panel, which the menu opens: there it says "Measure again" when a speed is known. On a metered connection the panel advises typing.
+    - Refused under the tinfoil hat, also halfway.
+    - It measures the connection Windows uses for the internet, so with a VPN on, that of the VPN.
+    - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. The owner chose it knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects, or before the app is sold; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
   - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
   - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
@@ -74,7 +78,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, weather, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
   - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
     - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
-    - Weather is hidden and its place given back; town search and the public IP are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
+    - Weather is hidden and its place given back; town search, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
     - Typing the internet speed still works, and so do the live speeds, which are Windows' own counters.
     - Network and cloud drives are not asked for their space, since that can go over the network. They say "paused".
     - Links and email are not opened. The address is shown with a Copy button.
@@ -99,7 +103,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
 - Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
 - Option to start with the computer, off by default, for the current user only (no admin rights).
-- About window: version, date, "Developed by Bobby Voychin", system, the support address, links to the website, licence, settings file and weather source, and a Copy details button.
+- About window: version, date, "Check for updates", "Developed by Bobby Voychin", system, the support address, links to the website, licence, settings file and weather source, and a Copy details button.
 - Help and ideas: "Get help" and "Suggest a feature" open the user's own email program with a message to `cyberdash@voychin.pro`, holding only the app version, Windows version and mode. The app sends nothing itself. The address can be copied.
 - Rounded corners. Ubuntu font, bundled with its licence.
 
@@ -167,9 +171,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 **In the app**
 - The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
 - The only part with higher rights is the optional CPU temperature helper (see Temperatures).
-- Only two things use the internet: weather, and the public IP if it is shown. Both off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
+- Four things use the internet. Two by themselves: weather, and the public IP if it is shown. Two only on a click: the speed test and the check for updates. Weather and public IP off, as on the first start, means no internet traffic at all. A network drive that is shown is asked for its space through Windows. The tinfoil hat stops all of it.
 - Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
   town the user typed.
+- Each connection ends with its answer. Windows would keep it open for another minute, also after the tinfoil hat goes on.
 - Tests feed spoiled, cut off, random and oversized data to everything that reads from outside. Certificates that are expired, for another site or made at home are refused (`cargo test bad_certificates -- --ignored`, goes online).
 - Names from outside lose hidden and direction-changing letters and are cut to 80, so none can pass for another or hold up the drawing.
 - Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.
@@ -197,6 +202,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
 - Windows `.exe` and Mac `.dmg` on the Releases page. The README guide is a few plain steps for each, no technical words,
   including what to click when the system warns about an unknown developer.
+- **Updates: only when the user asks.** "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
+  The app never checks by itself, and never downloads or starts anything. Until the repository is public, the answer is "No answer". Reopen if: many people stay on a version with a security hole.
 - Later: Microsoft Store, which signs the app and updates it. On Mac the app says when a new version is out (off when weather is off).
 
 ## Licence

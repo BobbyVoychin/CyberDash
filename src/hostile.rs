@@ -11,7 +11,8 @@ const FORECAST: &str = r#"{"current":{"temperature_2m":5.6,"weather_code":3,"is_
 const TOWNS: &str = r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"България","admin1":"\u0421\ud83d\ude00"}]}"#;
 const ADDRESS: &str = "fl=1\nh=1.1.1.1\nip=203.0.113.24\nts=1.5\n";
 const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\ntown = 47.4, 8.5, Zürich\nzone = FLE Standard Time, Sofia\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\n";
-const SAMPLES: [&str; 4] = [FORECAST, TOWNS, ADDRESS, SETTINGS];
+const RELEASE: &str = r#"{"url":"https://example.com","tag_name":"v1.7.0","draft":false,"assets":[{"name":"a.exe","size":1}],"body":"a\r\nb"}"#;
+const SAMPLES: [&str; 5] = [FORECAST, TOWNS, ADDRESS, SETTINGS, RELEASE];
 /// Pieces that readers tend to trip over.
 const ODD: [&str; 26] = [
     "",
@@ -88,6 +89,7 @@ fn read_all(text: &str) {
     if let Some(ip) = read_public_ip(text) {
         assert!(ip.len() <= 45 && ip.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':'), "{ip}");
     }
+    _ = crate::update::read(Some(text));
     let s = settings::parse(text);
     assert!(SIZES.contains(&s.size) && s.clear <= 90 && s.internet.len() <= Internet::NETWORKS);
     assert!(s.internet.values().all(|v| v.speed().iter().all(|n| (1..=Internet::MOST).contains(n))));
@@ -105,7 +107,7 @@ fn is_plain(name: &str) -> bool {
 fn spoiled_answers_and_settings_do_no_harm() {
     let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
     for i in 0..40_000 {
-        read_all(&dice.spoil(SAMPLES[i % 4]));
+        read_all(&dice.spoil(SAMPLES[i % 5]));
     }
 }
 

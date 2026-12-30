@@ -10,9 +10,10 @@ mod net;
 mod ram;
 
 use super::system::Clocks;
-use super::{WM_READINGS, WM_TOWNS, web};
+use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
+use crate::update::{self, Update};
 use crate::weather;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -53,6 +54,7 @@ struct Shared {
     towns: Mutex<Option<Option<Vec<Town>>>>,
     /// The last search; answers to older ones are dropped.
     search: Mutex<String>,
+    update: Mutex<Update>,
     weather: Arc<Online<Weather>>,
     public_ip: Arc<Online<String>>,
     wake: Condvar,
@@ -79,6 +81,7 @@ impl Reader {
             now: Mutex::default(),
             towns: Mutex::default(),
             search: Mutex::default(),
+            update: Mutex::default(),
             weather: Arc::default(),
             public_ip: Arc::default(),
             wake: Condvar::new(),
@@ -116,6 +119,19 @@ impl Reader {
         });
     }
 
+    /// Asks once whether a newer version is out.
+    pub fn find_update(&self) {
+        let shared = self.0.clone();
+        in_background(move || {
+            *open(&shared.update) = update::read(web::get(update::HOST, update::PATH).as_deref());
+            shared.tell(WM_UPDATE);
+        });
+    }
+
+    pub fn update(&self) -> Update {
+        *open(&self.0.update)
+    }
+
     /// The answer to the last search; nothing inside means it failed.
     pub fn towns(&self) -> Option<Option<Vec<Town>>> {
         open(&self.0.towns).take()
@@ -123,7 +139,7 @@ impl Reader {
 }
 
 /// False when Windows could not start another thread.
-fn in_background(f: impl FnOnce() + Send + 'static) -> bool {
+pub fn in_background(f: impl FnOnce() + Send + 'static) -> bool {
     std::thread::Builder::new().name("web".into()).stack_size(256 * 1024).spawn(f).is_ok()
 }
 

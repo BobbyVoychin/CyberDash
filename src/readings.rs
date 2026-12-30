@@ -284,6 +284,8 @@ pub struct Net {
     /// The number Windows gave the network, for a real adapter only.
     pub network: Option<u128>,
     pub name: Option<String>,
+    /// Windows counts how much goes over it, as on a phone.
+    pub metered: bool,
     pub private_ip: Option<String>,
     pub public_ip: Option<String>,
 }

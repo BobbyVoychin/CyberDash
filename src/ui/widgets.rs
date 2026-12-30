@@ -49,11 +49,15 @@ pub enum Action {
     SettingsFile,
     WeatherSource,
     CopyDetails,
+    CheckUpdate,
+    GetUpdate,
     Close,
     // the panel for the internet speed
     DownBox,
     UpBox,
     SaveSpeed,
+    Measure,
+    StopTest,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,6 +107,11 @@ impl Widget {
         self.value = Some(v.into());
         self
     }
+}
+
+/// Screen readers go from one to the next by its action, so no two in a window may have the same.
+pub fn all_differ(widgets: &[Widget]) -> bool {
+    widgets.iter().enumerate().all(|(i, w)| widgets[..i].iter().all(|o| o.action != w.action))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

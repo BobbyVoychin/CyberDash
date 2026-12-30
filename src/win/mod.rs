@@ -4,6 +4,7 @@ mod desktop;
 pub mod letters;
 mod panel;
 mod reader;
+mod speedtest;
 mod spoken;
 mod surface;
 mod system;
@@ -45,6 +46,10 @@ const WM_TOWNS: u32 = WM_APP + 3;
 const WM_AGAIN: u32 = WM_APP + 4;
 /// A screen reader wants something done.
 const WM_SPOKEN: u32 = WM_APP + 5;
+/// The speed test is a step further.
+const WM_SPEED_TEST: u32 = WM_APP + 6;
+/// The answer about a newer version is there.
+const WM_UPDATE: u32 = WM_APP + 7;
 
 const TIMER_HINT: usize = 1;
 const TIMER_DESKTOP: usize = 2;
@@ -434,6 +439,8 @@ impl App {
                     self.draw_menu();
                 }
             }
+            WM_SPEED_TEST => self.test_moved(),
+            WM_UPDATE => self.update_found(),
             WM_TIMER => match w.0 {
                 TIMER_HINT => {
                     unsafe { _ = KillTimer(Some(hwnd), TIMER_HINT) };
@@ -513,6 +520,11 @@ impl App {
 
     /// A faster speed than the user typed, held for some seconds, counts from then on.
     fn correct_speed(&mut self, now: &Readings) {
+        if self.dialog.as_ref().is_some_and(Panel::is_testing) {
+            // the test itself says what it found
+            self.held_speed = Held::default();
+            return;
+        }
         let Some(held) = self.held_speed.add(&now.net) else { return };
         let known = now.net.network.and_then(|n| self.settings.internet.get_mut(&n));
         if known.is_some_and(|v| v.correct(held)) {

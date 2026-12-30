@@ -92,9 +92,16 @@ pub fn close(s: &Shared) {
 
 /// Keeps the copy up to date and tells a listening screen reader what changed.
 pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, f32), size: (f32, f32), scale: f32) {
+    let mut all: Vec<Widget> = Vec::with_capacity(widgets.len());
+    for w in widgets {
+        // two with the same action would send a reader round in circles for ever
+        if all.iter().all(|o| o.action != w.action) {
+            all.push(w.clone());
+        }
+    }
     let old = {
         let mut now = s.now();
-        let old = (std::mem::replace(&mut now.widgets, widgets.to_vec()), std::mem::replace(&mut now.focus, focus.cloned()));
+        let old = (std::mem::replace(&mut now.widgets, all), std::mem::replace(&mut now.focus, focus.cloned()));
         (now.at, now.size, now.scale) = (at, size, scale);
         old
     };

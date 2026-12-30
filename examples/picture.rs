@@ -4,10 +4,12 @@
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
+use cyberdash::speedtest::Progress;
 use cyberdash::ui::canvas::Art;
 use cyberdash::ui::menu::Menu;
 use cyberdash::ui::speed::Ask;
 use cyberdash::ui::{about, dash};
+use cyberdash::update::Update;
 use tiny_skia::*;
 
 /// The same steady sample numbers as in the mock-up.
@@ -105,6 +107,7 @@ fn sample(busy: bool) -> Readings {
             },
         ],
         net: Net {
+            metered: false,
             id: 1,
             title: if busy { "Wi-Fi" } else { "Ethernet" }.into(),
             state: State::Online,
@@ -187,9 +190,19 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
     let speed = Internet::new([500, 50]);
     let faster = Some(Internet { typed: [500, 50], seen: [540, 0] });
     for (name, known, first) in [("ask-first", None, true), ("ask-known", speed, false), ("ask-faster", faster, false)] {
-        Ask::new(1, known, first, false).draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
+        Ask::new(1, known, first, false, false).draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
-    let mut wrong = Ask::new(1, None, false, false);
+    for (name, hat, now) in [
+        ("ask-hat", true, None),
+        ("ask-down", false, Some(Progress::Down(Some(487)))),
+        ("ask-done", false, Some(Progress::Done([512, 48]))),
+        ("ask-failed", false, Some(Progress::Failed)),
+    ] {
+        let mut a = Ask::new(1, None, true, hat, false);
+        a.tested(now);
+        a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
+    let mut wrong = Ask::new(1, None, false, false, true);
     wrong.write(Some("67.5"));
     wrong.focus = Some(cyberdash::ui::widgets::Action::UpBox);
     wrong.write(Some("20"));
@@ -409,7 +422,7 @@ fn main() {
     m.open = Some(Section::Net);
     picture("menu-extras", &mut m, &wide, &many, 2000.0);
     for (name, hat) in [("about", false), ("about-hat", true)] {
-        about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
+        about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, Update::NotAsked, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
     }
 
     // how long one picture takes, with --release

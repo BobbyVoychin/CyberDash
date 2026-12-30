@@ -3,15 +3,17 @@
 use super::canvas::*;
 use super::text::Weight::*;
 use super::widgets::*;
+use crate::update::Update;
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 400.0;
-pub const HEIGHT: f32 = 298.4;
+pub const HEIGHT: f32 = 320.6;
 pub const MARGIN: f32 = super::menu::MARGIN;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DATE: &str = "30 December 2026";
 pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
+pub const RELEASES: &str = "https://github.com/BobbyVoychin/CyberDash/releases/latest";
 pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE.md";
 pub const WEATHER: &str = "https://open-meteo.com/";
 /// Where questions and ideas go.
@@ -37,7 +39,7 @@ fn encode(text: &str) -> String {
 }
 
 /// With the `hat` on, links are not opened. They show their address, and a click copies it.
-pub fn draw(art: &mut Art, system: &str, hat: bool, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
+pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Option<&Action>, focus: Option<&Action>, scale: f32) -> (Pixmap, Vec<Widget>) {
     let mut c = Canvas::new(art, WIDTH + 2.0 * MARGIN, HEIGHT + 2.0 * MARGIN, scale);
     let mut widgets = Vec::new();
     let area = Area::new(MARGIN, MARGIN, WIDTH, HEIGHT);
@@ -49,7 +51,16 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, hover_on: Option<&Action>, f
     c.text(&format!("CyberDash {VERSION} (64-bit)"), 95.0, 22.0, 19.0, Medium, BRIGHT);
     c.text(DATE, 95.0, 48.7, 14.0, Regular, Rgb(0xb9b3d6));
     c.text("Developed by Bobby Voychin", 95.0, 68.9, 14.0, Regular, Rgb(0xb9b3d6));
+    let (news, press) = match update {
+        _ if hat => ("off: Tinfoil hat".into(), None),
+        Update::NotAsked => ("Check for updates".into(), Some(Action::CheckUpdate)),
+        Update::Asking => ("Checking...".into(), None),
+        Update::Newest => ("You have the newest version".into(), None),
+        Update::Found([a, b, c]) => (format!("Get version {a}.{b}.{c}"), Some(Action::GetUpdate)),
+        Update::NoAnswer => ("No answer. Try again".into(), Some(Action::CheckUpdate)),
+    };
     let rows = [
+        ("Updates", news.as_str(), press),
         ("Website", if hat { &WEBSITE[8..] } else { "CyberDash on GitHub" }, Some(Action::Website)),
         ("Licence", if hat { &LICENCE[8..] } else { "Read the licence" }, Some(Action::Licence)),
         ("System", system, None),
@@ -70,19 +81,28 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, hover_on: Option<&Action>, f
         } else if let Some(a) = action {
             let thick = if hover_on == Some(&a) { 2.0 } else { 1.0 };
             c.fill(Area::new(91.7, y + 15.0, end - 91.7, thick), 0.0, LINK);
-            widgets.push(Widget::new(a, Role::Link, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));
+            let role = if a == Action::CheckUpdate { Role::Button } else { Role::Link };
+            widgets.push(Widget::new(a, role, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));
         }
     }
     for (a, label, x, w) in [(Action::CopyDetails, "Copy details", 192.6, 109.6), (Action::Close, "Close", 310.2, 66.8)] {
-        let area = Area::new(x, 247.2, w, 30.2);
+        let area = Area::new(x, 269.4, w, 30.2);
         c.fill(area, 8.0, Rgb(0xffffff).alpha(if hover_on == Some(&a) { 0.18 } else { 0.09 }));
-        c.text(label, x + 16.0, 254.2, 14.0, Regular, BRIGHT);
+        c.text(label, x + 16.0, 276.4, 14.0, Regular, BRIGHT);
         widgets.push(Widget::new(a, Role::Button, label, area));
+    }
+    if action_less(update, hat) {
+        widgets.push(Widget::new(Action::CheckUpdate, Role::Text, format!("Updates: {news}"), Area::new(91.7, 102.1, WIDTH - 114.7, 19.0)));
     }
     if let Some(w) = widgets.iter().find(|w| Some(&w.action) == focus) {
         focus_ring(&mut c, w.area);
     }
     (c.finish(), widgets)
+}
+
+/// The answer has nothing to press then, so it is said as a text.
+fn action_less(update: Update, hat: bool) -> bool {
+    hat || matches!(update, Update::Asking | Update::Newest)
 }
 
 /// Same shapes as `assets/logo.svg`, on its grid of 512.
@@ -106,6 +126,20 @@ pub fn logo(c: &mut Canvas, x: f32, y: f32, size: f32) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::widgets::all_differ;
+    use crate::update::Update;
+
+    #[test]
+    fn a_screen_reader_can_tell_all_lines_apart() {
+        let mut art = super::Art::new();
+        for hat in [false, true] {
+            for update in [Update::NotAsked, Update::Asking, Update::Newest, Update::Found([2, 0, 0]), Update::NoAnswer] {
+                let widgets = super::draw(&mut art, "Windows", hat, update, None, None, 1.0).1;
+                assert!(all_differ(&widgets) && widgets.iter().all(|w| w.action != super::Action::About), "About is the text above them");
+            }
+        }
+    }
+
     #[test]
     fn copied_details_hold_nothing_private() {
         let d = super::details("Windows 11 Pro 26H2, 64-bit");

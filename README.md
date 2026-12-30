@@ -6,7 +6,7 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
 
 - **Light.** One small program, about 9 MB of RAM and 0.1% of the CPU.
-- **Harmless.** No admin rights, no account, no tracking. Nothing goes online until you choose a town for the weather or show your public IP. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
+- **Harmless.** No admin rights, no account, no tracking. Nothing goes online until you ask for it, such as weather for your town. One switch, the **Tinfoil hat**, keeps it offline for good. [Every detail](SECURITY.md).
 - **Yours.** Four modes, four themes, any size, and everything on it can be hidden.
 
 ## Install
@@ -58,11 +58,13 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How does it know my internet speed?** You type it once, when CyberDash first starts. If it ever sees a faster speed, it uses that instead. It runs no speed tests.
+**How does it know my internet speed?** You type it once, or click **Measure for me**. It never runs a speed test by itself. If it ever sees a faster speed, it uses that instead.
+
+**How do I update it?** Right-click, **About**, **Check for updates**. It looks only when you click. If there is a new version, download it and install it over the old one; your settings stay.
 
 **Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
 
-**Is it safe?** It only reads, needs no admin rights and has no tracking. [SECURITY.md](SECURITY.md) lists every reading and both things that go online.
+**Is it safe?** It only reads, needs no admin rights and has no tracking. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
 
 **Is it free?** Yes, for personal and other non-commercial use. Using it in a business needs a [licence from the author](#help-and-ideas).
 

@@ -1,4 +1,5 @@
-//! One small question to a web service, always over HTTPS, through Windows' own web functions.
+//! Everything that goes online: one small question to a web service, or the traffic of the speed
+//! test. Always over HTTPS, through Windows' own web functions.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -34,9 +35,13 @@ pub fn allow(on: bool) {
     ALLOWED.store(on, SeqCst);
 }
 
+pub fn is_open() -> bool {
+    ALLOWED.load(SeqCst)
+}
+
 /// Asked before every step, so a request under way ends at the next one.
 fn gate() -> Result<()> {
-    if ALLOWED.load(SeqCst) { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) }
+    if is_open() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) }
 }
 
 /// Waits for the answer, so never call it from the thread of the windows.
@@ -44,50 +49,115 @@ pub fn get(host: &str, path: &str) -> Option<String> {
     ask(host, path).ok()
 }
 
-fn ask(host: &str, path: &str) -> Result<String> {
-    let refused = || Error::from_hresult(E_FAIL);
-    let start = Instant::now();
-    gate()?;
-    unsafe {
-        let session = Handle::new(WinHttpOpen(w!("CyberDash"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
-        WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 10_000)?;
-        let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0))?;
-        let request = Handle::new(WinHttpOpenRequest(server.0, w!("GET"), &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        // no cookies, no sign-in and no way to be sent somewhere else
-        let off = (WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION).to_ne_bytes();
-        WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off))?;
+/// One question under way. The parts are let go in this order.
+struct Question {
+    request: Handle,
+    _server: Handle,
+    _session: Handle,
+}
+
+impl Question {
+    fn new(verb: PCWSTR, host: &str, path: &str) -> Result<Self> {
         gate()?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
-        gate()?;
-        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
-        let mut status = 0u32;
-        let mut size = 4;
-        WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some(&mut status as *mut _ as _),
-            &mut size,
-            std::ptr::null_mut(),
-        )?;
-        if status != 200 {
-            return Err(refused());
-        }
-        let mut all = Vec::new();
-        let mut part = [0u8; 8192];
-        loop {
-            gate()?;
-            let mut n = 0;
-            WinHttpReadData(request.0, part.as_mut_ptr() as _, part.len() as u32, &mut n)?;
-            if n == 0 {
-                return String::from_utf8(all).map_err(|_| refused());
-            }
-            all.extend_from_slice(&part[..n as usize]);
-            if all.len() > MOST || start.elapsed() > LONGEST {
-                return Err(refused());
-            }
+        unsafe {
+            let session = Handle::new(WinHttpOpen(w!("CyberDash"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+            WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 10_000)?;
+            let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0))?;
+            let request = Handle::new(WinHttpOpenRequest(server.0, verb, &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+            // no cookies, no sign-in and no way to be sent somewhere else; and the connection ends
+            // with the answer, or Windows keeps it open for another minute
+            let off = (WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_KEEP_ALIVE).to_ne_bytes();
+            WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off))?;
+            Ok(Question { request, _server: server, _session: session })
         }
     }
+
+    /// `body` is how much will be written after this.
+    fn send(&self, body: u32) -> Result<()> {
+        gate()?;
+        unsafe { WinHttpSendRequest(self.request.0, None, None, 0, body, 0) }
+    }
+
+    /// Waits for the start of the answer. Anything but "200, here it is" is refused.
+    fn answered(&self) -> Result<()> {
+        gate()?;
+        let (mut status, mut size) = (0u32, 4);
+        unsafe {
+            WinHttpReceiveResponse(self.request.0, std::ptr::null_mut())?;
+            let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+            WinHttpQueryHeaders(self.request.0, what, PCWSTR::null(), Some(&mut status as *mut _ as _), &mut size, std::ptr::null_mut())?;
+        }
+        if status == 200 { Ok(()) } else { Err(refused()) }
+    }
+
+    /// The next part of the answer; nothing when it is over.
+    fn read(&self, part: &mut [u8]) -> Result<usize> {
+        gate()?;
+        let mut n = 0;
+        unsafe { WinHttpReadData(self.request.0, part.as_mut_ptr() as _, part.len() as u32, &mut n)? };
+        Ok(n as usize)
+    }
+
+    fn write(&self, part: &[u8]) -> Result<()> {
+        gate()?;
+        let mut n = 0;
+        unsafe { WinHttpWriteData(self.request.0, Some(part.as_ptr() as _), part.len() as u32, &mut n) }
+    }
+}
+
+fn refused() -> Error {
+    Error::from_hresult(E_FAIL)
+}
+
+fn ask(host: &str, path: &str) -> Result<String> {
+    let start = Instant::now();
+    let question = Question::new(w!("GET"), host, path)?;
+    question.send(0)?;
+    question.answered()?;
+    let mut all = Vec::new();
+    let mut part = [0u8; 8192];
+    loop {
+        let n = question.read(&mut part)?;
+        if n == 0 {
+            return String::from_utf8(all).map_err(|_| refused());
+        }
+        all.extend_from_slice(&part[..n]);
+        if all.len() > MOST || start.elapsed() > LONGEST {
+            return Err(refused());
+        }
+    }
+}
+
+/// For the speed test only: takes an answer and throws it away. `count` hears how much came and
+/// says whether to go on.
+pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
+    let question = Question::new(w!("GET"), host, path)?;
+    question.send(0)?;
+    question.answered()?;
+    let mut part = vec![0u8; 64 * 1024];
+    loop {
+        let n = question.read(&mut part)?;
+        if n == 0 || !count(n) {
+            return Ok(());
+        }
+    }
+}
+
+/// For the speed test only: sends that many zeros.
+pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
+    let question = Question::new(w!("POST"), host, path)?;
+    question.send(bytes)?;
+    let part = vec![0u8; 64 * 1024];
+    let mut left = bytes as usize;
+    while left > 0 {
+        let n = left.min(part.len());
+        question.write(&part[..n])?;
+        left -= n;
+        if !count(n) {
+            return Ok(());
+        }
+    }
+    question.answered()
 }
 
 #[cfg(test)]
@@ -98,10 +168,29 @@ mod tests {
     fn the_closed_gate_lets_nothing_through() {
         use crate::weather::{TOWN_HOST, WEATHER_HOST};
         // closed from the start: nothing in a test opens it, except the one that goes online
-        for host in [WEATHER_HOST, TOWN_HOST, "1.1.1.1", "localhost", "example.com"] {
+        for host in [WEATHER_HOST, TOWN_HOST, "1.1.1.1", "localhost", "example.com", crate::speedtest::HOST, crate::update::HOST] {
             let from = Instant::now();
             assert_eq!(ask(host, "/").unwrap_err().code(), E_ACCESSDENIED, "{host}");
+            let mut none = |_| panic!("{host} got something through");
+            assert_eq!(receive(host, "/", &mut none).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(send(host, "/", 9, &mut none).unwrap_err().code(), E_ACCESSDENIED);
             assert!(get(host, "/").is_none() && from.elapsed() < Duration::from_millis(50), "{host} was looked up");
+        }
+    }
+
+    /// Run with: cargo test answers_are_quick -- --ignored --nocapture
+    #[test]
+    #[ignore = "goes online"]
+    fn answers_are_quick() {
+        use crate::weather::*;
+        allow(true);
+        let town = crate::model::Town::new("London", 51.5, -0.1).unwrap();
+        for (host, path) in [(WEATHER_HOST, weather_path(&town)), (TOWN_HOST, town_path("Sofia")), ("1.1.1.1", "/cdn-cgi/trace".into())] {
+            for _ in 0..2 {
+                let from = Instant::now();
+                let answer = ask(host, &path);
+                println!("{host}: {:?}, {} ms", answer.as_ref().map(String::len).map_err(|e| e.code()), from.elapsed().as_millis());
+            }
         }
     }
 

@@ -6,6 +6,7 @@ use super::text::Weight::*;
 use super::widgets::*;
 use crate::model::Internet;
 use crate::readings;
+use crate::speedtest::Progress;
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 316.0;
@@ -14,8 +15,12 @@ const X: f32 = 18.0;
 const W: f32 = WIDTH - 2.0 * X;
 const LINE: f32 = 17.0;
 
-const HOW: &str = "Type your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
-const WHERE: &str = "It is on your broadband contract or any speed test.";
+const HOW: &str = "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
+const WHERE: &str = "Or type it: it is on your broadband contract.";
+const TEST: &str = "About 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
+const METERED: &str = "This connection is metered and a test can use up to 300 MB. It is better to type it.";
+
+const AMBER: Rgb = Rgb(0xffb340);
 
 pub struct Ask {
     pub network: u128,
@@ -27,6 +32,11 @@ pub struct Ask {
     down: String,
     up: String,
     note: &'static str,
+    /// The note is good news.
+    good: bool,
+    /// Windows says data costs something here.
+    metered: bool,
+    test: Option<Progress>,
     pub hover: Option<Action>,
     pub focus: Option<Action>,
     /// The ring around the focus only shows once the keyboard is used.
@@ -44,11 +54,44 @@ pub enum Answer {
 }
 
 impl Ask {
-    pub fn new(network: u128, known: Option<Internet>, first: bool, hat: bool) -> Self {
+    pub fn new(network: u128, known: Option<Internet>, first: bool, hat: bool, metered: bool) -> Self {
         let [down, up] = known.map_or([String::new(), String::new()], |k| k.typed.map(|v| v.to_string()));
         // nothing is chosen on the first start, so it does not look like something is wrong
         let focus = (!first).then_some(Action::DownBox);
-        Ask { network, first, hat, known, down, up, note: "", hover: None, focus, keyboard: false, widgets: Vec::new(), height: 0.0 }
+        Ask {
+            network,
+            first,
+            hat,
+            known,
+            down,
+            up,
+            note: "",
+            good: false,
+            metered,
+            test: None,
+            hover: None,
+            focus,
+            keyboard: false,
+            widgets: Vec::new(),
+            height: 0.0,
+        }
+    }
+
+    /// The speed test is a step further, or stopped.
+    pub fn tested(&mut self, now: Option<Progress>) {
+        (self.note, self.good, self.test) = ("", false, None);
+        match now {
+            Some(Progress::Done(speeds)) => {
+                [self.down, self.up] = speeds.map(|v| v.to_string());
+                (self.note, self.good) = ("Measured. Press Save to use it.", true);
+            }
+            Some(Progress::Failed) => self.note = "No good answer. Please type it.",
+            running => self.test = running,
+        }
+        // the button and "Stop" take each other's place
+        if matches!(self.focus, Some(Action::Measure | Action::StopTest)) {
+            self.focus = Some(if self.test.is_some() { Action::StopTest } else { Action::Measure });
+        }
     }
 
     fn line(&mut self) -> Option<&mut String> {
@@ -65,7 +108,7 @@ impl Ask {
 
     /// A typed or pasted text; `None` removes the last letter.
     pub fn write(&mut self, text: Option<&str>) {
-        self.note = "";
+        (self.note, self.good) = ("", false);
         let Some(line) = self.line() else { return };
         match text {
             None => _ = line.pop(),
@@ -87,6 +130,7 @@ impl Ask {
         let number = |t: &str| t.parse::<u32>().ok();
         let speed = number(&self.down).zip(number(&self.up)).and_then(|(d, u)| Internet::new([d, u]));
         if speed.is_none() {
+            self.good = false;
             self.note = if self.down.is_empty() || self.up.is_empty() { "Please fill in both boxes." } else { "Whole numbers from 1 to 100000, please." };
         }
         speed.map(Answer::Speed)
@@ -98,7 +142,9 @@ impl Ask {
             let text = format!("In use now: {}, the fastest seen here. Save goes back to your own numbers.", readings::internet(k.speed()));
             art.fonts.wrap(&text, Regular, 12.0, W)
         });
-        let below = 46.0 + how.len() as f32 * LINE + 10.0;
+        let button = 46.0 + how.len() as f32 * LINE + 9.0;
+        let about = art.fonts.wrap(if self.metered { METERED } else { TEST }, Regular, 12.0, W);
+        let below = button + 37.0 + about.len() as f32 * 15.0 + 12.0;
         let notes = seen.unwrap_or_else(|| vec![WHERE.into()]);
         let hat = below + 58.0 + notes.len() as f32 * LINE + 8.0;
         let buttons = hat + if self.first { 58.0 } else { 2.0 };
@@ -114,7 +160,50 @@ impl Ask {
         for (i, line) in how.iter().enumerate() {
             c.text(line, X, 46.0 + i as f32 * LINE, 12.5, Regular, SOFT);
         }
-        let mut widgets = vec![Widget::new(Action::InternetSpeed, Role::Text, format!("{HOW} {}", notes.join(" ")), Area::new(X, 46.0, W, below - 56.0))];
+        let mut widgets = vec![Widget::new(Action::InternetSpeed, Role::Text, format!("{HOW} {}", notes.join(" ")), Area::new(X, 46.0, W, button - 56.0))];
+        let area = Area::new(X, button, W, 30.0);
+        if let Some(now) = self.test {
+            let (what, speed) = match now {
+                Progress::Up(v) => ("Uploading", v),
+                Progress::Down(v) => ("Downloading", v),
+                _ => ("", None),
+            };
+            c.fill(area, 8.0, Rgb(0xffffff).alpha(0.05));
+            c.icon(Icon::Speed, X + 9.0, button + 6.0, 18.0, GOLD);
+            let end = c.text(what, X + 35.0, button + 7.0, 13.5, Regular, BRIGHT);
+            if let Some(v) = speed {
+                c.text(&format!("{v} Mbps"), end + 7.0, button + 8.0, 12.5, Regular, SOFT);
+            }
+            let stop = Area::new(X + W - 58.0, button + 3.0, 55.0, 24.0);
+            c.fill(stop, 6.0, Rgb(0xffffff).alpha(if self.hover == Some(Action::StopTest) { 0.18 } else { 0.09 }));
+            c.text_middle("Stop", stop.middle().0, button + 7.5, 13.0, Medium, BRIGHT);
+            widgets.push(Widget::new(Action::StopTest, Role::Button, format!("Stop measuring, {what}"), stop));
+        } else {
+            let label = if self.known.is_some() || self.good { "Measure again" } else { "Measure for me" };
+            let over = self.hover == Some(Action::Measure) && !self.hat;
+            c.fill(
+                area,
+                8.0,
+                Rgb(0xffffff).alpha(if self.hat {
+                    0.04
+                } else if over {
+                    0.18
+                } else {
+                    0.09
+                }),
+            );
+            c.icon(Icon::Speed, X + 9.0, button + 6.0, 18.0, if self.hat { DIM } else { GOLD });
+            c.text(label, X + 35.0, button + 7.0, 13.5, Medium, if self.hat { DIM } else { BRIGHT });
+            if self.hat {
+                c.text_right("off: Tinfoil hat", X + W - 11.0, button + 8.5, 12.0, Regular, DIM);
+                widgets.push(Widget::new(Action::Measure, Role::Text, format!("{label}, off: Tinfoil hat"), area));
+            } else {
+                widgets.push(Widget::new(Action::Measure, Role::Button, format!("{label}. {}", about.join(" ")), area));
+            }
+        }
+        for (i, line) in about.iter().enumerate() {
+            c.text(line, X, button + 37.0 + i as f32 * 15.0, 12.0, Regular, if self.metered { AMBER.alpha(1.0) } else { DIM.alpha(1.0) });
+        }
         let w = (W - 12.0) / 2.0;
         for (i, (a, label, text)) in [(Action::DownBox, "Download", &self.down), (Action::UpBox, "Upload", &self.up)].into_iter().enumerate() {
             let x = X + i as f32 * (w + 12.0);
@@ -150,7 +239,7 @@ impl Ask {
         if !self.note.is_empty() {
             let area = Area::new(X, buttons + 1.0, W - 156.0, 30.0);
             for (i, line) in c.art.fonts.wrap(self.note, Regular, 11.5, area.w).iter().enumerate() {
-                c.text(line, X, area.y + i as f32 * 14.0, 11.5, Regular, Rgb(0xffb340));
+                c.text(line, X, area.y + i as f32 * 14.0, 11.5, Regular, if self.good { SOFT } else { AMBER });
             }
             // last, so a screen reader finds it after the buttons
             widgets.push(Widget::new(Action::About, Role::Text, self.note, area));
@@ -170,7 +259,7 @@ mod tests {
     use super::*;
 
     fn typed(known: Option<Internet>, down: &str, up: &str) -> (Option<Answer>, &'static str) {
-        let mut a = Ask::new(1, known, true, false);
+        let mut a = Ask::new(1, known, true, false, false);
         for (which, text) in [(Action::DownBox, down), (Action::UpBox, up)] {
             a.focus = Some(which);
             a.clear_box();
@@ -187,6 +276,35 @@ mod tests {
         for (d, u) in [("67.5", "20"), ("0", "5"), ("100001", "5"), ("99999999999999999999", "5"), ("1,000", "5"), ("-", "5"), ("5", "")] {
             let (answer, note) = typed(None, d, u);
             assert!(answer.is_none() && !note.is_empty(), "{d} {u}");
+        }
+    }
+
+    #[test]
+    fn a_test_fills_the_boxes_and_the_user_saves() {
+        let mut a = Ask::new(1, None, true, false, false);
+        a.tested(Some(Progress::Down(Some(300))));
+        assert!(a.save().is_none(), "nothing yet");
+        a.tested(Some(Progress::Done([512, 48])));
+        assert_eq!(a.save(), Some(Answer::Speed(Internet::new([512, 48]).unwrap())));
+        let mut b = Ask::new(1, Internet::new([500, 50]), false, false, false);
+        b.tested(Some(Progress::Failed));
+        assert!(!b.note.is_empty());
+        assert_eq!(b.save(), Some(Answer::Speed(Internet::new([500, 50]).unwrap())), "what was there stays");
+    }
+
+    #[test]
+    fn with_the_hat_on_there_is_nothing_to_press() {
+        let mut art = Art::new();
+        let has = |a: &Ask| a.widgets.iter().any(|w| w.action == Action::Measure && w.role == Role::Button);
+        for hat in [false, true] {
+            let mut a = Ask::new(1, None, true, hat, false);
+            a.draw(&mut art, 1.0);
+            assert_eq!(has(&a), !hat);
+            for now in [None, Some(Progress::Up(None)), Some(Progress::Done([5, 5])), Some(Progress::Failed)] {
+                a.tested(now);
+                a.draw(&mut art, 1.0);
+                assert!(all_differ(&a.widgets), "{now:?}");
+            }
         }
     }
 

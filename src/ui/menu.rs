@@ -1043,6 +1043,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_screen_reader_can_tell_all_lines_apart() {
+        use crate::readings::{Drive, Link, Net};
+        let adapter = |id, link| Net { id, title: format!("Adapter {id}"), link, ..Default::default() };
+        let now = Readings {
+            drives: vec![Drive { letter: 'C', ..Default::default() }, Drive { letter: 'G', ..Default::default() }],
+            adapters: vec![adapter(2, Link::Vpn), adapter(3, Link::Virtual)],
+            ..Default::default()
+        };
+        let mut art = Art::new();
+        let mut presses = vec![Action::Adapters, Action::More(Group::Drives), Action::More(Group::Networks), Action::Help, Action::Theme(Theme::Custom)];
+        presses.extend(now.sections().into_iter().chain([Section::Extra('G'), Section::Adapter(2)]).map(Action::Open));
+        for hat in [false, true] {
+            for press in &presses {
+                let mut s = Settings { hat, ..Default::default() };
+                let mut m = Menu::new(false);
+                _ = m.act(press, &mut s, &now);
+                m.draw(&mut art, &s, &now, 1.0, 5000.0);
+                assert!(m.widgets.len() > 15 && all_differ(&m.widgets), "{press:?}, hat {hat}");
+            }
+        }
+    }
+
+    #[test]
     fn long_names_get_more_room() {
         let w = share_out(257.0, &[41.7, 46.2, 55.2, 73.6]);
         assert_eq!(w[3], 73.6);

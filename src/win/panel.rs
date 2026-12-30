@@ -1,13 +1,16 @@
 //! The windows of the menu, the About box, the question about the internet speed and the small hints.
 
+use super::speedtest::Test;
 use super::spoken::Wish;
 use super::*;
+use crate::speedtest::Progress;
 use crate::ui::about;
 use crate::ui::canvas::{Area, Art, Canvas, Rgb};
 use crate::ui::menu::{self, After, Menu, Step};
 use crate::ui::speed::{self, Answer, Ask};
 use crate::ui::text::Weight;
 use crate::ui::widgets::{self, Action, Move, Role, Widget};
+use crate::update::Update;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
@@ -25,11 +28,13 @@ pub struct Panel {
     held: Option<(i32, i32)>,
     tracking: bool,
     spoken: spoken::Shared,
+    /// The speed test, while it runs. It stops when this panel goes.
+    test: Option<Test>,
 }
 
 enum Kind {
     Menu(Box<Menu>),
-    About { widgets: Vec<Widget>, hover: Option<Action>, focus: Option<Action> },
+    About { widgets: Vec<Widget>, hover: Option<Action>, focus: Option<Action>, update: Update },
     Speed(Box<Ask>),
 }
 
@@ -62,6 +67,7 @@ impl Panel {
             held: None,
             tracking: false,
             spoken: spoken::Spoken::new(hwnd, name),
+            test: None,
         })
     }
 
@@ -78,6 +84,10 @@ impl Panel {
             Kind::Speed(a) => Some(a),
             _ => None,
         }
+    }
+
+    pub fn is_testing(&self) -> bool {
+        self.test.is_some()
     }
 
     /// Asks by itself, on the first start.
@@ -121,7 +131,7 @@ impl Panel {
     fn under(&self, x: f32, y: f32) -> Option<Action> {
         match &self.kind {
             Kind::Menu(m) => m.at(x, y).map(|w| w.action.clone()),
-            Kind::About { widgets, .. } => widgets.iter().find(|w| w.area.has(x, y)).map(|w| w.action.clone()),
+            Kind::About { widgets, .. } => widgets.iter().find(|w| w.role != Role::Text && w.area.has(x, y)).map(|w| w.action.clone()),
             Kind::Speed(a) => a.widgets.iter().find(|w| w.role != Role::Text && w.area.has(x, y)).map(|w| w.action.clone()),
         }
     }
@@ -205,7 +215,7 @@ impl App {
 
     pub fn open_about(&mut self) {
         let area = desktop::work_area(self.at);
-        let kind = Kind::About { widgets: Vec::new(), hover: None, focus: None };
+        let kind = Kind::About { widgets: Vec::new(), hover: None, focus: None, update: Update::NotAsked };
         let Some(mut p) = Panel::new(kind, (area.left, area.top), w!("About CyberDash"), WINDOW_EX_STYLE(0)) else { return };
         let size = (about::WIDTH * p.scale, about::HEIGHT * p.scale);
         p.at = ((area.left + area.right - size.0 as i32) / 2, (area.top + area.bottom - size.1 as i32) / 2);
@@ -218,7 +228,7 @@ impl App {
     /// from what the user is doing: it does not become the window that gets the typing.
     pub fn open_speed(&mut self, first: bool) {
         let Some(network) = self.now.net.network else { return };
-        let ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat);
+        let ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat, self.now.net.metered);
         self.dialog = Panel::new(Kind::Speed(Box::new(ask)), self.at, w!("CyberDash internet speed"), WINDOW_EX_STYLE(0));
         if let Some(p) = &mut self.dialog {
             p.beside = true;
@@ -228,6 +238,56 @@ impl App {
             Some(p) if first => unsafe { _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE) },
             _ => self.show_panel(false),
         }
+    }
+
+    fn start_test(&mut self) {
+        if self.settings.hat || self.dialog.as_ref().is_none_or(Panel::is_testing) {
+            return;
+        }
+        // pressing it is a choice, so from now on the app may go online
+        self.fresh = false;
+        self.set_gate();
+        let test = Test::start(self.dash);
+        let Some(p) = &mut self.dialog else { return };
+        p.test = test;
+        let now = p.test.as_ref().map_or(Progress::Failed, Test::progress);
+        if let Some(a) = p.ask() {
+            a.tested(Some(now));
+        }
+        self.draw_speed();
+    }
+
+    fn stop_test(&mut self) {
+        let Some(p) = &mut self.dialog else { return };
+        p.test = None;
+        if let Some(a) = p.ask() {
+            a.tested(None);
+        }
+        self.draw_speed();
+    }
+
+    pub fn test_moved(&mut self) {
+        let Some(p) = &mut self.dialog else { return };
+        // a late message of a test that was stopped
+        let Some(now) = p.test.as_ref().map(Test::progress) else { return };
+        if matches!(now, Progress::Done(_) | Progress::Failed) {
+            p.test = None;
+        }
+        if let Some(a) = p.ask() {
+            a.tested(Some(now));
+        }
+        self.draw_speed();
+    }
+
+    fn show_update(&mut self, now: Update) {
+        if let Some(Kind::About { update, .. }) = self.dialog.as_mut().map(|p| &mut p.kind) {
+            *update = now;
+            self.draw_about();
+        }
+    }
+
+    pub fn update_found(&mut self) {
+        self.show_update(self.reader.update());
     }
 
     fn draw_speed(&mut self) {
@@ -263,8 +323,8 @@ impl App {
 
     fn draw_about(&mut self) {
         let Some(p) = &mut self.dialog else { return };
-        let Kind::About { widgets, hover, focus } = &mut p.kind else { return };
-        let (picture, all) = about::draw(&mut self.art, &system::windows_name(), self.settings.hat, hover.as_ref(), focus.as_ref(), p.scale);
+        let Kind::About { widgets, hover, focus, update } = &mut p.kind else { return };
+        let (picture, all) = about::draw(&mut self.art, &system::windows_name(), self.settings.hat, *update, hover.as_ref(), focus.as_ref(), p.scale);
         *widgets = all;
         let margin = (menu::MARGIN * p.scale).round() as i32;
         p.surface.show(p.hwnd, (p.at.0 - margin, p.at.1 - margin), &picture);
@@ -538,12 +598,24 @@ impl App {
             }
             Action::GetHelp => self.write_mail(false),
             Action::CopyDetails => system::copy(&about::details(&system::windows_name())),
+            Action::CheckUpdate if !self.settings.hat => {
+                self.fresh = false;
+                self.set_gate();
+                self.show_update(Update::Asking);
+                self.reader.find_update();
+            }
+            Action::GetUpdate => system::open_page(about::RELEASES),
+            Action::Measure => self.start_test(),
+            Action::StopTest => self.stop_test(),
             Action::Close => self.close_panel(false),
             Action::SaveSpeed => self.save_speed(),
             Action::Hat => {
                 self.settings.hat = !self.settings.hat;
                 if let Some(ask) = self.dialog.as_mut().and_then(Panel::ask) {
                     ask.hat = self.settings.hat;
+                }
+                if self.settings.hat && self.dialog.as_ref().is_some_and(Panel::is_testing) {
+                    self.stop_test();
                 }
                 self.changed();
                 self.draw_speed();

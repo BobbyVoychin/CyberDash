@@ -13,7 +13,7 @@ use windows::Win32::NetworkManagement::Ndis::*;
 use windows::Win32::Networking::NetworkListManager::*;
 use windows::Win32::Networking::WinSock::*;
 use windows::Win32::System::Com::*;
-use windows::core::GUID;
+use windows::core::{GUID, Interface};
 
 /// Windows tells when an adapter or an address changes, so this look is only for safety. Seconds.
 const LOOK_EVERY: u32 = 120;
@@ -53,6 +53,7 @@ pub struct Net {
     /// Windows' own network list, and what it said about this PC as a whole.
     list: Option<INetworkListManager>,
     reach: i32,
+    metered: bool,
     tick: u32,
     /// Goes up each time another connection or address is used.
     pub changes: u32,
@@ -168,6 +169,13 @@ fn ask_windows(list: &INetworkListManager, all: &mut [Adapter]) -> Option<()> {
     }
 }
 
+/// Whether Windows knows of a limit or a price for what goes over the connection in use.
+fn is_metered(list: &INetworkListManager) -> bool {
+    let mut cost = 0;
+    let known = list.cast::<INetworkCostManager>().and_then(|c| unsafe { c.GetCost(&mut cost, std::ptr::null()) });
+    known.is_ok() && !matches!(NLM_CONNECTION_COST(cost as i32), NLM_CONNECTION_COST_UNKNOWN | NLM_CONNECTION_COST_UNRESTRICTED)
+}
+
 /// `route` is the adapter everything for the internet goes through.
 fn state(a: &Adapter, tunnel: bool, route: Option<u32>) -> State {
     match a.internet {
@@ -232,7 +240,8 @@ impl Net {
             state: State::Disconnected,
             ..Default::default()
         };
-        let now = main.map_or_else(missing, |a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Net)));
+        let mut now = main.map_or_else(missing, |a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Net)));
+        now.metered = self.metered;
         let others = self.adapters.iter().filter(|a| Some(a.id) != id);
         let mut others: Vec<_> = others.map(|a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Adapter(a.id)))).collect();
         // some VPNs take their adapter away with them
@@ -280,6 +289,7 @@ impl Net {
             }
             if ask {
                 _ = ask_windows(list, &mut self.adapters);
+                self.metered = is_metered(list);
             }
         }
         self.tick = self.tick.wrapping_add(1);
