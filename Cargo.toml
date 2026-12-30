@@ -1,6 +1,6 @@
 [package]
 name = "cyberdash"
-version = "1.6.3"
+version = "1.6.4"
 edition = "2024"
 rust-version = "1.90"
 description = "A small, very light system dashboard for the desktop"
@@ -33,10 +33,13 @@ windows-core = { version = "0.101", default-features = false, features = ["proc-
 windows = { version = "0.101", default-features = false, features = [
     "std",
     "ApplicationModel",
+    "Foundation_Collections",
+    "Services_Store",
     "Wdk_Graphics_Direct3D",
     "Wdk_System_SystemInformation",
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_DXCore",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",

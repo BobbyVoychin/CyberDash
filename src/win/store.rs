@@ -4,12 +4,16 @@
 //! What is different when CyberDash comes from the Microsoft Store. It is the same program, in a
 //! package that Windows installs, updates and removes by itself.
 
+use crate::update::Update;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::time::Duration;
 use windows::ApplicationModel::{StartupTask, StartupTaskState};
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Services::Store::{StoreContext, StorePackageUpdate, StorePackageUpdateState};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
 use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
-use windows::core::{PWSTR, h};
+use windows::Win32::UI::Shell::IInitializeWithWindow;
+use windows::core::{Interface, PWSTR, h};
 
 /// Windows' own name for the package, or nothing for a copy that was installed the ordinary way.
 pub fn package() -> Option<&'static str> {
@@ -59,9 +63,93 @@ pub fn start_with_computer(on: bool) -> bool {
     now == on
 }
 
+/// What the Store has for this copy, from the check until the user presses "Update now".
+static NEWS: Mutex<Option<(StoreContext, Vec<StorePackageUpdate>)>> = Mutex::new(None);
+
+/// A Store that is broken or switched off may never answer.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Runs it on a thread of its own and stops waiting for it after a while.
+fn within<T: Send + 'static>(time: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tell, answer) = mpsc::channel();
+    std::thread::Builder::new().name("store".into()).spawn(move || tell.send(f())).ok()?;
+    answer.recv_timeout(time).ok()
+}
+
+/// Windows wants to know which window its questions belong to.
+fn belongs_to(store: &StoreContext, window: isize) -> windows::core::Result<()> {
+    unsafe { store.cast::<IInitializeWithWindow>()?.Initialize(HWND(window as _)) }
+}
+
+/// Asks the Microsoft Store whether it has a newer version. Waits, so never call it from the window.
+/// Asked too often, the Store only repeats its last answer.
+pub fn find_update(window: isize) -> Update {
+    let look = move || -> windows::core::Result<bool> {
+        let store = StoreContext::GetDefault()?;
+        belongs_to(&store, window)?;
+        let found: Vec<_> = store.GetAppAndOptionalStorePackageUpdatesAsync()?.join()?.into_iter().collect();
+        let any = !found.is_empty();
+        *NEWS.lock().unwrap_or_else(|e| e.into_inner()) = any.then_some((store, found));
+        Ok(any)
+    };
+    match within(PATIENCE, look) {
+        Some(Ok(true)) => Update::Ready,
+        Some(Ok(false)) => Update::Newest,
+        _ => Update::NoAnswer,
+    }
+}
+
+/// Windows asks the user, downloads the new version from the Store and installs it. For that it closes
+/// CyberDash, and starts it again (see `RegisterApplicationRestart`). Microsoft wants this call to come
+/// from the thread of the window. It does not wait: `done` gets the answer later, from any thread.
+pub fn install_update(window: isize, done: impl FnOnce(Update) + Send + 'static) {
+    let news = NEWS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let ask = news.as_ref().map(|(store, found)| {
+        belongs_to(store, window)?;
+        store.RequestDownloadAndInstallStorePackageUpdatesAsync(&windows::Foundation::Collections::IIterable::from(
+            found.iter().cloned().map(Some).collect::<Vec<_>>(),
+        ))
+    });
+    let Some(Ok(ask)) = ask else { return done(Update::Failed) };
+    // a failure here leaves "Windows is updating CyberDash", which is then true
+    _ = ask.when(move |answer| {
+        done(match answer.and_then(|a| a.OverallState()) {
+            Ok(StorePackageUpdateState::Completed) => Update::Newest,
+            Ok(StorePackageUpdateState::Canceled) => {
+                *NEWS.lock().unwrap_or_else(|e| e.into_inner()) = news;
+                Update::Ready
+            }
+            _ => Update::Failed,
+        })
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_store_that_never_answers_is_given_up() {
+        let wait = Duration::from_millis(50);
+        assert_eq!(within(wait, || std::thread::sleep(Duration::from_secs(5))), None);
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
+    }
+
+    #[test]
+    fn nothing_is_installed_that_was_not_found_first() {
+        let (tell, answer) = mpsc::channel();
+        install_update(0, move |u| _ = tell.send(u));
+        assert_eq!(answer.recv().unwrap(), Update::Failed);
+    }
+
+    /// Run with: cargo test the_store_says_no -- --ignored
+    #[test]
+    #[ignore = "asks the Microsoft Store"]
+    fn the_store_says_no_to_an_ordinary_copy() {
+        let start = std::time::Instant::now();
+        assert_eq!(find_update(0), Update::NoAnswer);
+        println!("after {:?}", start.elapsed());
+    }
 
     #[test]
     fn an_ordinary_copy_is_no_package() {

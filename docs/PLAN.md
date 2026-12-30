@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.3
+# CyberDash: plan for version 1.6.4
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -14,13 +14,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | CPU | use | speed | use | top app | busiest core | second app | cores and threads |
 | RAM | use | used of total | use | top app | free | second app | type and speed |
-| GPU | use | memory used of total | use | top app | free memory | second app | speed, "0.8 of 1.9 GHz" |
+| GPU | use | memory used of total | use | top app | free memory | second app | speed, "0.8 of 1.9 GHz", or the name where the driver gives none |
 | Drive | space used | read and write speed | read and write | activity, small bar | free space | response time | total space |
 | Network | share of the internet speed in use | down and up | down and up | network name | private IP | internet speed | public IP |
 
 - Drives: how full one is matters, how busy it is hardly ever does, so space used is the big number. Activity is always written with its word ("29% active"), and its small bar never turns red, because busy is normal.
 - The temperature of CPU, GPU and drives goes **under the icon**, the number and its word. Without a reading the place stays empty and nothing else moves.
-- Left out on purpose: RAM slots, the name of the graphics card (it shows when pointing at the icon), swap, and top apps for drives and network, which Windows gives only with admin rights.
+- Left out on purpose: RAM slots, the name of a graphics card that has a speed to show (pointing at the icon says it), swap, and top apps for drives and network, which Windows gives only with admin rights.
 - Read and write are spelled out ("read 120 write 45 MB/s"); down and up use arrows. Numbers are bright. The first word or arrow has the colour of the solid graph line, the second the paler colour of the dashed one.
   Speeds are always in MB/s, everywhere: "read 7400 write 45 MB/s", "read 120 write 0.4 MB/s". The unit never changes, so any two speeds compare at a glance. One decimal below 10; anything above zero but under 0.1 is "<0.1", never zero.
   If both speeds of a pair are 10,000 or more, leave the unit out so the line fits.
@@ -73,7 +73,14 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - CPU: speed now and at most ("4.1 of 4.4 GHz") in every mode. The highest speed comes from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
 - GPU: live and highest speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
 - GPU: memory used and total ("1.3 of 8 GB"). Total comes from DXGI (`DedicatedVideoMemory`), rounded to a whole GB; tested on Windows 11 without admin rights.
-  Graphics built into the processor, and Apple chips, share the RAM: show only the amount used there.
+  - **Graphics inside the processor share the RAM and look the same as a card** (30 December 2026; before that only the amount used was shown): "1.2 of 8 GB" and "6.8 GB free". Pointing at the icon or the free memory says that it is shared.
+    - Whether they are inside the processor is what Windows says (DXCore, `IsIntegrated`). If it does not know: less than half a GB of own memory. Before that every chip with half a GB or more set aside counted as a card, as some from AMD do.
+    - Used: what was set aside as the PC starts plus what is borrowed (both counters of `GPU Adapter Memory`). Total: `DedicatedVideoMemory` plus `SharedSystemMemory`, "the most system memory the adapter may use" (Microsoft). So the two always belong together, however the maker divided them. Free is never below 0 or above the total.
+    - Windows chooses how much that is; on a PC with 64 GB of RAM and a card it says 48 GB, so on a laptop it can be more than half of the RAM.
+    - Speed and temperature come from the same call as for a card: no guess, no extra library, no driver. Without a temperature its place stays empty.
+    - **A GPU whose driver gives no speed shows its name there**, such as "Iris Xe" (30 December 2026), so every section keeps two lines. It goes with the tick of Speed. A card that gave a speed once never shows its name there, so a missed reading only leaves the place empty.
+    - Names are cut to what matters: no maker, no "GPU", no memory in brackets. "Intel(R) Graphics" stays "Intel Graphics".
+    - Tried for real only on a PC with a card. The sums are tested with made-up numbers of all three kinds.
 - **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
   A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
 - Hidden items are not measured, so hiding things also saves work.
@@ -168,7 +175,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Fried makes the whole section look alarming: a frame with a red light inside, a flame instead of the icon, and dark text on a filled red label.
   - It starts after 5 seconds, so a short spike raises no alarm. The light swells slowly three times and then stays; no swelling when Windows is set to show no animations. A screen reader says it once: "CPU 95 degrees, Fried: too hot".
   - **It cannot be taken for high use**, which only colours the number and the bar. Heat has a red of its own and never touches those two. So "100% at 60 degrees" and "20% at 95 degrees" look nothing alike.
-  - No temperature shown means no alarm, so there is none in Noob.
+  - No temperature shown means no alarm, so there is none in Noob, but for the CPU with its helper.
 - It goes up a level at once, and down only when 2 degrees below it, so the word does not flicker.
 - Use the device's own limits instead when it reports sensible ones.
 - GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.
@@ -191,6 +198,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The main app keeps running without admin rights. Each part is removed on its own, as the helper may serve the CyberDash of the Store too. Removing an installed 1.6.1 or older still takes the helper along: whoever moves to the Store removes that first and installs the temperature after.
   - Never use WinRing0: Microsoft Defender flags it as a vulnerable driver.
   - **How it is built** (`src/win/helper.rs`, `installer/temperature.iss`): the helper lives in Program Files, because a service in a folder the user can change would give any program admin rights.
+  - **The temperature appears by itself** (30 December 2026): CyberDash looks every 2 seconds for the two names of the helper, before 1.6.4 every 30. No restart, no question, and the installer of the helper starts nothing: it has admin rights, and CyberDash must never get them.
+    - The first time the helper is found, the CPU temperature is switched on in every mode, also in Noob. The settings remember that (`cpu-temperature-found`), so it happens once: hidden after that, it stays hidden. In Player and above it was on by itself, so a hidden one was hidden on purpose and stays so. In Noob nobody can tell, so it is shown.
+    - From then on, choosing Noob leaves the CPU temperature as it is, and Noob still counts as chosen.
+    - While the whole CPU section is off nothing is looked for.
   - The app can only wake the helper. The helper then writes one number into memory that others can read and not change. Asked nothing for a minute, it lets go of the driver and sleeps.
   - It keeps two of the system's rights, asks the processor two questions at most, both only reading, and takes turns with other sensor programs.
   - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them.
@@ -246,7 +257,12 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The first Store version is 1.6.3. A test on a clean PC before it was dropped (30 December 2026): the owner tries the version from the Store on another PC once it is live.
   - When the Store updates CyberDash while it runs, Windows closes it and starts it again (`RegisterApplicationRestart`, 1.6.3). Not after a crash or a restart of the PC, and only for the package. Seen working only once there is a second version in the Store.
   - Upload the package that GitHub built, not one from the owner's PC: the program holds the folder names of the PC that built it.
-  - What differs is in `src/win/store.rs` and is found out while running, so there is one program and not two: "Start with the computer" is a task of the package, and "Updates" in About says that the Store does it.
+  - What differs is in `src/win/store.rs` and is found out while running, so there is one program and not two: "Start with the computer" is a task of the package, and the updates come from the Store.
+  - **"Update now" in About** (1.6.4, 30 December 2026): "Check for updates" asks the Store (`StoreContext`), and "Update now" lets Windows ask the user, download and install. Only on a click, and off with the tinfoil hat on. The window never waits for the Store; after a minute without an answer it says so.
+    - Microsoft limits the check to one in 30 minutes and ten a day, and then repeats the last answer. A new version can take some hours to be found.
+    - The Store does not say which version it has, so the button has no number.
+    - **Not tried for real**: that needs a second version in the Store. Tried: a copy that is not from the Store gets "Could not check" in half a second.
+    - The copy from GitHub still only opens the page and never downloads or starts anything.
   - Settings: those of an installed copy are used on and saved in the same place (tried with a small package on 30 December 2026: the file is replaced where it is, not in a hidden copy), so nothing is lost and only one of the two runs at a time. A new user gets the file in the folder of the package, because Windows hides anything new a package writes in `%APPDATA%` from other programs, Notepad too.
   - Switched off in Task Manager, Windows lets no app switch its start back on. CyberDash then opens the page of Windows Settings where the user can.
 - Until the page in the Store is there, the ordinary installer stays the way to get CyberDash. After that: decide whether it stays.
@@ -257,7 +273,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
 - Windows `.exe` on the Releases page (Mac `.dmg`: set aside). Both downloads are at the very top of the README, the ordinary installer first and the optional CPU temperature second, then what each one is (30 December 2026). Each is linked once more, under Install and under CPU temperature. All four links hold the version of the release, the one of the CPU temperature too, so change them with every release. The README guide is a few plain steps, no technical words,
   including what to click when the system warns about an unknown developer.
-- **Updates: only when the user asks.** "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
+- **A shortcut on the desktop** (1.6.4, 30 December 2026): offered on the last page of the installer, ticked. Only on a first install, so one that was deleted does not come back with an update; a silent install makes none; the uninstaller removes only the one it made. A shortcut of the same name that is there already is left alone, and then nothing is offered. Tried with its window by `installer/test-shortcut.ps1`, on a trial that stands beside the real CyberDash.
+- **Updates: only when the user asks.** The copy from GitHub: "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
   The app never checks by itself, and never downloads or starts anything. Without an answer it says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.
 - Later: Microsoft Store, which signs the app and updates it. On Mac (set aside) the app says when a new version is out (off when weather is off).
 
@@ -307,10 +324,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.3.
+Not built yet, and nothing here holds up 1.6.4.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

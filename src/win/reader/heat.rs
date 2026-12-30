@@ -50,7 +50,7 @@ pub struct Heat {
     helper: Option<Helper>,
     /// Seconds without an answer.
     silent: u32,
-    /// Seconds until the helper is looked for again.
+    /// Seconds to skip before the helper is looked for again.
     wait: u32,
     last: Option<(f32, Instant)>,
 }
@@ -64,6 +64,11 @@ impl Heat {
         self.last.filter(|l| l.1.elapsed() < HOLD).map(|l| l.0)
     }
 
+    /// The helper is on this PC and runs.
+    pub fn is_there(&self) -> bool {
+        self.helper.is_some()
+    }
+
     /// What the helper wrote after the question of a second ago. Then asks for the next.
     fn ask(&mut self) -> Option<Answer> {
         if self.helper.is_none() {
@@ -71,7 +76,8 @@ impl Heat {
                 self.wait -= 1;
                 return None;
             }
-            self.wait = 30;
+            // only two names are looked up, so it may be there a moment after it was installed
+            self.wait = 1;
             self.silent = 0;
             self.helper = Helper::open();
         }

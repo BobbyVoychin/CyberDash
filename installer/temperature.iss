@@ -37,8 +37,8 @@ CloseApplications=no
 [Messages]
 WelcomeLabel1=The CPU temperature for CyberDash
 WelcomeLabel2=Windows gives the temperature of the processor only to a driver. So this installs two things for the whole PC:%n%nPawnIO, a signed driver by namazso. It is powerful: a program that already has admin rights could use it to change processor settings. Some game anti-cheat tools refuse it.%n%nThe CyberDash helper, a small service that reads one number and passes it on.%n%nIf you do not need the temperature, press Cancel: the rest of CyberDash works without it.
-FinishedLabelNoIcons=CyberDash shows the CPU temperature within a minute, if Temperature is ticked under CPU in its menu.
-FinishedLabel=CyberDash shows the CPU temperature within a minute, if Temperature is ticked under CPU in its menu.
+FinishedLabelNoIcons=The temperature shows under the CPU icon in CyberDash: in a moment if CyberDash is open, or else when you start it.%n%nIf you hid it before, tick Temperature under CPU in the menu.
+FinishedLabel=The temperature shows under the CPU icon in CyberDash: in a moment if CyberDash is open, or else when you start it.%n%nIf you hid it before, tick Temperature under CPU in the menu.
 
 [Files]
 Source: "..\target\release\cyberdash-helper.exe"; DestDir: "{app}"; Flags: ignoreversion

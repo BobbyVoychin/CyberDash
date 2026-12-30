@@ -74,8 +74,11 @@ list.
 
 GOOD TO KNOW
 
+The CPU temperature appears by itself under the CPU icon: in a moment if
+CyberDash is open, or else when you next start it.
+
 For a new version, right-click CyberDash, then About, Check for updates. It
-looks only when you click.
+looks only when you click. Install the new one over the old one.
 
 Copyright (C) 2026 Bobby Voychin. CyberDash is free software under the GNU
 General Public License, version 3, with no warranty. You may use, change and

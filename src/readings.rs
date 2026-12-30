@@ -93,6 +93,8 @@ pub struct Cpu {
     /// The highest speed the maker promises.
     pub max_ghz: Option<f32>,
     pub temperature: Option<Temperature>,
+    /// The optional helper for the temperature runs on this PC.
+    pub helper: bool,
     pub top: Option<TopApp>,
     pub second: Option<TopApp>,
     /// Real cores, and how many threads they run at once.
@@ -115,8 +117,11 @@ pub struct Ram {
 pub struct Gpu {
     pub used: Option<f32>,
     pub memory_gb: Option<f32>,
-    /// Nothing when the card shares the RAM.
     pub total_gb: Option<f32>,
+    /// Graphics inside the processor, which use a part of the RAM.
+    pub shares_ram: bool,
+    /// Whether the driver of this card has given a speed, now or before. Nothing until it was asked.
+    pub knows_speed: Option<bool>,
     pub temperature: Option<Temperature>,
     pub top: Option<TopApp>,
     pub second: Option<TopApp>,

@@ -9,7 +9,7 @@ This page says exactly what it does, so you can check it.
 
 | What | Where it comes from |
 | --- | --- |
-| CPU, RAM and GPU use, speed, graphics card temperature | Windows' own counters and the graphics driver |
+| CPU, RAM and GPU use, speed, memory of the graphics, graphics card temperature | Windows' own counters and the graphics driver |
 | Names of the busiest apps | the list of running programs, as in Task Manager. The names stay on your PC. |
 | Drives: type, space, activity, temperature | Windows. It never opens or lists your files. |
 | Network: name, speed, private IP, whether a VPN is on | Windows. It never looks at what you send or receive, and sends nothing to test a connection. |
@@ -29,7 +29,7 @@ One that cannot be read is left out. CyberDash never guesses.
 
 ### CPU temperature
 
-Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is **a separate download**, `CyberDash-CPU-temperature-1.0.1.exe`, that you install only if you want it. Everything else works without it.
+Windows does not let ordinary programs read the sensor in the processor; only a driver can. So this is **a separate download**, `CyberDash-CPU-temperature-1.0.2.exe`, that you install only if you want it. Everything else works without it.
 It installs two things for the whole PC:
 
 - **[PawnIO](https://pawnio.eu)**, a signed driver by namazso, also used by other sensor programs. It is installed unchanged, with its own installer. Only administrators and Windows itself can use it.
@@ -43,7 +43,7 @@ The helper has higher rights than CyberDash, so it can do very little:
 - It asks the processor two questions at most, and both only read.
 - It never uses the network and keeps no log.
 - It sits in Program Files, where only administrators can change it, and keeps two of the many rights a service can have.
-- It starts with Windows and sleeps until CyberDash asks. After a minute without a question it lets go of the driver.
+- It starts with Windows and sleeps until CyberDash asks. CyberDash looks every 2 seconds whether the helper is there, by its two names and nothing else. After a minute without a question it lets go of the driver.
 
 **Admin rights** are asked for when you install this part and when you remove it. CyberDash itself always runs without them.
 
@@ -62,7 +62,8 @@ Only these things, all over an encrypted connection. The weather and your public
 | Search for a town | Open-Meteo | the name you typed and the language it is written in; then the rounded places and time zones of the towns it found, to check their time | when you press Enter or click Find. A big city out of Windows' own list needs no search; its name is sent once if you tick its weather. So is a town set before version 1.6.1, to find its time zone. | do not search, or choose a city that shows while you type |
 | Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes; after a failed answer, again a minute later. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. | untick Public IP under Network in the menu |
 | Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again" | do not click it, or type your speed |
-| Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window. The CyberDash of the Microsoft Store never asks: the Store updates it. | do not click it |
+| Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window | do not click it |
+| Check for updates, in the CyberDash of the Microsoft Store from version 1.6.4 on | Microsoft, by Windows and not by CyberDash itself | what Windows sends Microsoft for any app of the Store | when you click it in the About window. If there is a new version, "Update now" lets Windows ask you, download and install it. | do not click it |
 
 No PC knows its own public IP, so it has to be asked for. The request holds nothing else about you.
 In Nightmare your public IP is on your dashboard, so cover it before you share a picture.
@@ -77,7 +78,7 @@ In Nightmare your public IP is on your dashboard, so cover it before you share a
 
 - Weather, the search for towns, your public IP, the speed test and the check for updates are off. Network and cloud drives are not asked for their space. Links and email are not opened; you get the address to copy.
 - Both clocks go on in the time of their towns, which Windows knows by itself.
-- Everything that goes online passes one gate in the code, `src/win/web.rs`. With the hat on the gate refuses, also halfway through a request.
+- Everything that CyberDash sends passes one gate in the code, `src/win/web.rs`. With the hat on the gate refuses, also halfway through a request. The one thing it asks Windows to do online, the update from the Microsoft Store, cannot be clicked then.
 - If the settings file is damaged and CyberDash cannot tell whether the hat was on, it stays on until you choose.
 - For many PCs, put a file with the single line `tinfoil-hat = yes` at `%APPDATA%\CyberDash\settings.txt` before the first start.
 - It speaks for CyberDash only. Windows and your other programs still do what they always do.
@@ -88,7 +89,7 @@ Tested on 30 December 2026: ten minutes in Nightmare with everything switched on
 
 - no account, advertising, tracking or usage statistics
 - no reading of files, passwords, browser history, keyboard or screen
-- no downloading or running of code, and no updating by itself. The check for updates only tells you; you download from the page yourself.
+- no downloading or running of code, and no updating by itself. With the version from GitHub, the check for updates only tells you; you download from the page yourself. With the one from the Microsoft Store, Windows downloads and installs the new version from the Store, after you click "Update now" and say yes.
 - no open ports: nothing can connect to it
 - no log. Your IP address and the name of your network are shown on the screen and never saved.
 
@@ -130,17 +131,17 @@ On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the tw
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.3-windows.exe
+Get-FileHash .\CyberDash-1.6.4-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.3-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.4-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 For a file that GitHub built after this repository became public, [GitHub's own tool](https://cli.github.com) can also check that it was built from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.3-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.4-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 Versions built before that have no such proof, 1.6.1 and 1.6.2 among them. The tool then finds nothing, and the checksum is the way to check.

@@ -11,12 +11,57 @@ use crate::readings::{self, Limits, Temperature};
 use std::collections::HashMap;
 use windows::Wdk::Graphics::Direct3D::*;
 use windows::Win32::Foundation::LUID;
+use windows::Win32::Graphics::DXCore::{DXCoreCreateAdapterFactory, IDXCoreAdapter, IDXCoreAdapterFactory, IsIntegrated};
 use windows::Win32::Graphics::Dxgi::*;
+
+/// Less than this is never a real card, only a small part of the RAM set aside.
+const HALF_A_GB: usize = 512 << 20;
 
 struct Card {
     luid: LUID,
     name: String,
-    memory: usize,
+    memory: Memory,
+    /// It has given a speed at least once, so after a missed reading the name does not take its place.
+    knows_speed: Option<bool>,
+}
+
+/// In bytes.
+struct Memory {
+    /// Of the card itself. For graphics inside the processor: the RAM set aside as the PC starts.
+    own: usize,
+    /// The most it may take of the rest of the RAM.
+    ram: usize,
+    /// It has no memory of its own.
+    shares: bool,
+}
+
+impl Memory {
+    /// `integrated` is what Windows says, if it knows.
+    fn new(own: usize, ram: usize, integrated: Option<bool>) -> Self {
+        Memory { own, ram, shares: integrated == Some(true) || own < HALF_A_GB }
+    }
+
+    /// Used and at most, in GB. A card counts only its own memory. Graphics that share the RAM count
+    /// what was set aside and what they borrow, so it does not matter how the maker divided the two.
+    fn count(&self, used_own: f64, used_ram: f64) -> (f32, Option<f32>) {
+        let gb = |v: f64| (v / (1u64 << 30) as f64) as f32;
+        let (used, most) = if self.shares { (used_own + used_ram, self.own + self.ram) } else { (used_own, self.own) };
+        let (used, most) = (gb(used), gb(most as f64));
+        // makers say 8 GB when it is a little less
+        let most = Some(if most >= 1.0 { most.round() } else { most }).filter(|m| *m > 0.0);
+        (most.map_or(used, |m| used.min(m)), most)
+    }
+}
+
+/// Whether Windows says that these graphics are inside the processor.
+fn is_integrated(luid: LUID) -> Option<bool> {
+    let mut yes = 0u8;
+    unsafe {
+        let all: IDXCoreAdapterFactory = DXCoreCreateAdapterFactory().ok()?;
+        let one: IDXCoreAdapter = all.GetAdapterByLuid(&luid).ok()?;
+        one.GetProperty(IsIntegrated, size_of_val(&yes), &mut yes as *mut _ as _).ok()?;
+    }
+    Some(yes != 0)
 }
 
 #[derive(Default)]
@@ -60,12 +105,13 @@ impl Gpu {
             let Ok(desc) = (unsafe { factory.EnumAdapters1(i).and_then(|a| a.GetDesc1()) }) else { break };
             let software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
             if !software && !self.cards.iter().any(|c| c.luid == desc.AdapterLuid) {
-                self.cards.push(Card { luid: desc.AdapterLuid, name: card_name(&desc.Description), memory: desc.DedicatedVideoMemory });
+                let memory = Memory::new(desc.DedicatedVideoMemory, desc.SharedSystemMemory, is_integrated(desc.AdapterLuid));
+                self.cards.push(Card { luid: desc.AdapterLuid, name: card_name(&desc.Description), memory, knows_speed: None });
             }
         }
         self.factory = Some(factory);
-        // the biggest card first
-        self.cards.sort_by_key(|c| std::cmp::Reverse(c.memory));
+        // a real card first, and the biggest of them
+        self.cards.sort_by_key(|c| (c.memory.shares, std::cmp::Reverse(c.memory.own)));
         self.shown = 0;
     }
 
@@ -109,28 +155,30 @@ impl Gpu {
         self.by_process = by_process.into_iter().filter(|((c, _), _)| *c == best).map(|((_, p), v)| (p, v)).collect();
         out.used = Some(used(best));
 
-        let card = &self.cards[best];
-        // below half a GB it is only a small part of the RAM set aside for the card
-        let own = card.memory >= 512 << 20;
-        let mut memory = 0.0;
+        let card = &mut self.cards[best];
         if want.part(Section::Gpu, part::FIGURE) || want.part(Section::Gpu, part::SECOND) {
-            c.each(if own { 1 } else { 2 }, |name, v| {
-                if parts(name).is_some_and(|p| p.1 == card.luid) {
-                    memory += v;
-                }
-            });
+            let mut sum = |counter| {
+                let mut all = 0.0;
+                c.each(counter, |name, v| {
+                    if parts(name).is_some_and(|p| p.1 == card.luid) {
+                        all += v;
+                    }
+                });
+                all
+            };
+            let (used, most) = card.memory.count(sum(1), if card.memory.shares { sum(2) } else { 0.0 });
+            (out.memory_gb, out.total_gb) = (Some(used), most);
         }
-        let gb = |v: f64| (v / (1u64 << 30) as f64) as f32;
-        out.memory_gb = Some(gb(memory));
-        out.total_gb = own.then(|| gb(card.memory as f64).round());
         out.name = Some(card.name.clone());
         if want.part(Section::Gpu, part::TEMPERATURE) || want.part(Section::Gpu, part::FOURTH) {
             let (temperature, speed) = sensors(card.luid);
             out.temperature = temperature.map(|celsius| Temperature::new(celsius, Limits::CHIP, out.temperature));
             let ghz = |h: u64| (h as f64 / 1e9) as f32;
+            card.knows_speed = Some(speed.is_some() || card.knows_speed == Some(true));
             out.ghz = speed.map(|s| ghz(s.0));
             out.max_ghz = speed.filter(|s| s.1 >= s.0).map(|s| ghz(s.1));
         }
+        (out.shares_ram, out.knows_speed) = (card.memory.shares, card.knows_speed);
     }
 
     pub fn top(&self, apps: &Apps) -> [Option<(String, f32)>; 2] {
@@ -142,10 +190,17 @@ impl Gpu {
 /// "AMD Radeon RX 5700 XT" is long; the maker is clear without its name.
 fn card_name(wide: &[u16]) -> String {
     let n = wide.iter().position(|c| *c == 0).unwrap_or(wide.len());
-    let name = plain(&String::from_utf16_lossy(&wide[..n])).replace("(R)", "").replace("(TM)", "");
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short = name.trim_start_matches("AMD ").trim_start_matches("NVIDIA ").trim_start_matches("Intel ");
-    short.trim_end_matches(" Graphics").to_string()
+    let name = ["(R)", "(TM)", "®", "™"].iter().fold(plain(&String::from_utf16_lossy(&wide[..n])), |name, sign| name.replace(sign, " "));
+    // "GPU" stands before it already, and the memory in brackets beside it
+    let words: Vec<_> = name.split_whitespace().filter(|w| *w != "GPU" && !(w.starts_with('(') && w.ends_with("GB)"))).collect();
+    let short = match words[..] {
+        ["AMD" | "NVIDIA" | "Intel" | "Qualcomm", _, _, ..] => &words[1..],
+        // "Intel Graphics" is all there is
+        _ => &words[..],
+    };
+    // "Iris Xe" and "Radeon 780M" say enough, "UHD" alone does not
+    let short = if short.len() > 2 { short.strip_suffix(&["Graphics"]).unwrap_or(short) } else { short };
+    short.join(" ")
 }
 
 /// Temperature, and speed now and at most, from the driver, the same source as Task Manager.
@@ -186,10 +241,60 @@ mod tests {
     }
 
     #[test]
+    fn memory_of_every_kind_of_graphics_adds_up() {
+        const GB: usize = 1 << 30;
+        let count = |own: usize, ram: usize, integrated, used: [f64; 2]| {
+            let m = Memory::new(own, ram, integrated);
+            let (used, most) = m.count(used[0] * GB as f64, used[1] * GB as f64);
+            (m.shares, (used * 10.0).round() / 10.0, most)
+        };
+        // a card: what it borrows from the RAM does not count, and an odd size is rounded
+        assert_eq!(count(8 * GB - (20 << 20), 32 * GB, Some(false), [2.1, 0.5]), (false, 2.1, Some(8.0)));
+        assert_eq!(count(8 * GB, 32 * GB, None, [2.1, 0.5]), (false, 2.1, Some(8.0)), "an unsure Windows");
+        // Intel, with a small part set aside
+        assert_eq!(count(128 << 20, 8 * GB - (200 << 20), Some(true), [0.0, 1.2]), (true, 1.2, Some(8.0)));
+        assert_eq!(count(128 << 20, 8 * GB, None, [0.0, 1.2]), (true, 1.2, Some(8.0)));
+        // AMD, with a lot set aside: both parts count
+        assert_eq!(count(4 * GB, 6 * GB, Some(true), [3.0, 1.5]), (true, 4.5, Some(10.0)));
+        assert_eq!(count(512 << 20, 7 * GB + (512 << 20), Some(true), [0.4, 0.3]), (true, 0.7, Some(8.0)));
+        // never more than there is, and a made-up card may have nothing at all
+        assert_eq!(count(0, GB / 2, Some(true), [0.0, 0.9]), (true, 0.5, Some(0.5)));
+        assert_eq!(count(8 * GB, 0, Some(false), [8.4, 0.0]), (false, 8.0, Some(8.0)));
+        assert_eq!(count(0, 0, None, [0.0, 0.0]), (true, 0.0, None));
+    }
+
+    /// Run with: cargo test graphics_of_this_pc -- --ignored --nocapture
+    #[test]
+    #[ignore = "prints the graphics of this PC"]
+    fn graphics_of_this_pc() {
+        let mut gpu = Gpu::default();
+        gpu.find();
+        for c in &gpu.cards {
+            let m = &c.memory;
+            println!("{}: own {} MB, of the RAM {} MB, shares {}, Windows says {:?}", c.name, m.own >> 20, m.ram >> 20, m.shares, is_integrated(c.luid));
+        }
+    }
+
+    #[test]
     fn card_names_are_short() {
         let w = |s: &str| s.encode_utf16().chain([0, 65]).collect::<Vec<_>>();
         assert_eq!(card_name(&w("AMD Radeon RX 5700 XT")), "Radeon RX 5700 XT");
         assert_eq!(card_name(&w("NVIDIA GeForce RTX 4070")), "GeForce RTX 4070");
-        assert_eq!(card_name(&w("Intel(R) UHD Graphics 770")), "UHD Graphics 770");
+        for (long, short) in [
+            ("Intel(R) Iris(R) Xe Graphics", "Iris Xe"),
+            ("Intel(R) UHD Graphics 770", "UHD Graphics 770"),
+            ("Intel(R) UHD Graphics", "UHD Graphics"),
+            ("Intel(R) Graphics", "Intel Graphics"),
+            ("Intel(R) Arc(TM) 140V GPU (16GB)", "Arc 140V"),
+            ("Intel(R) Arc(TM) Graphics", "Arc Graphics"),
+            ("AMD Radeon(TM) Graphics", "Radeon Graphics"),
+            ("AMD Radeon 780M Graphics", "Radeon 780M"),
+            ("Qualcomm(R) Adreno(TM) X1-85 GPU", "Adreno X1-85"),
+            ("NVIDIA GeForce RTX 4070 Laptop GPU", "GeForce RTX 4070 Laptop"),
+            ("Intel® Iris® Xe Graphics", "Iris Xe"),
+            ("", ""),
+        ] {
+            assert_eq!(card_name(&w(long)), short, "{long}");
+        }
     }
 }

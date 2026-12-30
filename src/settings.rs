@@ -81,6 +81,7 @@ pub fn parse(text: &str) -> Settings {
             "internet-asked" => s.asked = value == "yes",
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
+            "cpu-temperature-found" => s.met_helper = value == "yes",
             "place" => s.place = pair(value).and_then(|(x, y)| Some((x.parse::<i32>().ok()?.clamp(-FAR, FAR), y.parse::<i32>().ok()?.clamp(-FAR, FAR)))),
             "first-clock" => s.town = town(value),
             "second-clock" => s.second = town(value),
@@ -144,6 +145,9 @@ pub fn write(s: &Settings) -> String {
     line("internet-asked", if s.asked { "yes" } else { "no" });
     line("transparency", &s.clear.to_string());
     line("on-top", if s.on_top { "yes" } else { "no" });
+    if s.met_helper {
+        line("cpu-temperature-found", "yes");
+    }
     if let Some((x, y)) = s.place {
         line("place", &format!("{x}, {y}"));
     }
@@ -273,7 +277,7 @@ mod tests {
 
     #[test]
     fn everything_survives_a_round_trip() {
-        let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, ..Default::default() };
+        let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, met_helper: true, ..Default::default() };
         s.place = Some((-1200, 35));
         s.town = Some(Town { name: "Stoke-on-Trent, England".into(), zone: "GMT Standard Time".into(), spot: Spot::At(53.0, -2.2) });
         s.second = Some(Town { name: "София, България".into(), zone: "FLE Standard Time".into(), spot: Spot::Nowhere });
@@ -363,6 +367,16 @@ mod tests {
             assert!(parse(text).hat, "{text:?}");
         }
         assert!(parse(&write(&Settings { hat: true, ..Default::default() })).hat);
+    }
+
+    #[test]
+    fn older_settings_have_not_met_the_helper_yet() {
+        for old in ["mode = Noob\nhide.cpu = temp graph", "mode = Player", ""] {
+            assert!(!parse(old).met_helper);
+        }
+        let mut s = parse("tinfoil-hat = no\nmode = Player\nhide.cpu = temp graph");
+        assert!(s.meet_helper() && !s.has_detail(Section::Cpu, part::TEMPERATURE), "it was hidden on purpose");
+        assert!(parse(&write(&s)).met_helper);
     }
 
     #[test]

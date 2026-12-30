@@ -1,8 +1,9 @@
 // Copyright (C) 2026 Bobby Voychin
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Whether a newer version is out. Asked only when the user presses the button; nothing is
-//! downloaded, the user gets the page of the releases.
+//! Whether a newer version is out. Asked only when the user presses the button. A copy from GitHub
+//! downloads nothing: the user gets the page of the releases. For one from the Microsoft Store,
+//! Windows asks the user and does the rest, see `src/win/store.rs`.
 
 use crate::json::Json;
 
@@ -19,8 +20,11 @@ pub enum Update {
     Newest,
     Found(Version),
     NoAnswer,
-    /// The Microsoft Store does it, so CyberDash never asks.
-    Store,
+    /// The Microsoft Store has a newer version. It does not say which.
+    Ready,
+    /// The user pressed "Update now". Windows asks once more, and does it.
+    Installing,
+    Failed,
 }
 
 /// Only three plain numbers, with or without a "v" before them.

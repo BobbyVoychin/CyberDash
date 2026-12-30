@@ -568,18 +568,30 @@ impl<'a> Dash<'a> {
                     {
                         temperature = n.gpu.temperature;
                         about = n.gpu.name.clone().unwrap_or_default();
-                        let free = n.gpu.memory_gb.zip(n.gpu.total_gb).map(|(used, all)| (all - used).max(0.0));
+                        if n.gpu.shares_ram && !about.is_empty() {
+                            about += ". It has no memory of its own and uses a part of the RAM";
+                        }
+                        let free = n.gpu.memory_gb.zip(n.gpu.total_gb).map(|(used, all)| (all - used).clamp(0.0, all));
+                        let whose = if n.gpu.shares_ram {
+                            "Left of the most it may use. It is shared with the RAM, so apps may be using it too"
+                        } else {
+                            "Free memory of the graphics card"
+                        };
                         let now = n.gpu.ghz.map(|v| match n.gpu.max_ghz.filter(|m| *m >= v) {
                             Some(most) => {
                                 Cell::Text(format!("{} of {most:.1} GHz", if v < 0.095 { "<0.1".into() } else { format!("{v:.1}") }), "Speed now and at most")
                             }
                             None => Cell::Text(speed(v), "Speed now"),
                         });
+                        // The name stands where the speed would be, but only for a driver that never gives one: a
+                        // missed reading leaves the place empty.
+                        let name = n.gpu.name.clone().filter(|v| n.gpu.knows_speed == Some(false) && !v.is_empty());
+                        let last = now.or(name.map(|v| Cell::Text(v, "The name of the graphics. Their driver gives no speed"))).or(Some(Cell::Empty));
                         vec![
                             app(&n.gpu.top, "Using the most GPU"),
-                            free.map(|v| Cell::Text(format!("{} GB free", r::gigabytes(v)), "Free memory of the graphics card")),
+                            free.map(|v| Cell::Text(format!("{} GB free", r::gigabytes(v)), whose)),
                             app(&n.gpu.second, "Second most GPU"),
-                            now,
+                            last,
                         ]
                     },
                 ),
@@ -985,5 +997,59 @@ mod tests {
         assert_eq!(there_place(110.0, 40.0, 20.0), Some((210.0, true)));
         assert_eq!(there_place(150.0, 68.0, 20.0), Some((233.0, false)), "the icon alone");
         assert_eq!(there_place(170.0, 68.0, 20.0), None, "never over the big time");
+    }
+
+    #[test]
+    fn graphics_without_a_speed_show_their_name() {
+        let mut art = Art::new();
+        // the section in words, how high the dashboard is, and the places of the third and fourth detail
+        let mut look = |ghz: Option<f32>, knows_speed, hidden: &[u8], second: &str, name: &str| {
+            let mut s = Settings::default();
+            s.set_mode(Mode::Nightmare, &[Section::Gpu]);
+            hidden.iter().for_each(|d| s.toggle_detail(Section::Gpu, *d));
+            let gpu = r::Gpu {
+                used: Some(12.0),
+                memory_gb: Some(1.2),
+                total_gb: Some(8.0),
+                top: Some(("Chrome".into(), "8%".into())),
+                second: Some((second.into(), "2%".into())),
+                name: Some(name.into()),
+                ghz,
+                max_ghz: ghz.map(|_| 1.3),
+                knows_speed,
+                ..Default::default()
+            };
+            let now = Readings { gpu, ..Default::default() };
+            let seen = draw(&mut art, &s, &now, 1.0, 1.0);
+            let said = seen.words.iter().find(|w| w.action == Action::Section(Section::Gpu)).unwrap().label.clone();
+            (["Discord", "0.8 of 1.3 GHz", "Iris Xe"].map(|w| said.contains(w)), height(&s, &now), seen.hints)
+        };
+        let (gave, never) = ((Some(0.8), Some(true)), (None, Some(false)));
+        let (missed, not_asked) = ((None, Some(true)), (None, None));
+        let mut short = |(ghz, knows): (Option<f32>, Option<bool>), hidden: &[u8]| {
+            let (said, high, _) = look(ghz, knows, hidden, "Discord", "Iris Xe");
+            (said, high)
+        };
+        let (said, high) = short(gave, &[]);
+        assert_eq!(said, [true, true, false]);
+        assert_eq!(short(never, &[]), ([true, false, true], high));
+        // the name does not come and go with a missed reading, nor before the driver was asked
+        for speed in [missed, not_asked] {
+            assert_eq!(short(speed, &[]), ([true, false, false], high));
+        }
+        assert_eq!(short(missed, &[part::THIRD]).1, short(gave, &[part::THIRD]).1);
+        // it goes with the tick of Speed
+        for speed in [gave, never, missed, not_asked] {
+            assert_eq!(short(speed, &[part::FOURTH]).0, [true, false, false]);
+        }
+        // long names are cut, and never touch
+        for second in ["Discord", "A program with a very long name indeed"] {
+            let name = "GeForce RTX 4070 Laptop with a name that never ends";
+            let hints = look(None, Some(false), &[], second, name).2;
+            // the icon has the name too, but it comes first
+            let find = |t: &str| hints.iter().rfind(|h| h.text.contains(t)).unwrap_or_else(|| panic!("{t}")).area;
+            let (left, right) = (find("econd most GPU"), find(name));
+            assert!(left.x + left.w < right.x && right.x + right.w <= RIGHT + 0.5, "{second}");
+        }
     }
 }

@@ -14,7 +14,7 @@ pub const HEIGHT: f32 = 367.6;
 pub const MARGIN: f32 = super::menu::MARGIN;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const DATE: &str = "30 December 2026";
+pub const DATE: &str = "31 December 2026";
 pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
 pub const RELEASES: &str = "https://github.com/BobbyVoychin/CyberDash/releases/latest";
 pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE";
@@ -58,12 +58,14 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
     c.text(DATE, 95.0, 48.7, 14.0, Regular, Rgb(0xb9b3d6));
     c.text("Developed by Bobby Voychin", 95.0, 68.9, 14.0, Regular, Rgb(0xb9b3d6));
     let (news, press) = match update {
-        _ if hat && update != Update::Store => ("off: Tinfoil hat".into(), None),
+        _ if hat => ("off: Tinfoil hat".into(), None),
         Update::NotAsked => ("Check for updates".into(), Some(Action::CheckUpdate)),
         Update::Asking => ("Checking...".into(), None),
         Update::Newest => ("You have the newest version".into(), None),
         Update::Found([a, b, c]) => (format!("Get version {a}.{b}.{c}"), Some(Action::GetUpdate)),
-        Update::Store => ("done by the Microsoft Store".into(), None),
+        Update::Ready => ("Update now".into(), Some(Action::GetUpdate)),
+        Update::Installing => ("Windows is updating CyberDash".into(), None),
+        Update::Failed => ("Not updated. Try again or use the Store".into(), Some(Action::CheckUpdate)),
         Update::NoAnswer => ("Could not check. Try again or write to us".into(), Some(Action::CheckUpdate)),
     };
     let rows = [
@@ -88,7 +90,7 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
         } else if let Some(a) = action {
             let thick = if hover_on == Some(&a) { 2.0 } else { 1.0 };
             c.fill(Area::new(91.7, y + 15.0, end - 91.7, thick), 0.0, LINK);
-            let role = if a == Action::CheckUpdate { Role::Button } else { Role::Link };
+            let role = if a == Action::CheckUpdate || update == Update::Ready && a == Action::GetUpdate { Role::Button } else { Role::Link };
             widgets.push(Widget::new(a, role, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));
         }
     }
@@ -112,7 +114,7 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
 
 /// The answer has nothing to press then, so it is said as a text.
 fn action_less(update: Update, hat: bool) -> bool {
-    hat || matches!(update, Update::Asking | Update::Newest | Update::Store)
+    hat || matches!(update, Update::Asking | Update::Newest | Update::Installing)
 }
 
 /// Same shapes as `assets/logo.svg`, on its grid of 512.
@@ -143,9 +145,22 @@ mod tests {
     fn a_screen_reader_can_tell_all_lines_apart() {
         let mut art = super::Art::new();
         for hat in [false, true] {
-            for update in [Update::NotAsked, Update::Asking, Update::Newest, Update::Found([2, 0, 0]), Update::NoAnswer, Update::Store] {
+            let all = [
+                Update::NotAsked,
+                Update::Asking,
+                Update::Newest,
+                Update::Found([2, 0, 0]),
+                Update::NoAnswer,
+                Update::Ready,
+                Update::Installing,
+                Update::Failed,
+            ];
+            for update in all {
                 let widgets = super::draw(&mut art, "Windows", hat, update, None, None, 1.0).1;
                 assert!(all_differ(&widgets) && widgets.iter().all(|w| w.action != super::Action::About), "About is the text above them");
+                // with the hat on there is nothing to press, whatever was found before
+                assert!(!hat || !widgets.iter().any(|w| w.action == super::Action::GetUpdate));
+                assert!(widgets.iter().all(|w| !w.label.contains('…')), "every answer fits: {update:?}");
             }
         }
     }
@@ -153,7 +168,7 @@ mod tests {
     #[test]
     fn copied_details_hold_nothing_private() {
         let d = super::details("Windows 11 Pro 26H2, 64-bit");
-        assert_eq!(d, "CyberDash 1.6.3 (64-bit)\r\n30 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
+        assert_eq!(d, "CyberDash 1.6.4 (64-bit)\r\n31 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
     }
 
     #[test]
@@ -162,7 +177,7 @@ mod tests {
         assert_eq!(
             m,
             "mailto:cyberdash@voychin.pro?subject=CyberDash%3A%20an%20idea&body=What%20would%20you%20like%20CyberDash%20to%20do%3F%0D%0A%0D%0A%0D%0A%0D%0A\
-             CyberDash%201.6.3%2C%20Windows%2011%20Pro%2026H2%2C%2064-bit%2C%20Player%20mode"
+             CyberDash%201.6.4%2C%20Windows%2011%20Pro%2026H2%2C%2064-bit%2C%20Player%20mode"
         );
         assert!(super::mail(false, "", "").contains("I%20need%20help"));
     }

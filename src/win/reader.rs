@@ -14,7 +14,7 @@ mod net;
 mod ram;
 
 use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, zone_of};
-use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
+use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, store, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
 use crate::update::{self, Update};
@@ -76,6 +76,11 @@ impl Shared {
     fn tell(&self, msg: u32) {
         unsafe { _ = PostMessageW(Some(HWND(self.window as _)), msg, WPARAM(0), LPARAM(0)) };
     }
+
+    fn updated(&self, now: Update) {
+        *open(&self.update) = now;
+        self.tell(WM_UPDATE);
+    }
 }
 
 pub struct Reader(Arc<Shared>);
@@ -127,13 +132,23 @@ impl Reader {
         });
     }
 
-    /// Asks once whether a newer version is out.
+    /// Asks once whether a newer version is out: the Microsoft Store if it came from there, else GitHub.
     pub fn find_update(&self) {
         let shared = self.0.clone();
         in_background(move || {
-            *open(&shared.update) = update::read(web::get(update::HOST, update::PATH).as_deref());
-            shared.tell(WM_UPDATE);
+            let found = match store::package() {
+                Some(_) => store::find_update(shared.window),
+                None => update::read(web::get(update::HOST, update::PATH).as_deref()),
+            };
+            shared.updated(found);
         });
+    }
+
+    /// Only for a copy from the Microsoft Store, after it said that it has a newer one.
+    pub fn install_update(&self, window: HWND) {
+        *open(&self.0.update) = Update::Installing;
+        let shared = self.0.clone();
+        store::install_update(window.0 as isize, move |now| shared.updated(now));
     }
 
     pub fn update(&self) -> Update {

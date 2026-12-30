@@ -452,6 +452,8 @@ pub struct Settings {
     /// Of the second clock, which is nothing without one.
     pub second: Option<Town>,
     pub place: Option<(i32, i32)>,
+    /// The helper for the CPU temperature was found once, and the temperature shown because of it.
+    pub met_helper: bool,
     pub shown: BTreeMap<Section, Shown>,
 }
 
@@ -473,6 +475,7 @@ impl Default for Settings {
             town: None,
             second: None,
             place: None,
+            met_helper: false,
             shown: BTreeMap::new(),
         }
     }
@@ -566,7 +569,10 @@ impl Settings {
                 Section::Second => hidden,
                 Section::Clock if hidden & weather == weather => weather,
                 Section::Clock => 0,
-                _ => mode.hides(s),
+                _ => {
+                    let own = self.leaves_alone(mode, s);
+                    mode.hides(s) & !own | hidden & own
+                }
             };
             // an extra that is off is not kept in the settings
             if !(off && s.is_extra()) {
@@ -577,11 +583,34 @@ impl Settings {
         self.mode = mode;
     }
 
+    /// Noob has no temperatures. But who installed the helper wants to see that of the CPU, so
+    /// from then on it stays as it is when Noob is chosen.
+    fn leaves_alone(&self, mode: Mode, s: Section) -> u16 {
+        if self.met_helper && mode == Mode::Noob && s == Section::Cpu { 1 << part::TEMPERATURE } else { 0 }
+    }
+
+    /// The helper for the CPU temperature is there. The first time, that shows the temperature in
+    /// every mode, unless the user had hidden it. True when that was the first time.
+    pub fn meet_helper(&mut self) -> bool {
+        if std::mem::replace(&mut self.met_helper, true) {
+            return false;
+        }
+        let (v, bit) = (self.section(Section::Cpu), 1 << part::TEMPERATURE);
+        let by_mode = self.mode.hides(Section::Cpu) & bit != 0;
+        if v.hidden & bit != 0 && by_mode && !Self::is_empty(Section::Cpu, v.hidden) {
+            self.shown.insert(Section::Cpu, Shown { hidden: v.hidden & !bit, ..v });
+        }
+        true
+    }
+
     /// The mode the ticked details of the hardware match, or nothing for the user's own mix.
     pub fn matching_mode(&self, sections: &[Section]) -> Option<Mode> {
         Mode::ALL.into_iter().find(|m| {
             // an extra that is off says nothing about the mode
-            sections.iter().filter(|s| s.is_hardware() && (!s.is_extra() || self.has(**s))).all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() == 0)
+            sections
+                .iter()
+                .filter(|s| s.is_hardware() && (!s.is_extra() || self.has(**s)))
+                .all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() & !self.leaves_alone(*m, s) == 0)
         })
     }
 
@@ -721,6 +750,47 @@ mod tests {
         assert_eq!((s.internet(None), s.internet(Some(999))), (None, None));
         s.set_internet(149, None);
         assert_eq!(s.internet(Some(149)), None);
+    }
+
+    #[test]
+    fn the_cpu_temperature_comes_up_once_with_its_helper() {
+        let shows = |s: &Settings| s.shows(Section::Cpu, part::TEMPERATURE);
+        for mode in Mode::ALL {
+            let mut s = Settings::default();
+            s.set_mode(mode, &ALL);
+            assert!(s.meet_helper() && shows(&s) && s.matching_mode(&ALL) == Some(mode), "{mode:?}");
+            // hidden by the user after that, it stays hidden
+            s.toggle_detail(Section::Cpu, part::TEMPERATURE);
+            assert!(!s.meet_helper() && !shows(&s), "{mode:?}");
+        }
+        // a new user, also in Noob, where nothing is written down for the CPU yet
+        for mode in [Mode::Noob, Mode::Player] {
+            let mut s = Settings { mode, ..Default::default() };
+            assert!(s.meet_helper() && shows(&s));
+        }
+        // Player had it, so somebody hid it on purpose
+        let mut s = Settings::default();
+        s.toggle_detail(Section::Cpu, part::TEMPERATURE);
+        assert!(s.meet_helper() && !shows(&s));
+        // a CPU that is switched off is not brought back
+        for hide_all in [false, true] {
+            let mut s = Settings { mode: Mode::Noob, ..Default::default() };
+            if hide_all {
+                s.shown.insert(Section::Cpu, Shown { off: false, hidden: Section::Cpu.all() });
+            } else {
+                s.toggle_section(Section::Cpu);
+            }
+            assert!(s.meet_helper() && !s.has(Section::Cpu));
+        }
+        // choosing Noob takes nothing away from who installed the helper, and no other temperature comes
+        let mut s = Settings::default();
+        s.meet_helper();
+        s.set_mode(Mode::Noob, &ALL);
+        assert!(shows(&s) && !s.shows(Section::Gpu, part::TEMPERATURE) && s.matching_mode(&ALL) == Some(Mode::Noob));
+        // without the helper Noob is as it always was
+        let mut s = Settings::default();
+        s.set_mode(Mode::Noob, &ALL);
+        assert!(!shows(&s));
     }
 
     #[test]

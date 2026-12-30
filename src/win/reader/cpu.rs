@@ -85,8 +85,12 @@ impl Cpu {
         if want.part(Section::Cpu, part::FIGURE) {
             out.max_ghz = *self.max_ghz.get_or_insert_with(|| highest(&firmware::table()));
         }
-        if want.part(Section::Cpu, part::TEMPERATURE) {
-            out.temperature = self.heat.read().map(|c| Temperature::new(c, Limits::CHIP, out.temperature));
+        let shown = want.part(Section::Cpu, part::TEMPERATURE);
+        // while the helper was never seen it is looked for, also where the temperature is hidden
+        if shown || !want.settings.met_helper {
+            let celsius = self.heat.read().filter(|_| shown);
+            out.helper = self.heat.is_there();
+            out.temperature = celsius.map(|c| Temperature::new(c, Limits::CHIP, out.temperature));
         }
         if want.part(Section::Cpu, part::SECOND) {
             out.cores = Some(*self.cores.get_or_insert_with(cores_of_this_pc)).filter(|n| n.0 > 0);

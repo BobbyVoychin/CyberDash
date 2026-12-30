@@ -3,7 +3,8 @@
 
 //! Draws the sample dashboards of the mock-up into PNG files, to compare the two.
 //! cargo run --example picture -- <folder>
-//! With `readme` as a second word it draws only the pictures of the README, with `clocks` only the two clocks.
+//! With `readme` as a second word it draws only the pictures of the README, with `clocks` only the two clocks,
+//! with `shared` graphics that share the RAM and an update from the Store.
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
@@ -62,6 +63,7 @@ fn sample(busy: bool) -> Readings {
         cpu: Cpu {
             used: Some(if busy { 94.0 } else { 23.0 }),
             ghz: Some(4.1),
+            helper: true,
             temperature: chip(if busy { 84.0 } else { 62.0 }),
             top: if busy { top("VMware", "47%") } else { top("Chrome", "9%") },
             max_ghz: Some(4.4),
@@ -82,6 +84,8 @@ fn sample(busy: bool) -> Readings {
             used: Some(12.0),
             memory_gb: Some(1.3),
             total_gb: Some(8.0),
+            shares_ram: false,
+            knows_speed: Some(true),
             temperature: chip(53.0),
             top: top("Chrome", "8%"),
             name: Some("Radeon RX 5700 XT".into()),
@@ -414,6 +418,22 @@ fn store(art: &mut Art, folder: &std::path::Path) {
     }
 }
 
+/// A laptop whose graphics share the RAM, with and without a speed from the driver, and the answers
+/// of the Store in the About window.
+fn shared(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
+    let mut r = calm.clone();
+    r.gpu = Gpu { memory_gb: Some(1.2), shares_ram: true, temperature: None, name: Some("Iris Xe".into()), ..r.gpu };
+    for (name, mode, speed) in [("player", Mode::Player, false), ("nightmare", Mode::Nightmare, false), ("nightmare-speed", Mode::Nightmare, true)] {
+        let mut s = base.clone();
+        s.set_mode(mode, &calm.sections());
+        (r.gpu.ghz, r.gpu.max_ghz, r.gpu.knows_speed) = if speed { (Some(0.4), Some(1.5), Some(true)) } else { (None, None, Some(false)) };
+        dash::draw(art, &s, &r, 2.0, 1.0).pixmap.save_png(folder.join(format!("shared-{name}.png"))).unwrap();
+    }
+    for (name, update) in [("ready", Update::Ready), ("installing", Update::Installing), ("failed", Update::Failed)] {
+        about::draw(art, "Windows 11 Pro 26H2, 64-bit", false, update, None, None, 2.0).0.save_png(folder.join(format!("about-{name}.png"))).unwrap();
+    }
+}
+
 fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     let mut art = Art::new();
@@ -431,6 +451,9 @@ fn main() {
     }
     if std::env::args().nth(2).is_some_and(|a| a == "clocks") {
         return clocks(&mut art, &folder, &base, &calm);
+    }
+    if std::env::args().nth(2).is_some_and(|a| a == "shared") {
+        return shared(&mut art, &folder, &base, &calm);
     }
     if std::env::args().nth(2).is_some_and(|a| a == "store") {
         return store(&mut art, &folder);

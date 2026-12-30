@@ -20,4 +20,4 @@ At most 500 characters.
 >
 > "Start with the computer" is off until the user switches it on, and uses a startup task.
 >
-> The app goes online only for weather, a town search, the user's public IP address, a speed test, and only while the user has them switched on or clicks them. The menu item "Tinfoil hat" switches all of it off.
+> The app goes online only for weather, a town search, the user's public IP address, a speed test and a check for updates, and only while the user has them switched on or clicks them. "Check for updates" in About asks the Store through Windows.Services.Store, and "Update now" lets Windows ask the user and install the update from the Store. The menu item "Tinfoil hat" switches all of it off.

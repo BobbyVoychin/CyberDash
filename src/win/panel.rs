@@ -237,8 +237,9 @@ impl App {
 
     pub fn open_about(&mut self) {
         let area = desktop::work_area(self.at);
-        let kind =
-            Kind::About { widgets: Vec::new(), hover: None, focus: None, update: if store::package().is_some() { Update::Store } else { Update::NotAsked } };
+        // an update that is under way goes on when this window was closed
+        let update = Some(self.reader.update()).filter(|u| *u == Update::Installing).unwrap_or_default();
+        let kind = Kind::About { widgets: Vec::new(), hover: None, focus: None, update };
         let Some(mut p) = Panel::new(kind, (area.left, area.top), w!("About CyberDash"), WINDOW_EX_STYLE(0)) else { return };
         let size = (about::WIDTH * p.scale, about::HEIGHT * p.scale);
         p.at = ((area.left + area.right - size.0 as i32) / 2, (area.top + area.bottom - size.1 as i32) / 2);
@@ -637,7 +638,12 @@ impl App {
                 self.show_update(Update::Asking);
                 self.reader.find_update();
             }
-            Action::GetUpdate => system::open_page(about::RELEASES),
+            Action::GetUpdate if store::package().is_none() => system::open_page(about::RELEASES),
+            Action::GetUpdate if !self.settings.hat => {
+                let Some(window) = self.dialog.as_ref().map(|p| p.hwnd) else { return };
+                self.show_update(Update::Installing);
+                self.reader.install_update(window);
+            }
             Action::Measure => self.start_test(),
             Action::StopTest => self.stop_test(),
             Action::Close => self.close_panel(false),

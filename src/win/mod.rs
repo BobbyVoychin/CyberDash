@@ -544,13 +544,18 @@ impl App {
             self.tell_reader();
             self.save_soon();
         }
+        let met = now.cpu.helper && self.settings.meet_helper();
+        if met {
+            self.tell_reader();
+            self.save_soon();
+        }
         // read before the last change
         if now.leave_old_towns(&self.settings) {
             now.clock = self.clocks.of(&self.settings);
         }
         // new drives or a first reading change the menu too
         let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
-        let menu_changes = self.menu.is_some() && (completed || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
+        let menu_changes = self.menu.is_some() && (completed || met || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
         let same = now == self.now;
         let hot: Vec<_> = now.fried.iter().filter(|s| !self.now.fried.contains(s) && self.settings.shows(**s, part::TEMPERATURE)).copied().collect();
         self.now = now;

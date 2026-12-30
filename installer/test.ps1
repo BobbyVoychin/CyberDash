@@ -17,6 +17,9 @@ Check 'the program is there' (Test-Path $exe)
 Check 'the licences are there' ((Test-Path "$app\LICENSE.txt") -and (Test-Path "$app\LICENSE-ADDITIONS.txt") -and (Test-Path "$app\THIRD-PARTY.md") -and (Test-Path "$app\Ubuntu-font-licence.txt"))
 Check 'the version is right' ((Get-Item $exe).VersionInfo.ProductVersion -like "$env:VERSION*")
 
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CyberDash.lnk'
+Check 'without a window it puts no shortcut on the desktop' (-not (Test-Path $shortcut))
+
 Start-Process $exe
 Start-Sleep 10
 Check 'it runs' ((Running).Count -eq 1)

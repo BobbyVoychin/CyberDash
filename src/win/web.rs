@@ -236,7 +236,8 @@ mod tests {
         use crate::{model::Spot, model::Town};
         allow(true);
         let bulgarian = ["en".to_string(), "bg".to_string()];
-        let search = |typed: &str| towns(typed, language(typed, &bulgarian)).unwrap();
+        // dozens of questions in a row, so now and then one gets no answer
+        let search = |typed: &str| (0..4).find_map(|_| towns(typed, language(typed, &bulgarian))).unwrap();
         for (typed, id) in [
             ("Plovdiv", "FLE Standard Time"),
             ("Richmond, UK", "GMT Standard Time"),
