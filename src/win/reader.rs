@@ -13,7 +13,7 @@ mod heat;
 mod net;
 mod ram;
 
-use super::system::{Clocks, is_same_zone};
+use super::system::{Clocks, ahead_of_utc, is_same_zone, utc, zone_of};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, web};
 use crate::model::*;
 use crate::readings::{Heat, Readings, State, Weather, gigabytes};
@@ -56,6 +56,7 @@ struct Shared {
     want: Mutex<Want>,
     now: Mutex<Readings>,
     towns: Mutex<Option<Option<Vec<Town>>>>,
+    zones: Mutex<Option<Option<Vec<Choice>>>>,
     /// The last search; answers to older ones are dropped.
     search: Mutex<String>,
     update: Mutex<Update>,
@@ -85,6 +86,7 @@ impl Reader {
             want: Mutex::default(),
             now: Mutex::default(),
             towns: Mutex::default(),
+            zones: Mutex::default(),
             search: Mutex::default(),
             update: Mutex::default(),
             weather: Arc::default(),
@@ -117,12 +119,31 @@ impl Reader {
         let shared = self.0.clone();
         *open(&shared.search) = name.clone();
         in_background(move || {
-            let found = web::get(weather::TOWN_HOST, &weather::town_path(&name)).and_then(|t| weather::read_towns(&t));
+            let found = web::get(weather::TOWN_HOST, &weather::town_path(&name)).and_then(|t| weather::read_towns(&t, &name));
             if *open(&shared.search) == name {
                 *open(&shared.towns) = Some(found);
                 shared.tell(WM_TOWNS);
             }
         });
+    }
+
+    /// Finds towns for the second time zone, each with its own zone.
+    pub fn find_zone(&self, name: String) {
+        let shared = self.0.clone();
+        // marked, so it is never taken for a search of the weather
+        let search = format!("zone {name}");
+        *open(&shared.search) = search.clone();
+        in_background(move || {
+            let found = places(&name);
+            if *open(&shared.search) == search {
+                *open(&shared.zones) = Some(found);
+                shared.tell(WM_TOWNS);
+            }
+        });
+    }
+
+    pub fn zones(&self) -> Option<Option<Vec<Choice>>> {
+        open(&self.0.zones).take()
     }
 
     /// Asks once whether a newer version is out.
@@ -142,6 +163,24 @@ impl Reader {
     pub fn towns(&self) -> Option<Option<Vec<Town>>> {
         open(&self.0.towns).take()
     }
+}
+
+/// Only towns where Windows has the same time as the weather service: a country may have changed its
+/// time while the PC still has the old one. Nothing when there was no answer.
+pub fn places(name: &str) -> Option<Vec<Choice>> {
+    let found = weather::read_places(&web::get(weather::TOWN_HOST, &weather::town_path(name))?, name, zone_of)?;
+    if found.is_empty() {
+        return Some(Vec::new());
+    }
+    let hours = weather::read_hours(&web::get(weather::WEATHER_HOST, &weather::hours_path(&found))?);
+    if hours.len() != found.len() || hours.iter().all(Option::is_none) {
+        return None;
+    }
+    let sure = found.into_iter().zip(hours).filter_map(|(p, h)| {
+        let h = h.filter(|h| ahead_of_utc(&p.zone.id) == Some(*h))?;
+        Some((p.zone, utc(h)))
+    });
+    Some(sure.collect())
 }
 
 /// False when Windows could not start another thread.
@@ -283,7 +322,8 @@ fn work(shared: &Shared) {
         let ask = lost.clone();
         let spot = shared.spot.read(&mut spot_due, key, SPOT_EVERY, move || {
             let z = ask?;
-            weather::read_spot(&web::get(weather::TOWN_HOST, &weather::town_path(&z.city))?, &z.city, |world| is_same_zone(world, &z.id))
+            let city = weather::searched(&z.city);
+            weather::read_spot(&web::get(weather::TOWN_HOST, &weather::town_path(city))?, city, |world| is_same_zone(world, &z.id))
         });
         new.placed = lost.zip(spot.filter(|s| s.0)).map(|(z, (_, spot))| Zone { spot, ..z });
         // asked again when the connection changes, since the address then changes too

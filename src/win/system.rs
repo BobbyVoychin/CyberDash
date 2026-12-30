@@ -3,7 +3,7 @@
 
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
-use crate::model::{Spot, Zone};
+use crate::model::{Choice, Spot, Zone};
 use crate::readings::{Clock, Time};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
@@ -72,6 +72,35 @@ fn time_zones() -> impl Iterator<Item = DYNAMIC_TIME_ZONE_INFORMATION> {
     })
 }
 
+/// The time in a zone, or on this PC.
+fn local(zone: Option<&DYNAMIC_TIME_ZONE_INFORMATION>, utc: &SYSTEMTIME) -> Option<SYSTEMTIME> {
+    let mut there = SYSTEMTIME::default();
+    unsafe { SystemTimeToTzSpecificLocalTimeEx(zone.map(|z| z as *const _), utc, &mut there) }.ok()?;
+    Some(there)
+}
+
+/// Counted from long ago, only to tell how far two times are apart.
+fn minutes(at: &SYSTEMTIME) -> i32 {
+    let mut t = FILETIME::default();
+    _ = unsafe { SystemTimeToFileTime(at, &mut t) };
+    (((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) / 600_000_000) as i32
+}
+
+/// How many minutes a zone is ahead of UTC right now, as Windows has it.
+pub fn ahead_of_utc(id: &str) -> Option<i32> {
+    ahead(&time_zones().find(|z| text(&z.TimeZoneKeyName) == id)?)
+}
+
+fn ahead(zone: &DYNAMIC_TIME_ZONE_INFORMATION) -> Option<i32> {
+    let utc = unsafe { GetSystemTime() };
+    Some(minutes(&local(Some(zone), &utc)?) - minutes(&utc))
+}
+
+/// "UTC+2", so the same name twice can be told apart.
+pub fn utc(minutes: i32) -> String {
+    format!("UTC{}", crate::readings::hours(minutes).trim_end_matches('h'))
+}
+
 /// Tells the time here and in one other zone. Summer time comes from Windows.
 #[derive(Default)]
 pub struct Clocks {
@@ -86,23 +115,23 @@ impl Clocks {
             self.zone = time_zones().find(|z| text(&z.TimeZoneKeyName) == self.id);
         }
         let now = unsafe { GetLocalTime() };
-        let second = self.zone.as_ref().and_then(|z| {
-            let mut there = SYSTEMTIME::default();
-            unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(z), &GetSystemTime(), &mut there) }.ok()?;
-            Some(write_time(USER, &there))
-        });
+        let utc = unsafe { GetSystemTime() };
+        let there = self.zone.as_ref().and_then(|z| local(Some(z), &utc));
+        let ahead = there.zip(local(None, &utc)).map_or(0, |(there, here)| minutes(&there) - minutes(&here));
+        let second = there.map(|t| write_time(USER, &t));
         let (date, weekday) = write_date(USER, &now);
         // Windows starts its list with Monday
         let days = std::array::from_fn(|i| regional(USER, LOCALE_SABBREVDAYNAME1 + (i as u32 + 6) % 7));
         // 1 is the American way of measuring
         let fahrenheit = regional(USER, LOCALE_IMEASURE) == "1";
-        Clock { time: write_time(USER, &now), date, weekday, second, days, fahrenheit }
+        Clock { time: write_time(USER, &now), date, weekday, second, ahead, days, fahrenheit }
     }
 }
 
 /// Every city Windows names in its list of time zones, plus a few big ones it leaves out.
-pub fn cities() -> Vec<Zone> {
-    let mut all: Vec<Zone> = Vec::new();
+/// Each with how far it is from UTC.
+pub fn cities() -> Vec<Choice> {
+    let mut all: Vec<Choice> = Vec::new();
     for z in time_zones() {
         let id = text(&z.TimeZoneKeyName);
         // "(UTC+02:00) Helsinki, Kyiv, Riga, Sofia", in the language of the PC
@@ -114,13 +143,18 @@ pub fn cities() -> Vec<Zone> {
             continue;
         }
         let shown = text(&shown);
+        let from = utc(ahead(&z).unwrap_or_default());
+        let new = |c: &str| (Zone { city: c.into(), id: id.clone(), spot: Spot::Unknown }, from.clone());
         let names = shown.split_once(") ").map_or(shown.as_str(), |p| p.1);
-        all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(|c| Zone { city: c.into(), id: id.clone(), spot: Spot::Unknown }));
+        all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(new));
         let more: &[&str] = match id.as_str() {
             "Eastern Standard Time" => &["New York", "Toronto", "Miami", "Boston"],
             "Central Standard Time" => &["Chicago", "Dallas", "Houston"],
             "Mountain Standard Time" => &["Denver"],
-            "Pacific Standard Time" => &["Los Angeles", "San Francisco", "Seattle", "Vancouver"],
+            "Pacific Standard Time" => &["Los Angeles", "San Francisco", "Seattle"],
+            "British Columbia Standard Time" => &["Vancouver"],
+            "Alberta Standard Time" => &["Calgary", "Edmonton"],
+            "Manitoba Standard Time" => &["Winnipeg"],
             "Arabian Standard Time" => &["Dubai"],
             "India Standard Time" => &["Delhi", "Bangalore"],
             "China Standard Time" => &["Shanghai"],
@@ -129,38 +163,67 @@ pub fn cities() -> Vec<Zone> {
             "Romance Standard Time" => &["Barcelona", "Lyon"],
             _ => &[],
         };
-        all.extend(more.iter().filter(|c| !names.contains(**c)).map(|c| Zone { city: c.to_string(), id: id.clone(), spot: Spot::Unknown }));
+        all.extend(more.iter().filter(|c| !names.contains(**c)).map(|c| new(c)));
     }
-    all.sort_by(|a, b| a.city.cmp(&b.city));
+    all.sort_by(|a, b| a.0.city.cmp(&b.0.city));
     all.dedup();
     all
 }
 
+/// Zones that changed their time, where the library of Windows still gives the name of the old one.
+/// Run `cargo test towns_have_the_right_time -- --ignored` to see whether they still hold.
+pub const MOVED: [(&str, &str); 13] = [
+    ("America/Chihuahua", "Central Standard Time (Mexico)"),
+    ("America/Ciudad_Juarez", "Mountain Standard Time"),
+    ("America/Coyhaique", "Magallanes Standard Time"),
+    ("America/Edmonton", "Alberta Standard Time"),
+    ("America/Inuvik", "Alberta Standard Time"),
+    ("America/Ojinaga", "Central Standard Time"),
+    ("America/Scoresbysund", "Greenland Standard Time"),
+    ("America/Vancouver", "British Columbia Standard Time"),
+    ("America/Winnipeg", "Manitoba Standard Time"),
+    ("Antarctica/Casey", "W. Australia Standard Time"),
+    ("Antarctica/Vostok", "West Asia Standard Time"),
+    ("Asia/Almaty", "Qyzylorda Standard Time"),
+    ("Asia/Qostanay", "Qyzylorda Standard Time"),
+];
+
 /// Whether "Europe/Sofia", as the rest of the world calls it, is what Windows calls "FLE Standard Time".
-/// The library of Windows that knows is large, so it is only there while it is asked.
 pub fn is_same_zone(world: &str, id: &str) -> bool {
+    zone_of(world).is_some_and(|z| z == id)
+}
+
+/// What Windows calls "Europe/Sofia": "FLE Standard Time".
+/// The library of Windows that knows is large, so it is only there while it is asked.
+pub fn zone_of(world: &str) -> Option<String> {
+    let world = crate::weather::official(world);
+    // a PC without the latest updates may not have the new one
+    let has = |id: &str| time_zones().any(|z| text(&z.TimeZoneKeyName) == id);
+    if let Some((_, id)) = MOVED.iter().find(|(w, id)| *w == world && has(id)) {
+        return Some(id.to_string());
+    }
     type Ask = unsafe extern "C" fn(*const u16, i32, *mut u16, i32, *mut i32) -> i32;
     unsafe {
-        let Ok(library) = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return false };
-        let same = GetProcAddress(library, s!("ucal_getWindowsTimeZoneID")).is_some_and(|f| {
+        let Ok(library) = LoadLibraryExW(w!("icu.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) else { return None };
+        let id = GetProcAddress(library, s!("ucal_getWindowsTimeZoneID")).and_then(|f| {
             let ask: Ask = std::mem::transmute(f);
             let (mut name, mut error) = ([0u16; 128], 0);
             let n = ask(HSTRING::from(world).as_ptr(), -1, name.as_mut_ptr(), name.len() as i32, &mut error);
-            error <= 0 && n > 0 && text(&name) == id
+            (error <= 0 && n > 0).then(|| text(&name)).filter(|id| has(id))
         });
         _ = FreeLibrary(library);
-        same
+        id
     }
 }
 
 /// Cities that match the typed text, best first.
-pub fn find_cities(all: &[Zone], typed: &str) -> Vec<Zone> {
+pub fn find_cities(all: &[Choice], typed: &str) -> Vec<Choice> {
     let typed = typed.trim().to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
-    let starts = |z: &&Zone| z.city.to_lowercase().starts_with(&typed);
-    let holds = |z: &&Zone| !starts(z) && z.city.to_lowercase().contains(&typed);
+    let starts = |z: &&Choice| z.0.city.to_lowercase().starts_with(&typed);
+    let holds = |z: &&Choice| !starts(z) && z.0.city.to_lowercase().contains(&typed);
     all.iter().filter(starts).chain(all.iter().filter(holds)).take(5).cloned().collect()
 }
 
@@ -303,9 +366,9 @@ mod tests {
     fn windows_knows_the_time_in_sofia() {
         let all = cities();
         let found = find_cities(&all, "sof");
-        assert_eq!(found[0].city, "Sofia");
+        assert_eq!(found[0].0.city, "Sofia");
         let mut c = Clocks::default();
-        let sofia = c.read(Some(&found[0].id)).second.unwrap();
+        let sofia = c.read(Some(&found[0].0.id)).second.unwrap();
         let london = c.read(Some("GMT Standard Time")).second.unwrap();
         // both change to summer time on the same day, so it is always two hours
         let minutes = |t: Time| {
@@ -316,6 +379,11 @@ mod tests {
         let gap = (minutes(sofia) - minutes(london)).rem_euclid(720);
         assert!((119..=121).contains(&gap), "{gap}");
         assert_eq!(c.read(Some("no such zone")).second, None);
+        assert_eq!(c.read(Some("no such zone")).ahead, 0);
+        let gap = |a: &str, b: &str| ahead_of_utc(a).unwrap() - ahead_of_utc(b).unwrap();
+        assert_eq!(gap("FLE Standard Time", "GMT Standard Time"), 120);
+        assert_eq!((ahead_of_utc("India Standard Time"), ahead_of_utc("Tokyo Standard Time"), ahead_of_utc("no such zone")), (Some(330), Some(540), None));
+        assert_eq!(c.read(Some("Tokyo Standard Time")).ahead - c.read(Some("India Standard Time")).ahead, 210);
         for (world, id) in [("Europe/Sofia", "FLE Standard Time"), ("Europe/London", "GMT Standard Time"), ("America/New_York", "Eastern Standard Time")] {
             assert!(is_same_zone(world, id) && !is_same_zone(world, "Tokyo Standard Time"), "{world}");
         }

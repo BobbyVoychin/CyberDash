@@ -39,6 +39,7 @@ pub enum Action {
     FindTown,
     Town(usize),
     ZoneBox,
+    FindZone,
     /// No second time zone any more.
     NoZone,
     Zone(usize),

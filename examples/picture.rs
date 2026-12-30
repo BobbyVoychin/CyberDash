@@ -3,7 +3,7 @@
 
 //! Draws the sample dashboards of the mock-up into PNG files, to compare the two.
 //! cargo run --example picture -- <folder>
-//! With `readme` as a second word it draws only the pictures of the README.
+//! With `readme` as a second word it draws only the pictures of the README, with `zone` only the second time zone.
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
@@ -40,6 +40,7 @@ fn sample(busy: bool) -> Readings {
             date: "30 December 2026".into(),
             weekday: "Wednesday".into(),
             second: Some(Time::new("02:24", "")),
+            ahead: 120,
             days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(String::from),
             fahrenheit: false,
         },
@@ -190,6 +191,43 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
 }
 
+/// The second time zone with short and long names, and the search for its town.
+fn second_zone(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
+    for (n, (city, ahead, there, half, celsius)) in [
+        ("Sofia, Bulgaria", 120, "02:24", "2:24 AM", -1.3),
+        ("New York", -300, "19:24", "7:24 PM", 4.0),
+        ("Kathmandu, Bagmati Province, Nepal", 345, "06:09", "6:09 AM", 8.0),
+        ("San Francisco", -480, "16:24", "4:24 PM", 12.0),
+        ("Petropavlovsk-Kamchatsky, Russia", 720, "12:24", "12:24 PM", -14.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut s = base.clone();
+        s.zone = Some(Zone { city: city.into(), ..base.zone.clone().unwrap() });
+        let mut now = calm.clone();
+        now.there.as_mut().unwrap().now = celsius;
+        now.clock.ahead = ahead;
+        now.clock.second = Some(Time::new(there, ""));
+        dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("a{n}.png"))).unwrap();
+        now.clock.time = Time::new("12:24 AM", "AM");
+        now.clock.second = Some(Time::new(half, &half[half.len() - 2..]));
+        dash::draw(art, &s, &now, 3.0, 1.0).pixmap.save_png(folder.join(format!("b{n}.png"))).unwrap();
+        dash::draw(art, &s, &now, 1.0, 1.0).pixmap.save_png(folder.join(format!("small{n}.png"))).unwrap();
+    }
+    let mut m = Menu::new(true);
+    m.zones = [("Plovdiv, Bulgaria", "UTC+2"), ("Plovdivtsi, Smolyan, Bulgaria", "UTC+2")]
+        .map(|(city, hours)| (Zone { city: city.into(), ..base.zone.clone().unwrap() }, hours.into()))
+        .into();
+    (m.focus, m.zone_text) = (Some(Action::ZoneBox), "Plovdiv".into());
+    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu-zone.png")).unwrap();
+    m.zones = [("Richmond, South Australia", "UTC+10½"), ("Richmond, England, United Kingdom", "UTC+0"), ("Richmond, Tasman, New Zealand", "UTC+13")]
+        .map(|(city, hours)| (Zone { city: city.into(), ..base.zone.clone().unwrap() }, hours.into()))
+        .into();
+    m.zone_text = "Richmond".into();
+    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu-zones.png")).unwrap();
+}
+
 /// The panel that asks for the internet speed, in all its states.
 fn questions(art: &mut Art, folder: &std::path::Path) {
     let speed = Internet::new([500, 50]);
@@ -232,6 +270,9 @@ fn main() {
     };
     if std::env::args().nth(2).is_some_and(|a| a == "readme") {
         return readme(&mut art, &folder, &base, &calm);
+    }
+    if std::env::args().nth(2).is_some_and(|a| a == "zone") {
+        return second_zone(&mut art, &folder, &base, &calm);
     }
     questions(&mut art, &folder);
     let mut save = |name: &str, s: &Settings, r: &Readings, scale: f32| {

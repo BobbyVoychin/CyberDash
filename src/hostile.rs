@@ -7,11 +7,11 @@
 use crate::json::Json;
 use crate::model::{Internet, SIZES, Spot};
 use crate::settings;
-use crate::weather::{read_public_ip, read_spot, read_towns, read_weather};
+use crate::weather::{read_hours, read_places, read_public_ip, read_spot, read_towns, read_weather};
 use std::time::Instant;
 
 const FORECAST: &str = r#"{"current":{"temperature_2m":5.6,"weather_code":3,"is_day":0},"daily":{"time":["2026-12-30","2026-12-31","2027-01-01","2027-01-02"],"weather_code":[3,61,2,0],"temperature_2m_max":[7,8.2,7.4,5],"temperature_2m_min":[3,4,1.6,-0.4]}}"#;
-const TOWNS: &str = r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"България","admin1":"\u0421\ud83d\ude00"}]}"#;
+const TOWNS: &str = r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"България","admin1":"\u0421\ud83d\ude00","feature_code":"PPLC","timezone":"Europe/Sofia"}],"utc_offset_seconds":7200}"#;
 const ADDRESS: &str = "fl=1\nh=1.1.1.1\nip=203.0.113.24\nts=1.5\n";
 const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\ntown = 47.4, 8.5, Zürich\nzone = FLE Standard Time, Sofia\nzone-place = 42.7, 23.3\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\n";
 const RELEASE: &str = r#"{"url":"https://example.com","tag_name":"v1.7.0","draft":false,"assets":[{"name":"a.exe","size":1}],"body":"a\r\nb"}"#;
@@ -86,9 +86,13 @@ fn read_all(text: &str) {
         assert!((-100.0..=70.0).contains(&w.now) && w.days.len() <= 3);
         assert!(w.days.iter().all(|d| d.weekday < 7 && d.high.is_finite() && d.low.is_finite()));
     }
-    for t in read_towns(text).unwrap_or_default() {
+    for t in read_towns(text, "Sofia").unwrap_or_default() {
         assert!(t.lat.abs() <= 90.0 && t.lon.abs() <= 180.0 && is_plain(&t.name), "{t:?}");
     }
+    for p in read_places(text, "Sofia, ", |w| Some(w.to_string())).unwrap_or_default() {
+        assert!(is_plain(&p.zone.city) && matches!(p.zone.spot, Spot::At(lat, lon) if lat.abs() <= 90.0 && lon.abs() <= 180.0));
+    }
+    _ = read_hours(text);
     if let Some(Spot::At(lat, lon)) = read_spot(text, "Sofia", |_| true) {
         assert!(lat.abs() <= 90.0 && lon.abs() <= 180.0);
     }

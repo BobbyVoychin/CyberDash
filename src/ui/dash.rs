@@ -175,13 +175,24 @@ fn text_top(y: f32, line: f32, size: f32) -> f32 {
     y + ((line - h) / 2.0).floor()
 }
 
-/// Where the weather of the second time zone starts, between `left` and its time, and whether the
-/// degrees, this wide, fit beside the icon. Next to a wide time, as with AM or PM, there may be room
-/// for the icon only, or for nothing.
+/// The top of text of this size when its letters stand on this line.
+fn on_line(line: f32, size: f32) -> f32 {
+    line - (size * 0.932).round()
+}
+
+/// Where the weather of the second time zone starts, at the right edge, and whether the degrees,
+/// this wide, fit beside the icon. The time goes before it and must not pass `left`: with a long way
+/// of writing the time there may be room for the icon only, or for nothing.
 fn there_place(left: f32, time: f32, degrees: f32) -> Option<(f32, bool)> {
-    let whole = time - 8.0 - degrees - 19.0;
-    let icon = time - 22.0;
-    if whole > left { Some((whole, true)) } else { (icon > left).then_some((icon, false)) }
+    let whole = RIGHT - degrees - 16.0;
+    let icon = RIGHT - 13.0;
+    if whole - 7.0 - time > left { Some((whole, true)) } else { (icon - 7.0 - time > left).then_some((icon, false)) }
+}
+
+/// Where the name of the city starts: right above its time, and further left only when it is too
+/// long for the room before the hours at the right edge, this wide.
+fn city_place(time: f32, city: f32, hours: f32) -> f32 {
+    time.min(RIGHT - hours - 6.0 - city)
 }
 
 fn percent(v: f32) -> String {
@@ -282,7 +293,7 @@ impl<'a> Dash<'a> {
         if self.on(Section::Clock, part::ZONE)
             && let (Some(z), Some(t)) = (&self.s.zone, &now.second)
         {
-            w.push(format!("{} {}", z.city, t.text()));
+            w.push(format!("{} {}, {}", z.short(), t.text(), r::hours(now.ahead)));
             if let Some(there) = self.there() {
                 w.push(format!("{} {}", now.outside(there.now), there.sky.word()));
             }
@@ -312,20 +323,20 @@ impl<'a> Dash<'a> {
         let zone = self.on(Section::Clock, part::ZONE);
         let sky_h = if beside { self.sky_height() } else { 0.0 };
         let time = self.on(Section::Clock, part::TIME);
-        let h = f32::max(if time { 36.0 } else { 0.0 }, if zone { 36.4 } else { sky_h });
+        let h = f32::max(if time { 36.0 } else { 0.0 }, if zone { 31.0 } else { sky_h });
         let now = &self.now.clock;
         let mut end = LEFT;
         if time && let Some(c) = &mut self.c {
             let top = text_top(y + h - 36.0, 36.0, 36.0);
             let t = &now.time;
             // AM and PM are small, on the same line as the big digits
-            let half = |c: &mut Canvas, x| c.text(&t.half, x, top + 21.0, 14.0, Regular, muted);
+            let half = |c: &mut Canvas, x| c.text(&t.half, x, on_line(top + 34.0, 10.0), 10.0, Regular, muted);
             if t.half_first && !t.half.is_empty() {
-                end = half(c, end) + 4.0;
+                end = half(c, end) + 3.0;
             }
             end = c.text(&t.digits, end, top, 36.0, Light, text);
             if !t.half_first && !t.half.is_empty() {
-                end = half(c, end + 4.0);
+                end = half(c, end + 3.0);
             }
         }
         if beside && let Some(c) = &self.c {
@@ -333,33 +344,37 @@ impl<'a> Dash<'a> {
             self.sky(RIGHT - w, y + h - sky_h);
         }
         if zone {
-            let (city, at) = match (&self.s.zone, &now.second) {
-                (Some(z), Some(t)) => (z.city.as_str(), t.text()),
-                _ => ("second time zone", "choose a city".to_string()),
-            };
-            let top = y + h - 36.4;
-            let city = self.fit(city, 12.0, (RIGHT - end - 10.0).min(120.0));
-            self.right(&city, RIGHT, text_top(top, 15.6, 12.0), 12.0, Regular, muted);
-            if self.s.zone.is_some() {
-                self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 16.0), 16.0, Medium, text);
-                let from = RIGHT - self.c.as_ref().map_or(0.0, |c| c.width(&at, Medium, 16.0));
+            // smaller than the time of the PC, on the same line, with how far it is ahead
+            let line = y + h - 5.0;
+            let above = line - 16.0;
+            if let (Some(z), Some(t), true) = (&self.s.zone, &now.second, self.c.is_some()) {
+                let width = |t: &str, w, size| self.c.as_ref().map_or(0.0, |c| c.width(t, w, size));
+                let (hours, half) = (r::hours(now.ahead), if t.half.is_empty() { 0.0 } else { width(&t.half, Regular, 8.0) + 2.0 });
+                let (long, apart) = (width(&t.digits, Medium, 14.0) + half, width(&hours, Regular, 10.0));
+                let city = self.fit(z.short(), 11.0, (RIGHT - end - 10.0 - apart - 6.0).min(100.0));
+                let name = width(&city, Regular, 11.0);
                 let degrees = self.there().map_or(String::new(), |w| now.outside(w.now));
-                let wide = self.c.as_ref().map_or(0.0, |c| c.width(&degrees, Regular, 13.0));
-                if let Some(w) = self.there()
-                    && let Some((x, whole)) = there_place(end + 6.0, from, wide)
-                {
-                    let area = Area::new(x, top + 17.6, if whole { 19.0 + wide } else { 16.0 }, 16.0);
+                let wide = width(&degrees, Regular, 11.0);
+                let place = self.there().and_then(|w| Some((w, there_place(end + 12.0, long, wide)?)));
+                let from = place.as_ref().map_or(RIGHT, |(_, (x, _))| x - 7.0) - long;
+                self.text(&city, city_place(from, name, apart), on_line(above, 11.0), 11.0, Regular, muted);
+                self.right(&hours, RIGHT, on_line(above, 10.0), 10.0, Regular, muted);
+                let (digits, small) = if t.half_first { (from + half, from) } else { (from, from + long - half + 2.0) };
+                self.text(&t.digits, digits, on_line(line, 14.0), 14.0, Medium, text);
+                self.text(&t.half, small, on_line(line, 8.0), 8.0, Regular, muted);
+                if let Some((w, (x, whole))) = place {
+                    let area = Area::new(x, line - 11.5, if whole { 16.0 + wide } else { 13.0 }, 13.0);
                     if let Some(c) = &mut self.c {
-                        c.icon(w.sky.icon(), area.x, area.y, 16.0, muted);
+                        c.icon(w.sky.icon(), area.x, area.y, 13.0, muted);
                     }
                     if whole {
-                        self.text(&degrees, x + 19.0, text_top(top + 15.6, 20.8, 13.0), 13.0, Regular, muted);
+                        self.text(&degrees, x + 16.0, on_line(line, 11.0), 11.0, Regular, muted);
                     }
-                    let name = self.s.zone.as_ref().map_or("", |z| z.city.as_str());
-                    self.hint(area.grow(3.0), format!("{name} now: {}, {}", w.sky.word(), self.now.clock.outside(w.now)));
+                    self.hint(area.grow(3.0), format!("{} now: {}, {}", z.short(), w.sky.word(), now.outside(w.now)));
                 }
-            } else {
-                self.right(&at, RIGHT, text_top(top + 15.6, 20.8, 12.0), 12.0, Regular, muted);
+            } else if self.s.zone.is_none() {
+                self.right("second time zone", RIGHT, on_line(above, 11.0), 11.0, Regular, muted);
+                self.right("choose a town", RIGHT, on_line(line, 11.0), 11.0, Regular, muted);
             }
         }
         if !self.on(Section::Clock, part::DATE) {
@@ -918,8 +933,21 @@ mod tests {
 
     #[test]
     fn degrees_of_the_second_zone_only_where_they_fit() {
-        assert_eq!(there_place(110.0, 206.0, 20.0), Some((159.0, true)));
-        assert_eq!(there_place(150.0, 180.0, 20.0), Some((158.0, false)), "the icon alone");
-        assert_eq!(there_place(170.0, 180.0, 20.0), None, "never over the big time");
+        assert_eq!(there_place(110.0, 40.0, 20.0), Some((212.0, true)));
+        assert_eq!(there_place(150.0, 68.0, 20.0), Some((235.0, false)), "the icon alone");
+        assert_eq!(there_place(170.0, 68.0, 20.0), None, "never over the big time");
+    }
+
+    #[test]
+    fn hours_apart_are_short() {
+        let say = |m| r::hours(m);
+        assert_eq!([say(0), say(120), say(-480), say(330), say(345), say(-30), say(20)], ["+0h", "+2h", "-8h", "+5½h", "+5¾h", "-½h", "+0:20"]);
+    }
+
+    #[test]
+    fn the_city_is_above_its_time_until_it_is_too_long() {
+        assert_eq!(city_place(165.0, 27.0, 17.0), 165.0);
+        assert_eq!(city_place(165.0, 60.0, 17.0), 165.0, "up to the hours");
+        assert_eq!(city_place(165.0, 100.0, 17.0), 125.0, "then it grows to the left");
     }
 }

@@ -43,7 +43,9 @@ pub struct Menu {
     /// "Looking...", "Nothing found" and the like.
     pub town_note: &'static str,
     pub zone_text: String,
-    pub zones: Vec<Zone>,
+    /// With how far each is from UTC.
+    pub zones: Vec<Choice>,
+    pub zone_note: &'static str,
     pub code: String,
     hue: f32,
     pub start_with_computer: bool,
@@ -94,6 +96,7 @@ pub enum After {
     /// Only the menu itself looks different.
     Redraw,
     FindTown(String),
+    FindZone(String),
     StartWithComputer(bool),
     /// An email in the user's own program: a new idea, or a call for help.
     Mail {
@@ -124,6 +127,7 @@ impl Menu {
             town_note: "",
             zone_text: String::new(),
             zones: Vec::new(),
+            zone_note: "",
             code: String::new(),
             hue: 0.5,
             start_with_computer,
@@ -181,7 +185,7 @@ impl Menu {
     fn placing(&self) -> Option<Section> {
         match self.focus {
             Some(Action::TownBox | Action::FindTown | Action::Town(_)) => Some(Section::Weather),
-            Some(Action::ZoneBox | Action::Zone(_)) => Some(Section::Clock),
+            Some(Action::ZoneBox | Action::FindZone | Action::Zone(_)) => Some(Section::Clock),
             _ => None,
         }
     }
@@ -204,7 +208,16 @@ impl Menu {
         if placing != Some(Section::Clock) {
             self.zone_text.clear();
             self.zones.clear();
+            self.zone_note = "";
         }
+    }
+
+    /// What Enter does in the box of the second time zone. A city that only has the typed text
+    /// somewhere in its name, as "York" in "New York", is not what was asked for.
+    pub fn enter_zone(&self) -> Action {
+        let typed = self.zone_text.trim().to_lowercase();
+        let sure = |z: &Zone| matches!(z.spot, Spot::At(..)) || z.city.to_lowercase().starts_with(&typed);
+        if self.zones.first().is_some_and(|(z, _)| sure(z)) { Action::Zone(0) } else { Action::FindZone }
     }
 
     /// True over a place that can be clicked to change it.
@@ -319,7 +332,7 @@ impl Menu {
                 self.leave();
             }
             Action::Zone(i) => {
-                let Some(z) = self.zones.get(*i) else { return After::Redraw };
+                let Some((z, _)) = self.zones.get(*i) else { return After::Redraw };
                 s.zone = Some(z.clone());
                 // choosing one is asking to see it
                 if !s.has_detail(Section::Clock, part::ZONE) {
@@ -353,6 +366,16 @@ impl Menu {
                 self.town_note = "Looking...";
                 self.towns.clear();
                 return After::FindTown(self.town_text.trim().to_string());
+            }
+            Action::FindZone if s.hat => {
+                self.zone_note = "Tinfoil hat is on: big cities only.";
+                return After::Redraw;
+            }
+            Action::FindZone if self.zone_text.trim().chars().count() > 1 => {
+                self.focus = Some(Action::ZoneBox);
+                self.zone_note = "Looking...";
+                self.zones.clear();
+                return After::FindZone(self.zone_text.trim().to_string());
             }
             Action::StartWithComputer => {
                 self.start_with_computer = !self.start_with_computer;
@@ -458,6 +481,9 @@ impl Menu {
             // what was found belongs to the old text
             self.towns.clear();
             self.town_note = "";
+        }
+        if self.focus == Some(Action::ZoneBox) {
+            self.zone_note = "";
         }
         let Some(line) = self.typing() else { return false };
         match text {
@@ -783,11 +809,12 @@ impl Page<'_, '_> {
         let say = name.as_ref().map_or(format!("{what}, not set"), |n| format!("{what}, now {n}"));
         let button = match weather {
             true => typing.then_some((Action::FindTown, "Find town", 40.0)),
+            false if typing && !self.s.hat => Some((Action::FindZone, "Find any town", 40.0)),
             false => name.is_some().then_some((Action::NoZone, "Remove the second time zone", 22.0)),
         };
         let end = NOTE - button.as_ref().map_or(0.0, |b| b.2 + 2.0);
         if typing {
-            let (text, empty) = if weather { (&self.m.town_text, "Type a town") } else { (&self.m.zone_text, "Type a city") };
+            let (text, empty) = if weather { (&self.m.town_text, "Type a town") } else { (&self.m.zone_text, "Type a town") };
             self.edit(action, &say, Area::new(NAME, y + 2.5, end - NAME, 26.0), text, empty);
             self.over = Some((Over::Found(s), y + 31.0));
         } else {
@@ -813,7 +840,7 @@ impl Page<'_, '_> {
         let area = Area::new(NOTE - wide, y + 3.5, wide, 24.0);
         let pointed = self.m.hover.as_ref() == Some(&action);
         if let Some(c) = &mut self.c {
-            if weather {
+            if matches!(action, Action::FindTown | Action::FindZone) {
                 c.fill(area, 8.0, Rgb(0xffffff).alpha(0.09));
                 c.text_middle("Find", area.middle().0, area.y + 5.2, 12.0, Regular, BRIGHT);
             } else {
@@ -848,11 +875,11 @@ impl Page<'_, '_> {
                 return 0.0;
             }
         };
-        let (action, rows): (Action, Vec<(Action, &str)>) = match s {
-            Section::Weather => (Action::TownBox, self.m.towns.iter().enumerate().map(|(i, t)| (Action::Town(i), t.name.as_str())).collect()),
-            _ => (Action::ZoneBox, self.m.zones.iter().enumerate().map(|(i, z)| (Action::Zone(i), z.city.as_str())).collect()),
+        let (action, rows): (Action, Vec<(Action, &str, &str)>) = match s {
+            Section::Weather => (Action::TownBox, self.m.towns.iter().enumerate().map(|(i, t)| (Action::Town(i), t.name.as_str(), "")).collect()),
+            _ => (Action::ZoneBox, self.m.zones.iter().enumerate().map(|(i, (z, hours))| (Action::Zone(i), z.city.as_str(), hours.as_str())).collect()),
         };
-        let note = if s == Section::Weather { self.m.town_note } else { "" };
+        let note = if s == Section::Weather { self.m.town_note } else { self.m.zone_note };
         let lines = rows.len() + !note.is_empty() as usize;
         if lines == 0 {
             return 0.0;
@@ -865,8 +892,8 @@ impl Page<'_, '_> {
         // what lies under it cannot be clicked, nor reached with the keyboard
         self.widgets.retain(|w| w.area.y >= area.y + area.h || w.area.y + w.area.h <= area.y || w.area.x + w.area.w <= area.x);
         let first = self.widgets.len();
-        for (i, (a, label)) in rows.into_iter().enumerate() {
-            self.choice(a, label, y + 4.0 + i as f32 * 25.0);
+        for (i, (a, label, more)) in rows.into_iter().enumerate() {
+            self.choice(a, label, more, y + 4.0 + i as f32 * 25.0);
         }
         // the arrow keys go from the box straight to them
         let found = self.widgets.split_off(first);
@@ -875,9 +902,14 @@ impl Page<'_, '_> {
         area.y + area.h + 8.0
     }
 
-    fn choice(&mut self, a: Action, label: &str, y: f32) {
-        self.add(Widget::new(a, Role::Button, label, Area::new(NAME + 4.0, y, X + W - NAME - 8.0, 24.0)), true);
-        let short = self.c.as_ref().map(|c| c.art.fonts.fit(label, Regular, 12.5, X + W - NAME - 18.0));
+    fn choice(&mut self, a: Action, label: &str, more: &str, y: f32) {
+        let say = if more.is_empty() { label.to_string() } else { format!("{label}, {more}") };
+        self.add(Widget::new(a, Role::Button, say, Area::new(NAME + 4.0, y, X + W - NAME - 8.0, 24.0)), true);
+        let taken = self.c.as_ref().map_or(0.0, |c| c.width(more, Regular, 11.0) + if more.is_empty() { 0.0 } else { 8.0 });
+        let short = self.c.as_ref().map(|c| c.art.fonts.fit(label, Regular, 12.5, X + W - NAME - 18.0 - taken));
+        if let Some(c) = &mut self.c {
+            c.text_right(more, X + W - 9.0, y + 6.2, 11.0, Regular, SOFT);
+        }
         self.text(&short.unwrap_or_default(), NAME + 9.0, y + 5.0, 12.5, Regular, BRIGHT);
     }
 
@@ -1251,7 +1283,12 @@ mod tests {
         // choosing a zone shows it, removing it hides it
         s.set_mode(Mode::Noob, &now.sections());
         m.focus = Some(Action::ZoneBox);
-        m.zones = vec![Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }];
+        m.zones = vec![(Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }, "UTC+2".into())];
+        m.zone_text = "so".into();
+        assert_eq!(m.enter_zone(), Action::Zone(0));
+        m.zone_text = "ofi".into();
+        assert_eq!(m.enter_zone(), Action::FindZone, "not what was typed");
+        assert_eq!(m.act(&Action::FindZone, &mut Settings { hat: true, ..s.clone() }, &now), After::Redraw);
         m.act(&Action::Zone(0), &mut s, &now);
         assert!(s.shows(Section::Clock, part::ZONE) && s.zone.is_some());
         m.draw(&mut art, &s, &now, 1.0, 5000.0);
@@ -1280,7 +1317,7 @@ mod tests {
         }
         // the same for the second time zone
         m.focus = Some(Action::ZoneBox);
-        m.zones = (0..5).map(|_| Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }).collect();
+        m.zones = (0..5).map(|_| (Zone { id: "FLE Standard Time".into(), city: "Sofia".into(), spot: Spot::Unknown }, "UTC+2".into())).collect();
         for (scale, most) in [(1.0, 300.0), (1.0, 450.0), (2.0, 300.0), (2.0, 600.0)] {
             m.scroll = 0.0;
             m.draw(&mut art, &s, &now, scale, most);

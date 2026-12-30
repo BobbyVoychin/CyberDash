@@ -243,7 +243,7 @@ struct App {
     held_speed: Held,
     /// When the last alarm for heat started, while its light still moves.
     alarm: Option<Instant>,
-    zones: Vec<crate::model::Zone>,
+    zones: Vec<crate::model::Choice>,
     tray: tray::Tray,
     covered: bool,
 }
@@ -444,6 +444,15 @@ impl App {
                         _ => "",
                     };
                     menu.towns = found.unwrap_or_default();
+                    self.draw_found();
+                }
+                if let (Some(found), Some(menu)) = (self.reader.zones(), self.menu.as_mut().and_then(Panel::menu)) {
+                    menu.zone_note = match &found {
+                        None => "No answer. Is the internet on?",
+                        Some(z) if z.is_empty() => "No town with a certain time found.",
+                        _ => "",
+                    };
+                    menu.zones = found.unwrap_or_default();
                     self.draw_found();
                 }
             }

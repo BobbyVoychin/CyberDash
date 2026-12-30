@@ -343,6 +343,16 @@ pub struct Zone {
     pub spot: Spot,
 }
 
+/// A town to choose for the second time zone, with how far it is from UTC.
+pub type Choice = (Zone, String);
+
+impl Zone {
+    /// "Plovdiv" of "Plovdiv, Bulgaria"
+    pub fn short(&self) -> &str {
+        self.city.split(',').next().unwrap_or_default()
+    }
+}
+
 /// Where the city of the second time zone is, for its weather.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Spot {

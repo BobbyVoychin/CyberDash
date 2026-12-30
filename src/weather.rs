@@ -4,7 +4,7 @@
 //! Weather and town search from Open-Meteo: which address to ask, and how to read the answer.
 
 use crate::json::Json;
-use crate::model::{Spot, Town};
+use crate::model::{Spot, Town, Zone};
 use crate::readings::{Day, Sky, Weather};
 
 pub const WEATHER_HOST: &str = "api.open-meteo.com";
@@ -20,7 +20,7 @@ pub fn weather_path(places: &[(f32, f32)]) -> String {
     )
 }
 
-pub fn town_path(name: &str) -> String {
+fn safe(name: &str) -> String {
     let mut safe = String::new();
     for b in name.bytes().take(120) {
         match b {
@@ -28,23 +28,102 @@ pub fn town_path(name: &str) -> String {
             _ => safe += &format!("%{b:02X}"),
         }
     }
-    format!("/v1/search?name={safe}&count=5&language=en&format=json")
+    safe
 }
 
-pub fn read_towns(text: &str) -> Option<Vec<Town>> {
+/// "Springfield, Ohio" asks for every Springfield, since the search only knows the first name.
+pub fn town_path(name: &str) -> String {
+    let (town, count) = name.split_once(',').map_or((name, 5), |(town, _)| (town, 100));
+    format!("/v1/search?name={}&count={count}&language=en&format=json", safe(town.trim()))
+}
+
+/// Whether this is in the region or country typed after the comma, if any.
+fn is_asked(r: &Json, typed: &str) -> bool {
+    let word = |k| r.get(k).and_then(Json::text).unwrap_or_default().to_lowercase();
+    typed.split(',').skip(1).map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).all(|part| {
+        let code = match part.as_str() {
+            "uk" => "gb",
+            "usa" => "us",
+            other => other,
+        };
+        word("country_code") == code || ["admin1", "admin2", "country"].iter().any(|k| word(k).starts_with(&part))
+    })
+}
+
+pub fn read_towns(text: &str, typed: &str) -> Option<Vec<Town>> {
     let json = Json::parse(text)?;
     let all = json.get("results").map(Json::list).unwrap_or_default();
-    let towns = all.iter().take(5).filter_map(|r| {
-        let word = |k| r.get(k).and_then(Json::text).filter(|t| !t.is_empty());
-        let mut name = word("name")?.to_string();
-        for part in [word("admin1"), word("country")].into_iter().flatten() {
-            if !name.ends_with(part) {
-                name = format!("{name}, {part}");
-            }
+    Some(all.iter().filter(|r| is_asked(r, typed)).take(5).filter_map(read_town).collect())
+}
+
+fn read_town(r: &Json) -> Option<Town> {
+    let word = |k| r.get(k).and_then(Json::text).filter(|t| !t.is_empty());
+    let mut name = word("name")?.to_string();
+    for part in [word("admin1"), word("country")].into_iter().flatten() {
+        if !name.ends_with(part) {
+            name = format!("{name}, {part}");
         }
-        Town::new(&name, r.get("latitude")?.number()? as f32, r.get("longitude")?.number()? as f32)
+    }
+    Town::new(&name, r.get("latitude")?.number()? as f32, r.get("longitude")?.number()? as f32)
+}
+
+/// A town for the second time zone, with the name the world has for its zone. The zone always comes
+/// with the town and is never picked apart from it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Place {
+    pub zone: Zone,
+    pub world: String,
+}
+
+/// Towns for the second time zone, out of the answer to a search. `zone_of` gives the name the
+/// operating system has for a zone such as "Europe/Sofia". Without one its time is not known, so the
+/// town is left out, like everything that is not a town.
+pub fn read_places(text: &str, typed: &str, zone_of: impl Fn(&str) -> Option<String>) -> Option<Vec<Place>> {
+    let json = Json::parse(text)?;
+    let all = json.get("results").map(Json::list).unwrap_or_default();
+    let places = all.iter().filter(|r| is_asked(r, typed)).take(5).filter_map(|r| {
+        let word = |k| r.get(k).and_then(Json::text);
+        let world = official(word("timezone")?);
+        let town = read_town(r).filter(|_| word("feature_code").is_some_and(|c| c.starts_with("PPL")))?;
+        let zone = Zone { id: zone_of(world)?, city: town.name, spot: Spot::At(town.lat, town.lon) };
+        Some(Place { zone, world: world.into() })
     });
-    Some(towns.collect())
+    Some(places.collect())
+}
+
+/// Xinjiang has a time of its own next to the official one of China. Windows only knows the official.
+pub fn official(world: &str) -> &str {
+    if world == "Asia/Urumqi" { "Asia/Shanghai" } else { world }
+}
+
+/// Asks what time it is in these places, in the same order.
+pub fn hours_path(places: &[Place]) -> String {
+    let all = |v: fn(&Place) -> String| places.iter().map(v).collect::<Vec<_>>().join(",");
+    let spot = |p: &Place| if let Spot::At(lat, lon) = p.zone.spot { (lat, lon) } else { (0.0, 0.0) };
+    let at = |v: fn((f32, f32)) -> f32| places.iter().map(|p| format!("{:.1}", v(spot(p)))).collect::<Vec<_>>().join(",");
+    format!("/v1/forecast?latitude={}&longitude={}&timezone={}&forecast_days=1", at(|s| s.0), at(|s| s.1), all(|p| safe(&p.world)))
+}
+
+/// How many minutes each place is ahead of UTC.
+pub fn read_hours(text: &str) -> Vec<Option<i32>> {
+    let one = |j: &Json| Some((j.get("utc_offset_seconds")?.number()? / 60.0) as i32);
+    match Json::parse(text) {
+        Some(Json::List(all)) => all.iter().map(one).collect(),
+        json => vec![json.as_ref().and_then(one)],
+    }
+}
+
+/// What the search calls the cities that Windows spells differently.
+pub fn searched(city: &str) -> &str {
+    match city {
+        "Bangalore" => "Bengaluru",
+        "City of Buenos Aires" => "Buenos Aires",
+        "Ekaterinburg" => "Yekaterinburg",
+        "Kuwait" => "Kuwait City",
+        "St. Petersburg" => "Saint Petersburg",
+        "Yangon (Rangoon)" => "Yangon",
+        _ => city,
+    }
 }
 
 /// Where the city of a time zone is, out of the answer to a search for its name. `in_zone` tells
@@ -160,10 +239,46 @@ mod tests {
 
     #[test]
     fn towns_are_rounded_and_typed_text_is_made_safe() {
-        let t = read_towns(r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"Bulgaria","admin1":"Sofia"}]}"#).unwrap();
+        let t =
+            read_towns(r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"Bulgaria","admin1":"Sofia"}]}"#, "sofia").unwrap();
         assert_eq!(t, vec![Town { name: "Sofia, Bulgaria".into(), lat: 42.7, lon: 23.3 }]);
-        assert_eq!(read_towns(r#"{"generationtime_ms":0.5}"#), Some(vec![]));
+        assert_eq!(read_towns(r#"{"generationtime_ms":0.5}"#, ""), Some(vec![]));
         assert_eq!(town_path("a&b=ü"), "/v1/search?name=a%26b%3D%C3%BC&count=5&language=en&format=json");
+    }
+
+    #[test]
+    fn a_town_brings_its_own_time_zone() {
+        let town = |name: &str, zone: &str, code: &str| {
+            format!(r#"{{"name":"{name}","country":"X","latitude":42.15,"longitude":24.75,"feature_code":"{code}","timezone":"{zone}"}}"#)
+        };
+        let all = [
+            town("Plovdiv", "Europe/Sofia", "PPLA"),
+            town("Plovdiv Airport", "Europe/Sofia", "AIRP"),
+            town("Nowhere", "No/Where", "PPL"),
+            town("Kashgar", "Asia/Urumqi", "PPL"),
+        ];
+        let id = |w: &str| (w != "No/Where").then(|| format!("id of {w}"));
+        let found = read_places(&format!(r#"{{"results":[{}]}}"#, all.join(",")), "p", id).unwrap();
+        let seen: Vec<_> = found.iter().map(|p| (p.zone.city.as_str(), p.zone.short(), p.zone.id.as_str())).collect();
+        assert_eq!(seen, [("Plovdiv, X", "Plovdiv", "id of Europe/Sofia"), ("Kashgar, X", "Kashgar", "id of Asia/Shanghai")]);
+        assert!(hours_path(&found).ends_with("&timezone=Europe%2FSofia,Asia%2FShanghai&forecast_days=1"), "{}", hours_path(&found));
+        assert_eq!(read_hours(r#"[{"utc_offset_seconds":7200},{"utc_offset_seconds":-12600},{}]"#), [Some(120), Some(-210), None]);
+        assert_eq!((read_hours(r#"{"utc_offset_seconds":0}"#), read_hours("<html>")), (vec![Some(0)], vec![None]));
+        assert_eq!(read_places("<html>", "p", id), None);
+    }
+
+    #[test]
+    fn a_region_or_country_after_a_comma_picks_the_right_one() {
+        let town = |region: &str, code: &str, country: &str| {
+            format!(r#"{{"name":"Richmond","admin1":"{region}","country_code":"{code}","country":"{country}","latitude":1,"longitude":2}}"#)
+        };
+        let all = format!(r#"{{"results":[{},{}]}}"#, town("South Australia", "AU", "Australia"), town("England", "GB", "United Kingdom"));
+        let find = |typed: &str| read_towns(&all, typed).unwrap().len();
+        assert_eq!(
+            [find("richmond"), find("Richmond,"), find("Richmond, UK"), find("richmond, eng"), find("Richmond, England, GB"), find("Richmond, Ohio")],
+            [2, 2, 1, 1, 1, 0]
+        );
+        assert_eq!(town_path("Richmond, UK"), "/v1/search?name=Richmond&count=100&language=en&format=json");
     }
 
     #[test]

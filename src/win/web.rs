@@ -226,6 +226,40 @@ mod tests {
         }
     }
 
+    /// Run with: cargo test towns_have_the_right_time -- --ignored --nocapture
+    #[test]
+    #[ignore = "goes online"]
+    fn towns_have_the_right_time() {
+        use crate::weather::*;
+        use crate::win::{reader::places, system::*};
+        use crate::{model::Spot, model::Zone};
+        allow(true);
+        for (typed, id) in [
+            ("Plovdiv", "FLE Standard Time"),
+            ("Richmond, UK", "GMT Standard Time"),
+            ("Springfield, Ohio", "Eastern Standard Time"),
+            ("Astana", "Qyzylorda Standard Time"),
+            ("Buenos Aires", "Argentina Standard Time"),
+            ("Vancouver", "British Columbia Standard Time"),
+            ("Yangon", "Myanmar Standard Time"),
+            ("Kathmandu", "Nepal Standard Time"),
+            ("Urumqi", "China Standard Time"),
+        ] {
+            let found = places(typed).unwrap();
+            println!("{typed}: {:?}", found.iter().map(|(z, hours)| (&z.city, hours)).collect::<Vec<_>>());
+            assert_eq!(found[0].0.id, id, "{typed}");
+        }
+        assert_eq!(places("Qqzzxxy"), Some(vec![]));
+        // those that Windows' own library has wrong
+        let all: Vec<_> = MOVED
+            .iter()
+            .map(|(world, id)| Place { zone: Zone { id: id.to_string(), city: String::new(), spot: Spot::At(10.0, 10.0) }, world: world.to_string() })
+            .collect();
+        for (p, hours) in all.iter().zip(read_hours(&get(WEATHER_HOST, &hours_path(&all)).unwrap())) {
+            assert_eq!(ahead_of_utc(&p.zone.id), hours, "{}", p.world);
+        }
+    }
+
     /// Run with: cargo test certificates -- --ignored --nocapture
     /// Asks badssl.com, a public site made for this. It is often slow, so a host that did not
     /// answer is said to be unknown, not refused.

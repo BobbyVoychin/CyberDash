@@ -196,6 +196,8 @@ impl App {
 
     pub fn close_menu(&mut self) {
         self.menu = None;
+        // read again next time, since summer time may have come or gone
+        self.zones = Vec::new();
     }
 
     pub fn draw_menu(&mut self) {
@@ -538,6 +540,11 @@ impl App {
                 self.set_gate();
                 self.reader.find_town(name);
             }
+            After::FindZone(name) => {
+                self.fresh = false;
+                self.set_gate();
+                self.reader.find_zone(name);
+            }
             After::StartWithComputer(on) => {
                 if !system::start_with_computer(on) {
                     m.start_with_computer = !on;
@@ -740,7 +747,7 @@ impl App {
                         Some(false) => Action::Town(0),
                         _ => Action::FindTown,
                     },
-                    Action::ZoneBox => Action::Zone(0),
+                    Action::ZoneBox => p.menu().map_or(Action::Zone(0), |m| m.enter_zone()),
                     Action::DownBox | Action::UpBox => Action::SaveSpeed,
                     other => other,
                 };

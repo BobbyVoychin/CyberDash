@@ -397,6 +397,8 @@ pub struct Clock {
     pub date: String,
     pub weekday: String,
     pub second: Option<Time>,
+    /// How many minutes the second time zone is ahead of the PC.
+    pub ahead: i32,
     /// Short names of the days in the language of the PC, Sunday first.
     pub days: [String; 7],
     pub fahrenheit: bool,
@@ -429,6 +431,19 @@ impl Time {
             (half, false) => format!("{} {half}", self.digits),
         }
     }
+}
+
+/// "+2h", "-8h" or "+5½h": how far another time zone is ahead.
+pub fn hours(minutes: i32) -> String {
+    let (whole, sign) = (minutes.abs() / 60, if minutes < 0 { '-' } else { '+' });
+    let part = match minutes.abs() % 60 {
+        0 => "",
+        15 => "¼",
+        30 => "½",
+        45 => "¾",
+        more => return format!("{sign}{whole}:{more:02}"),
+    };
+    if whole == 0 && !part.is_empty() { format!("{sign}{part}h") } else { format!("{sign}{whole}{part}h") }
 }
 
 impl Clock {
