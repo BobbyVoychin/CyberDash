@@ -1,0 +1,202 @@
+<!doctype html><html lang="en-GB"><meta charset="utf-8"><title>CyberDash mock-up</title><link rel="icon" href="../../assets/logo.svg">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font:400 13px/1.3 Ubuntu,sans-serif;color:#e9e6ff;
+background:radial-gradient(60% 80% at 85% 20%,#4b1650,transparent),radial-gradient(50% 70% at 50% 90%,#0d4353,transparent),#17142b;padding:32px}
+h1{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:500;margin:0 0 4px}p.note{margin:0 0 26px;color:#b9b3d6;max-width:70ch;font-size:14px}
+.stage{display:flex;gap:44px;flex-wrap:wrap;align-items:flex-start}figure{margin:0}figcaption{margin-bottom:10px;color:#cfc9ea;font-size:14px}
+.dash{zoom:var(--size,1);width:264px;padding:14px 16px 12px;background:rgb(var(--p)/calc(1 - var(--clear,.15)));color:var(--text);position:relative;
+border-radius:18px;user-select:none;cursor:default}
+.dash{--off:#ffffff1c;--mid:#ffd23f;--hot:#ff4d6a}
+.gold{--p:18 14 8;--text:#f8f5ee;--mut:#b8ab8d;--ok:#e2b04a;--mid:#ff8a3d;--acc:#e2b04a}
+.matrix{--p:4 14 8;--text:#e2ffe9;--mut:#7fb08c;--ok:#2bff6a;--acc:#2bff6a}
+.spectrum{--p:15 13 24;--text:#f4f2fa;--mut:#aea9c0;--ok:#42c6eb;--acc:#f264cc}
+.custom{--p:15 13 24;--text:#f4f2fa;--mut:#aea9c0;--ok:#42c6eb;--acc:#42c6eb}.spectrum .row,.custom .row{--mid:var(--ok)}
+.spectrum [data-k=cpu]{--ok:#f5a63c}.spectrum [data-k=ram]{--ok:#c8d94a}.spectrum [data-k=gpu]{--ok:#46dc6e}
+.spectrum .d2{--ok:#a084ff}
+.about{width:400px;background:#1b1733;border:1px solid #ffffff24;border-radius:14px;padding:20px 22px;font-size:14px;color:#efecff}
+.about header{display:flex;gap:16px;align-items:center;margin-bottom:14px}.about header svg{width:52px;height:52px;flex:none}
+.about h2{margin:0;font-size:19px;font-weight:500}.about p{margin:2px 0;color:#b9b3d6}
+.about dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 16px}.about dt{color:#a69fce}.about dd{margin:0}.about a{color:#42c6eb}
+.about footer{display:flex;gap:8px;justify-content:flex-end}
+.about button{font:inherit;color:inherit;background:#ffffff17;border:0;border-radius:8px;padding:6px 16px;cursor:pointer}
+.about button:hover,.about button:focus-visible{background:#ffffff2e}
+.sub{align-items:center;gap:10px;min-height:16px}.cell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cell:first-child{flex:none;max-width:100%}.cell svg{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1.5px;stroke-width:2;color:var(--c)}.cell.ip{font-size:11px;font-variant-numeric:tabular-nums}.two b{font-weight:500;color:var(--text)}.row[data-k=net] .two em{margin-right:-2px}.two .dim{margin-left:5px;color:color-mix(in srgb,var(--c) 62%,var(--mut))!important}.lab em,.cell em{font-style:normal;color:var(--c)}.cell+.cell{text-align:right}.tmp::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--t)}.tmp b{font-weight:500;color:var(--text)}
+.good{--t:#46dc6e}.warm{--t:#ffb340}.over{--t:#ff4d6a}.warm,.over{color:var(--t)}
+.act{display:flex;align-items:center;gap:5px}.act.red{--c:var(--hot);color:var(--hot)}.act i{display:block;width:48px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--c) var(--v),var(--off) 0)}.act span{min-width:27px;text-align:right}
+.solo{padding:0;overflow:hidden}.solo h1,.solo .note,.solo .stage{display:none}.solo .wall{height:100vh;margin:0;border-radius:0}
+.clear .dash,.dash.clear{text-shadow:0 0 4px #000,0 1px 2px #000}
+.wall{position:relative;height:800px;margin:0 0 30px;overflow:hidden;border-radius:12px}.wall canvas{position:absolute;inset:0;width:100%;height:100%}
+.wall .dash{position:absolute;cursor:grab;touch-action:none}.wall .dash:active{cursor:grabbing}
+.top{display:flex;justify-content:space-between;align-items:flex-end}.time{font-size:36px;font-weight:300;line-height:1}
+.zone{text-align:right;font-size:12px;color:var(--mut)}.zone b{display:block;font-weight:500;font-size:16px;color:var(--text)}
+.date{color:var(--mut);margin-top:3px}
+.wx{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:4px;margin:12px 0 4px;align-items:end}
+.wx div{text-align:center;font-size:11px;color:var(--mut)}.wx svg{display:block;margin:2px auto}.wx b{color:var(--text);font-weight:500;font-size:12px}
+.wx .now{text-align:left;display:grid;grid-template-columns:28px auto;column-gap:6px;align-items:center}.wx .now svg{margin:0;width:26px;height:26px}
+.wx .now b{font-size:21px;line-height:1}.wx .now span{grid-column:1/3}
+.row{display:grid;grid-template-columns:22px 1fr auto;column-gap:9px;align-items:center;margin-top:12px;--c:var(--ok)}
+.row.mid{--c:var(--mid)}.row.hot{--c:var(--hot)}
+svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;width:22px;height:22px}
+.row.noic{grid-template-columns:0 1fr auto;column-gap:0}.noic .lab{grid-column:2}
+.row>svg:not(.graph){color:var(--c);grid-row:1/3;align-self:start;margin-top:1px}
+.lab{font-weight:500;font-size:14px;white-space:nowrap}.lab small{color:var(--mut);font-weight:400;font-size:11.5px;margin-left:6px}.lab small:has(.two){margin-left:5px;letter-spacing:-.1px}
+.val{font-weight:500;font-size:14px;font-variant-numeric:tabular-nums}.row.hot .val{color:var(--hot)}
+.seg{grid-column:2/4;height:7px;margin-top:5px;border-radius:4px;background:var(--off);box-shadow:inset 0 1px 2px #0006}
+.seg i{position:relative;display:block;height:100%;min-width:7px;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 45%,transparent),var(--c));box-shadow:0 0 9px color-mix(in srgb,var(--c) 45%,transparent)}
+.seg i::after{content:'';position:absolute;right:1px;top:1px;width:5px;height:5px;border-radius:50%;background:#fff;opacity:.9}
+.f{fill:currentColor;stroke:none;opacity:.2}.s{fill:currentColor;stroke:none}
+.sub{grid-column:2/4;font-size:11.5px;color:var(--mut);display:flex;justify-content:space-between;margin-top:3px}
+.gr{grid-column:2/4;margin-top:6px;display:grid;grid-template-columns:1fr 52px;gap:4px}.gr small{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:9.5px;line-height:10px;color:var(--mut);white-space:nowrap}.top .wx{display:block;margin:0}.gr .graph{display:block;width:100%;height:22px;color:var(--c);border-bottom:1px solid var(--off);border-top:1px dashed var(--off)}.graph .two{opacity:.55;stroke-dasharray:3 2}.lab{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.row[data-k=net]{--c:var(--acc)}.row[data-k=net] .lab small{margin-left:5px}.row[data-k=net] .dim{margin-left:5px!important}
+.menu{position:fixed;z-index:9;width:316px;background:#1b1733;border:1px solid #ffffff24;padding:12px;font-size:13.5px;color:#efecff;border-radius:16px;max-height:96vh;overflow:auto;box-shadow:0 14px 40px #0009}
+.menu.still{position:static;box-shadow:none}.menu button{all:unset;box-sizing:border-box;cursor:pointer;border-radius:8px}.menu button:focus-visible{outline:2px solid #e2b04a}
+.menu h3{display:flex;justify-content:space-between;margin:14px 4px 6px;font-size:12px;font-weight:500;color:#a69fce}.menu h3:first-child{margin-top:2px}.menu h3 span{font-weight:400}
+.hint{margin:6px 4px 0;font-size:12px;color:#c9c3e6;text-align:center}.pick{display:flex;gap:4px;padding:3px;background:#0005;border-radius:11px}.pick button{flex:1;padding:6px 4px;text-align:center;color:#c9c3e6;white-space:nowrap}
+.pick button:hover{background:#ffffff14}.pick button[aria-checked=true]{background:#e2b04a;color:#1b1407;font-weight:500}.pick svg{display:block;margin:0 auto 3px;width:28px;height:28px}.tip{margin:-3px 4px 9px;font-size:12px;color:#c9c3e6;line-height:1.4}.line .now{white-space:nowrap;font-size:12px;color:#c9c3e6;margin-right:5px}
+.line{display:flex;align-items:center;min-height:31px}.line>svg{width:19px;height:19px;flex:none;margin:0 10px 0 5px;color:#a69fce}.line .go{flex:1;display:flex;align-items:center;padding:4px 5px}
+.line .go:hover,.line .sw:hover{background:#ffffff14}.go svg{width:20px;height:20px;margin-right:10px;color:var(--c)}.go em{margin-left:auto;font-style:normal;font-size:11.5px;color:#a69fce}
+.go .chev{width:14px;height:14px;margin:0 2px 0 6px;color:#a69fce;transition:transform .15s}.go[aria-expanded=true] .chev{transform:rotate(90deg)}.off .go{opacity:.5}
+.sw{flex:none;padding:6px 5px!important}.sw i{display:block;width:32px;height:18px;border-radius:9px;background:#ffffff2b;position:relative}.sw i::after{content:'';position:absolute;left:3px;top:3px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked=true] i{background:#e2b04a}.sw[aria-checked=true] i::after{left:17px}
+.kids{display:grid;grid-template-columns:1fr 1fr;gap:1px 4px;margin:2px 0 8px;padding:5px;background:#0004;border-radius:10px;font-size:12.5px}
+.kids button{display:flex;align-items:center;gap:7px;padding:4px 5px;color:#a69fce}.kids button:hover{background:#ffffff14}.kids button[aria-checked=true]{color:#efecff}
+.kids i{flex:none;width:14px;height:14px;border-radius:4px;border:1.5px solid #7d76a3;font:700 10px/11px Ubuntu,sans-serif;text-align:center}.kids [aria-checked=true] i{background:#e2b04a;border-color:#e2b04a;color:#1b1407}.kids [aria-checked=true] i::before{content:'\2713'}
+.themes{display:flex;justify-content:space-between}.themes button{width:58px;padding:5px 0;text-align:center;font-size:11.5px;color:#c9c3e6}.themes button:hover{background:#ffffff14}
+.themes i{display:block;width:28px;height:28px;margin:0 auto 5px;border-radius:50%;background:var(--s);box-shadow:0 0 0 2px #1b1733,0 0 0 3px #ffffff30}.themes [aria-checked=true]{color:#fff}.themes [aria-checked=true] i{box-shadow:0 0 0 2px #1b1733,0 0 0 4px #e2b04a}
+.pal{margin-top:8px;padding:8px;background:#0004;border-radius:10px}.pal p{margin:7px 2px;font-size:12px;color:#c9c3e6}.who{display:flex;gap:3px}
+.who button{flex:1;height:32px;display:flex!important;align-items:center;justify-content:center;font-size:12.5px;color:#efecff}.who svg{width:19px;height:19px;color:var(--c)}.who small{font-size:10px;margin-left:2px;color:#c9c3e6}
+.who button:hover{background:#ffffff14}.who [aria-checked=true]{background:#ffffff24;box-shadow:inset 0 0 0 1.5px #e2b04a}
+.dots{display:grid;grid-template-columns:repeat(7,1fr);gap:8px 0;justify-items:center}.dots button,.any{width:26px;height:26px;border-radius:50%!important;background:var(--s)!important;cursor:pointer}
+.dots button:hover,.any:hover{transform:scale(1.12)}.dots [aria-checked=true],.any.on{box-shadow:0 0 0 2px #1b1733,0 0 0 4px #fff}.any{--s:conic-gradient(#ff5a5a,#ffe14d,#46dc6e,#42c6eb,#a084ff,#f264cc,#ff5a5a)}.any input{opacity:0;width:26px;height:26px;padding:0;margin:0;cursor:pointer}.any:focus-within{outline:2px solid #e2b04a;outline-offset:2px}
+.line .name{flex:1}.line .pick{width:176px}.line .pick button{padding:4px 2px;font-size:12px}.line input{width:112px;accent-color:#e2b04a;margin:0 8px}.line output{width:36px;text-align:right;font-size:12px;color:#c9c3e6}
+.foot{display:flex;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid #ffffff1c}.foot button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:6px}.foot button:hover{background:#ffffff14}.foot svg{width:17px;height:17px;color:#a69fce}
+@media(prefers-reduced-motion:reduce){.menu *{transition:none!important}}
+</style>
+<h1><img src="../../assets/logo.svg" alt="" width="34" height="34">CyberDash mock-up</h1>
+<p class="note">Sample numbers. Drag the first dashboard around the wallpaper. Right-click any dashboard for its settings, including your own colours. Red means 90% or more.</p>
+<div class="wall" id="w"><canvas id="c"></canvas></div>
+<div class="stage" id="s"></div>
+<!--PREVIEW--><script>
+const I={
+cpu:'<rect class="f" x="5" y="5" width="14" height="14" rx="3.500"/><rect x="5" y="5" width="14" height="14" rx="3.500"/><rect class="s" x="9.200" y="9.200" width="5.600" height="5.600" rx="1.500"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+ram:'<path class="f" d="M4 6h16a2 2 0 012 2v8H2V8a2 2 0 012-2z"/><path d="M4 6h16a2 2 0 012 2v8H2V8a2 2 0 012-2zM6 16v3M10 16v3M14 16v3M18 16v3"/><path class="s" d="M5.500 9h3v4h-3zM10.500 9h3v4h-3zM15.500 9h3v4h-3z"/>',
+gpu:'<rect class="f" x="4" y="6" width="18" height="11" rx="2.500"/><path d="M2 4v16"/><rect x="4" y="6" width="18" height="11" rx="2.500"/><circle cx="9.500" cy="11.500" r="2.800"/><circle cx="16.700" cy="11.500" r="2.800"/><circle class="s" cx="9.500" cy="11.500" r=".9"/><circle class="s" cx="16.700" cy="11.500" r=".9"/><path d="M7 17v2.500h7V17"/>',
+d:'<path class="f" d="M5.500 5h13L22 13v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4z"/><path d="M2 13l3.500-8h13L22 13M4 13h16a2 2 0 012 2v2a2 2 0 01-2 2H4a2 2 0 01-2-2v-2a2 2 0 012-2z"/><circle class="s" cx="18" cy="16" r="1.200"/><path d="M6 16h6"/>',
+net:'<circle class="f" cx="12" cy="12" r="9.500"/><circle cx="12" cy="12" r="9.500"/><path d="M2.500 12h19M12 2.500c5.500 6 5.500 13 0 19M12 2.500c-5.500 6-5.500 13 0 19"/>',
+wifi:'<path d="M3 9.500a13 13 0 0118 0M6.200 13a8.500 8.500 0 0111.600 0M9.300 16.300a4 4 0 015.400 0"/><circle class="s" cx="12" cy="19.500" r="1.400"/>',
+clock:'<circle class="f" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
+home:'<path d="M4 11l8-7 8 7v8.500H4z"/>',chev:'<path d="M9 5l7 7-7 7" stroke-width="2.500"/>',
+noob:'<circle class="f" cx="12" cy="13" r="8.500"/><circle cx="12" cy="13" r="8.500"/><path d="M12 4.500c-.3-2 2.600-2.600 2.600-.9"/><circle class="s" cx="8.600" cy="11.500" r="1.200"/><circle class="s" cx="15.400" cy="11.500" r="1.200"/><ellipse class="s" cx="12" cy="16.200" rx="3" ry="1.700"/><circle cx="12" cy="18.700" r="1.700"/>',
+player:'<circle class="f" cx="12" cy="12.500" r="8"/><circle cx="12" cy="12.500" r="8"/><path d="M3.500 12.500a8.500 9.500 0 0117 0" stroke-width="2"/><rect class="s" x="1.800" y="10.800" width="3.800" height="6" rx="1.700"/><rect class="s" x="18.400" y="10.800" width="3.800" height="6" rx="1.700"/><circle class="s" cx="9.300" cy="11.700" r="1.200"/><circle class="s" cx="14.700" cy="11.700" r="1.200"/><path d="M9 15.300c1.600 1.800 4.400 1.800 6 0M4.500 17c.8 3 3 4.300 6 4.500"/>',
+tryhard:'<circle class="f" cx="11" cy="13" r="8.500"/><circle cx="11" cy="13" r="8.500"/><path class="s" d="M3 9.200c5-1.700 11-1.700 16 0l-.6-2.400c-4.700-1.600-10-1.600-14.800 0z"/><path d="M19 8l3.300-2.500M19 8.500l3.300 1.200M7 11.300l2.800 1.400M15 11.300l-2.800 1.400"/><rect x="7.300" y="15.300" width="7.400" height="3.200" rx="1"/><path d="M9.800 15.300v3.200M12.200 15.300v3.200" stroke-width="1.100"/><path class="s" d="M21.300 13c1.100 1.600 1.600 2.300 1.600 3.200a1.600 1.600 0 01-3.200 0c0-.9.500-1.600 1.600-3.200z"/>',
+nightmare:'<path class="f" d="M12 5c-4.700 0-7.800 3-7.800 7 0 2.600 1.300 4.400 3.300 5.500V21h9v-3.500c2-1.100 3.300-2.900 3.300-5.500 0-4-3.100-7-7.800-7z"/><path d="M12 5c-4.700 0-7.800 3-7.800 7 0 2.600 1.300 4.400 3.300 5.500V21h9v-3.500c2-1.100 3.300-2.900 3.300-5.500 0-4-3.100-7-7.800-7zM10.500 18.500V21M13.500 18.500V21M6 7C3.500 6.500 2.500 4.500 2.800 2c1.300 2 3 2.700 5.500 3.200M18 7c2.500-.5 3.500-2.500 3.200-5-1.300 2-3 2.700-5.500 3.200"/><path class="s" d="M7 10.500l4 1.800c.1 1.700-.7 2.700-2 2.700s-2.200-1.400-2-4.500zM17 10.500l-4 1.800c-.1 1.700.7 2.700 2 2.700s2.200-1.400 2-4.500z"/>',
+past:'<path d="M3.500 12a8.500 8.500 0 102.700-6.200L3.500 8.300M3.500 3.500v4.800h4.800M12 7.500V12l3 2"/>',size:'<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+drop:'<path d="M12 3.500c4 4.700 6 7.700 6 10.500a6 6 0 01-12 0c0-2.800 2-5.800 6-10.500z"/><path class="f" d="M12 3.500c4 4.700 6 7.700 6 10.500a6 6 0 01-6 6z"/>',
+pin:'<path d="M9 3.500h6l-1 6 3.500 3.500v2h-11v-2L10 9.500zM12 15v6"/>',power:'<path d="M12 3v8.500M6.700 6.500a8 8 0 1010.600 0"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1" stroke-width="2"/>',quit:'<path d="M6 6l12 12M18 6L6 18"/>',
+sun:'<g color="#ffc24d"><circle class="s" cx="12" cy="12" r="4.500"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400" stroke="#ffc24d"/></g>',
+cloud:'<path d="M7 18.500a4.500 4.500 0 01-.3-9 6 6 0 0111.300 1.200 4 4 0 01-.5 7.800z" fill="#dfe6f5" stroke="none"/>',
+rain:'<path d="M7 14.500a4.200 4.200 0 01-.3-8.400A6 6 0 0118 7.200a3.700 3.700 0 01-.5 7.300z" fill="#c3cde2" stroke="none"/><path d="M8.500 17.500l-1 3M12.500 17.500l-1 3M16.500 17.500l-1 3" stroke="#58b8ff" stroke-width="2"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const seg=v=>`<div class="seg"><i style="width:${v}%"></i></div>`;
+const lvl=v=>v>=90?'hot':v>=70?'mid':'';
+const tmp=(v,w,h,word=true)=>{const s=v>=h?['over','too hot']:v>=w?['warm','warm']:['good','healthy'];return `<span class="tmp ${s[0]}" title="Healthy below ${w}°, too hot from ${h}°"><b>${v}°</b>${word?' '+s[1]:''}</span>`};
+const cell=(h,tip='',c='')=>`<span class="cell ${c}"${tip?` title="${tip}"`:''}>${h}</span>`;
+// details fill two to a line, so hiding one closes the gap
+const cells=a=>{a=a.filter(Boolean);let s='';for(let i=0;i<a.length;i+=2)s+=`<div class="sub">${a[i]}${a[i+1]||''}</div>`;return s};
+const R={1:'1 minute',30:'30 minutes',60:'1 hour',120:'2 hours'},SHORT={1:'1 min',30:'30 min',60:'1 hour',120:'2 hours'};
+// sample history: steady, repeatable numbers that end at the current value
+const hist=(seed,v,amp,n=60)=>{let s=seed*9301+49297,x=v;const a=[v];for(let i=1;i<n;i++){s=(s*9301+49297)%233280;x+=((s/233280)-.5)*amp+(v-x)*.18;a.push(Math.max(1,Math.min(99,x)))}return a.reverse()};
+const path=(a,h)=>a.map((y,i)=>`${i?'L':'M'}${(i*200/(a.length-1)).toFixed(1)} ${(h-y*h/100).toFixed(1)}`).join('');
+const graph=(name,lines,peak,span,note)=>{const h=22,top=Math.max(...lines.flat()),d=lines.map(a=>path(peak?a.map(y=>y*96/top):a,h)); // speeds: the tallest point is the peak
+return `<div class="gr" title="${name}, last ${span}${peak?', highest '+peak:''}"><svg class="graph" viewBox="0 0 200 ${h}" preserveAspectRatio="none"><path class="f" d="${d[0]}V${h}H0z"/><path d="${d[0]}" vector-effect="non-scaling-stroke"/>${d[1]?`<path class="two" d="${d[1]}" vector-effect="non-scaling-stroke"/>`:''}</svg><small><span>${peak||'100%'}</span><span>${note}</span></small></div>`};
+// two speeds with one unit; the first word has the colour of the solid graph line, the second of the dashed one
+const num=v=>v>0&&v<.1?'<0.1':v<9.95&&v%1?v.toFixed(1):Math.round(v)+'',speed=v=>num(v)+' MB/s'; // always MB/s, so any two speeds compare at a glance
+const two=(a,x,b,y)=>`<span class="two"><em>${a}</em> <b>${num(x)}</b><em class="dim">${b}</em> <b>${num(y)}</b>${Math.min(x,y)>=1e4?'':' MB/s'}</span>`;
+const row=(on,k,id,name,fig,v,gr,list)=>{const x=on(id+'.icon');
+return `<div class="row ${lvl(v)} ${x?'':'noic'} ${id=='d2'?'d2':''}" data-k="${k}" data-id="${id}">${x?ic(k=='net'&&name=='Wi-Fi'?'wifi':k):''}<div class="lab">${name}<small>${fig}</small></div><div class="val">${on(id+'.pct')?v+'%':''}</div>${on(id+'.bar')?seg(v):''}${gr}${cells(list)}</div>`};
+// every hardware section has the same nine details in the same order:
+// icon, main number, bar, live figure | graph, first line (state, who or how much) | second line (what it is)
+const nine=(fig,...d)=>({icon:'Icon',pct:'Main number',bar:'Bar',...fig,graph:'History graph',...Object.assign({},...d)}),disk=nine({rw:'Read and write'},{temp:'Temperature'},{full:'Space used'},{free:'Free space'},{size:'Total space'});
+const tree={clock:['Clock',{time:'Time',date:'Date',zone:'Second time zone'}],weather:['Weather',{now:'Now',town:'Town',days:'Next 3 days'}],
+cpu:['CPU',nine({speed:'Speed'},{temp:'Temperature'},{top:'Top app'},{cores:'Number of cores'},{core:'Busiest core'})],
+ram:['RAM',nine({used:'Amount used'},{free:'Free RAM'},{top:'Top app'},{speed:'Type and speed'},{slots:'Slots used'})],
+gpu:['GPU',nine({mem:'Memory used'},{temp:'Temperature'},{top:'Top app'},{name:'Card name'},{clock:'Speed'})],
+c:['Drive C:',disk],d2:['Drive D:',disk],
+net:['Network',nine({rw:'Down and up'},{name:'Network name'},{link:'Link speed'},{lan:'Private IP'},{wan:'Public IP'})]};
+// four ready-made modes; anything ticked by hand after that makes it "your own mix"
+const HW=['cpu','ram','gpu','c','d2','net'],from=(a,z)=>HW.flatMap(k=>Object.keys(tree[k][1]).slice(a,z).map(x=>k+'.'+x)),EXTRA=from(7,9),
+VIEW={noob:['Noob',['clock.zone','weather.days',...from(4,9)],'Just the basics'],player:['Player',[...from(4,5),...EXTRA],'Adds temperatures, top apps and space used'],tryhard:['Tryhard',EXTRA,'Adds history graphs'],nightmare:['Nightmare',[],'Shows everything']};
+const inside=h=>h.filter(k=>k.includes('.')&&k!='net.wan').sort().join(),viewOf=o=>Object.keys(VIEW).find(k=>inside(VIEW[k][1])==inside(o.hide));
+const isOn=(h,k)=>k.includes('.')?!h.includes(k):!h.includes(k)&&Object.keys(tree[k][1]).some(x=>!h.includes(k+'.'+x));
+// the public IP needs the internet, so Nightmare never switches it on by itself
+const setView=(o,v)=>{const w=v=='nightmare'&&!o.hide.includes('net.wan');o.view=v;o.hide=[...o.hide.filter(k=>!k.includes('.')),...VIEW[v][1].filter(k=>k!='net.wan'),...(w?[]:['net.wan'])]};
+const toggle=(o,k)=>{const h=o.hide;if(isOn(h,k)){h.push(k);return}o.hide=h.filter(x=>x!=k);if(!k.includes('.')&&!isOn(o.hide,k))o.hide=[...o.hide.filter(x=>!x.startsWith(k+'.')),...VIEW[o.view||'player'][1].filter(x=>x.startsWith(k+'.'))]};
+const T={spectrum:'Spectrum',gold:'Gold',matrix:'Matrix',custom:'Custom'},Z={.85:'Small',1:'Medium',1.2:'Large'};
+const SW={spectrum:'linear-gradient(135deg,#f5a63c,#46dc6e 40%,#42c6eb 60%,#f264cc)',gold:'#e2b04a',matrix:'#2bff6a'},
+SC={clock:'#e9e6ff',weather:'#dfe6f5',cpu:'#f5a63c',ram:'#c8d94a',gpu:'#46dc6e',c:'#42c6eb',d2:'#a084ff',net:'#f264cc'},SI={clock:'clock',weather:'cloud',c:'d',d2:'d'};
+// Custom: one colour for everything or one per section. No red to pick, because red means 90% or more
+const PAL={Orange:'#ff8a3d',Amber:'#f5a63c',Gold:'#e2b04a',Yellow:'#ffe14d',Lime:'#c8d94a',Green:'#46dc6e',Mint:'#5ff0b4',Teal:'#2de2e6',Sky:'#42c6eb',Blue:'#5a9bff',Violet:'#a084ff',Pink:'#f264cc',White:'#f2f0fa'};
+const fromTheme=k=>Object.fromEntries(HW.map(x=>[x,k=='gold'?'#e2b04a':k=='matrix'?'#2bff6a':SC[x]]));
+const paintCol=(o,c)=>{const w=o.for||'all';(w=='all'?HW:[w]).forEach(x=>o.col[x]=c)};
+const D=[{t:'spectrum',wall:1,cpu:23,ram:59},{t:'spectrum',cap:'Noob',view:'noob',cpu:23,ram:59},{t:'spectrum',cap:'Player (default)',cpu:23,ram:59},{t:'spectrum',cap:'Tryhard',view:'tryhard',cpu:23,ram:59},{t:'spectrum',cap:'Nightmare',view:'nightmare',hide:[],cpu:23,ram:59},{t:'gold',cap:'Gold',cpu:23,ram:59},{t:'matrix',cap:'Matrix',cpu:23,ram:59},{t:'spectrum',cap:'Busy PC on Wi-Fi',view:'tryhard',wifi:1,cpu:94,ram:72},{t:'custom',cap:'Custom, your own colours',col:{cpu:'#ff8a3d',ram:'#ffe14d',gpu:'#ff8a3d',c:'#5a9bff',d2:'#5a9bff',net:'#5ff0b4'},cpu:23,ram:59}];
+const cv=document.getElementById('c'),wall=document.getElementById('w'),cx=cv.getContext('2d');
+const solo=!!window.PREVIEW,pic=new Image();document.body.classList.toggle('solo',solo);
+function paint(){cv.width=wall.clientWidth;cv.height=wall.clientHeight;const W=cv.width,H=cv.height;if(pic.naturalWidth){const k=Math.max(W/pic.naturalWidth,H/pic.naturalHeight),w=pic.naturalWidth*k,h=pic.naturalHeight*k;cx.drawImage(pic,(W-w)/2,(H-h)/2,w,h);return}
+const g=cx.createLinearGradient(0,0,W,0);
+[[0,'#8a3a08'],[.22,'#8a7a08'],[.45,'#1c7a24'],[.68,'#0f6f8f'],[.84,'#4b3aa0'],[1,'#96207c']].forEach(s=>g.addColorStop(...s));cx.fillStyle=g;cx.fillRect(0,0,W,H);
+for(let i=0;i<46;i++){const x=(i*137.5)%W,h=60+(i*53)%190,w=22+(i*17)%40;cx.fillStyle=`rgb(255 255 255/${.05+(i%4)*.03})`;cx.beginPath();cx.moveTo(x,H);cx.lineTo(x-w/2,H-h*.7);cx.lineTo(x,H-h);cx.lineTo(x+w/2,H-h*.7);cx.closePath();cx.fill()}
+const d=cx.createLinearGradient(0,0,0,H);d.addColorStop(0,'#0008');d.addColorStop(.5,'#0002');d.addColorStop(1,'#000a');cx.fillStyle=d;cx.fillRect(0,0,W,H)}
+const clock=z=>solo?new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:z}):z?'02:24':'00:24',today=()=>solo?new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}).replace(',',''):'Wednesday 30 December';
+function draw(o){o.hide??=[...VIEW[o.view||='player'][1]];const on=k=>isOn(o.hide,k);
+o.clear??=15;o.el.className='dash '+o.t+(o.clear>50?' clear':'');o.el.style.setProperty('--clear',o.clear/100);o.el.style.setProperty('--size',o.z||1);
+const days=[['Thu','rain','8° 4°'],['Fri','cloud','7° 2°'],['Sat','sun','5° 0°']],now=on('weather.now')||on('weather.town'),nd=on('weather.days');
+o.r??=1;const i=[1,30,60,120].indexOf(+o.r),busy=o.cpu>90,lead=[...HW].reverse().find(k=>on(k)&&on(k+'.graph')); // the time range is written once, on the last graph
+const G=(k,name,lines,peak)=>on(k+'.graph')?graph(name,lines,peak,R[o.r],k==lead?SHORT[o.r]:''):'',F=(k,h)=>on(k)?h:'';
+const C=(k,h,tip,c)=>on(k)?cell(h,tip,c):'',hot=(id,...a)=>C(id+'.temp',tmp(...a));
+const drive=(id,l,free,size,v,t,a,rd,wr,pk)=>on(id)?row(on,'d',id,l,F(id+'.rw',two('read',rd,'write',wr)),a,G(id,'Read and write speed',[hist(5+i+a,a,34),hist(9+i+a,a*.4,14)],speed(pk[i])),
+[hot(id,t,60,70),C(id+'.full',`<span class="act ${v>=90?'red':''}"><i style="--v:${v}%"></i>${v}% full</span>`,'Space used'),C(id+'.free',free+' TB free'),C(id+'.size',size+' TB in total')]):'';
+const sky=on('weather')&&now?`<div class="now">${on('weather.now')?ic('cloud')+'<b>6°</b>':''}${on('weather.town')?'<span>London</span>':''}</div>`:'',up=sky&&!nd&&on('clock')&&!on('clock.zone'); // a short weather line fits beside the clock
+o.el.innerHTML=(on('clock')?`<div class="top"><div class="time">${on('clock.time')?clock():''}</div>${up?`<div class="wx">${sky}</div>`:''}${on('clock.zone')?`<div class="zone">Sofia<b>${clock('Europe/Sofia')}</b></div>`:''}</div>${on('clock.date')?`<div class="date">${today()}</div>`:''}`:'')+
+(on('weather')&&!up?`<div class="wx" style="grid-template-columns:${now?'1.5fr ':''}${nd?'1fr 1fr 1fr':''}">${sky}${nd?days.map(d=>`<div>${d[0]}${ic(d[1])}<b>${d[2]}</b></div>`).join(''):''}</div>`:'')+
+(on('cpu')?row(on,'cpu','cpu','CPU',F('cpu.speed','4.1 GHz'),o.cpu,G('cpu','CPU use',[hist(3+i,o.cpu,busy?14:30)]),
+[hot('cpu',busy?84:62,80,90),C('cpu.top',busy?'VMware 47%':'Chrome 9%','Using the most CPU now'),C('cpu.cores','8 cores'),C('cpu.core','busiest core '+(busy?99:64)+'%')]):'')+
+(on('ram')?row(on,'ram','ram','RAM',F('ram.used',busy?'46 of 64 GB':'38 of 64 GB'),o.ram,G('ram','RAM use',[hist(7+i,o.ram,5)]),
+[C('ram.free',busy?'18 GB free':'26 GB free'),C('ram.top','Chrome 6.2 GB','Using the most RAM now'),C('ram.speed','DDR4, 3200 MT/s'),C('ram.slots','4 of 4 slots')]):'')+
+(on('gpu')?row(on,'gpu','gpu','GPU',F('gpu.mem','1.3 of 8 GB'),12,G('gpu','GPU use',[hist(11+i,12,26)]),
+[hot('gpu',53,80,90),C('gpu.top','Chrome 8%','Using the most GPU now'),C('gpu.name','Radeon RX 5700 XT'),C('gpu.clock','0.8 GHz')]):'')+
+drive('c','C:',1.2,1.8,34,41,29,120,45,[310,840,1450,2100])+drive('d2','D:',2.2,3.7,40,38,2,3,1,[12,95,260,260])+
+(on('net')?row(on,'net','net',o.wifi?'Wi-Fi':'Ethernet',F('net.rw',two('↓',8.5,'↑',1.2)),o.wifi?8:7,G('net','Download and upload',[hist(21+i,36,48),hist(27+i,9,14)],[24,61,88,112][i]+' MB/s'),
+[C('net.name',o.wifi?'Home Wi-Fi 5G':'Home','Network name'),C('net.link',o.wifi?'866 Mbps link':'1 Gbps link','The number and bar show how much of this is in use'),C('net.lan',ic('home')+'192.168.1.24','Private IP','ip'),C('net.wan',ic('net')+'203.0.113.24','Public IP','ip')]):'')||'<div class="date">Everything is hidden. Right-click to show something.</div>';colours(o)}
+function colours(o){if(o.t=='custom')for(const e of o.el.querySelectorAll('.row')){const c=(o.col||=fromTheme('spectrum'))[e.dataset.id];e.style.setProperty('--ok',c);e.style.setProperty('--acc',c)}}
+function palette(o){const w=o.for||'all',cur=w=='all'?(new Set(HW.map(x=>o.col[x])).size==1?o.col.cpu:''):o.col[w],name={all:'all sections'};
+return `<div class="pal"><div class="who" role="radiogroup" aria-label="What to colour">${['all',...HW].map(k=>`<button role="radio" aria-checked="${k==w}" aria-label="${k=='all'?'All sections':tree[k][0]}" title="${k=='all'?'All sections':tree[k][0]}" data-g="for" data-v="${k}"${k=='all'?'':` style="--c:${o.col[k]}"`}>${k=='all'?'All':ic(SI[k]||k)}${{c:'<small>C</small>',d2:'<small>D</small>'}[k]||''}</button>`).join('')}</div>
+<p>Colour for ${w=='all'?'all sections':tree[w][0].replace('Drive','drive').replace('Network','network')}</p><div class="dots" role="radiogroup" aria-label="Colour">${Object.entries(PAL).map(([n,c])=>`<button role="radio" aria-checked="${c==cur}" aria-label="${n}" title="${n}" data-g="col" data-v="${c}" style="--s:${c}"></button>`).join('')}<label class="any ${cur&&!Object.values(PAL).includes(cur)?'on':''}" title="Any colour"><input type="color" value="${cur||'#42c6eb'}" aria-label="Any colour"></label></div></div>`}
+function menu(o){const b=(g,v,h,c,role='radio',cls='')=>`<button class="${cls}" role="${role}" aria-checked="${!!c}" data-g="${g}" data-v="${v}">${h}</button>`,h=o.hide,now=viewOf(o);
+const pick=(g,list,cur,label)=>`<div class="pick" role="radiogroup" aria-label="${label}">${list.map(([k,l])=>b(g,k,l,k==cur)).join('')}</div>`,sw=(g,v,c,l)=>`<button class="sw" role="switch" aria-checked="${!!c}" aria-label="${l}" data-g="${g}" data-v="${v}"><i></i></button>`,line=(i,l,x)=>`<div class="line">${ic(i)}<span class="name">${l}</span>${x}</div>`;
+return `<h3>How much to show</h3>`+pick('view',Object.entries(VIEW).map(([k,[l]])=>[k,ic(k)+l]),now,'How much to show')+`<p class="hint">${now?VIEW[now][2]:'Your own mix of details'}</p>`+
+'<h3>Sections</h3>'+Object.entries(tree).map(([k,[l,d]])=>{const n=Object.keys(d),c=isOn(h,k),shown=c?n.filter(x=>isOn(h,k+'.'+x)).length:0;
+return `<div class="line ${c?'':'off'}"><button class="go" data-g="open" data-v="${k}" aria-expanded="${o.open==k}" style="--c:${SC[k]}">${ic(SI[k]||k)}${l}<em>${c?shown+' of '+n.length:'hidden'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true">${I.chev}</svg></button>${sw('hide',k,c,'Show '+l)}</div>`+(o.open==k?`<div class="kids">${n.map(x=>b('hide',k+'.'+x,'<i></i>'+d[x],isOn(h,k+'.'+x),'checkbox')).join('')}</div>${k=='weather'?`<p class="tip">${c?'Updates every 30 minutes. Switch weather off and it stops updating and never goes online.':'Weather is off: it does not update or go online.'}</p>`:''}`:'')}).join('')+
+`<h3>Theme</h3><div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(T).map(([k,l])=>b('t',k,`<i style="--s:${k=='custom'?`conic-gradient(${[...HW,HW[0]].map(x=>(o.col||SC)[x]).join()})`:SW[k]}"></i>${l}`,o.t==k)).join('')}</div>`+(o.t=='custom'?palette(o):'')+
+'<h3>Settings</h3>'+line('past','Graphs',pick('r',Object.keys(R).map(k=>[k,{1:'1 min',30:'30 min',60:'1 h',120:'2 h'}[k]]),o.r||1,'Graphs show the last'))+line('size','Size',pick('z',Object.entries(Z).sort((a,b)=>a[0]-b[0]),o.z||1,'Size'))+
+line('drop','Transparency',`<input type="range" min="0" max="90" step="5" value="${o.clear??15}" aria-label="Transparency"><output>${o.clear??15}%</output>`)+line('cloud','Weather',`<span class="now">${isOn(h,'weather')?'every 30 min, never when off':'off, no updates'}</span>`)+line('pin','Always on top',sw('top',1,o.top,'Always on top'))+line('power','Start with the computer',sw('boot',1,o.boot,'Start with the computer'))+
+`<div class="foot"><button data-g="about">${ic('info')}About</button><button data-g="quit">${ic('quit')}Quit</button></div>`}
+let m;const close=()=>{m?.remove();m=null};
+paint();const place=o=>{o.x=Math.max(0,Math.min(o.x,wall.clientWidth-o.el.offsetWidth));o.y=Math.max(0,Math.min(o.y,wall.clientHeight-o.el.offsetHeight));o.el.style.left=o.x+'px';o.el.style.top=o.y+'px'};
+D.forEach(o=>{if(o.wall){o.el=document.createElement('div');wall.append(o.el);o.x=wall.clientWidth-300;o.y=20;draw(o);place(o);
+o.el.onpointerdown=e=>{if(e.button)return;o.el.setPointerCapture(e.pointerId);const dx=e.clientX-o.x,dy=e.clientY-o.y;o.el.onpointermove=v=>{o.x=v.clientX-dx;o.y=v.clientY-dy;place(o)};o.el.onpointerup=()=>o.el.onpointermove=null}}
+else{const f=document.createElement('figure');f.innerHTML=`<figcaption>${o.cap}</figcaption><div></div>`;o.el=f.lastChild;s.append(f);draw(o)}
+o.el.oncontextmenu=e=>{e.preventDefault();close();m=document.createElement('div');m.className='menu';const fill=()=>{m.innerHTML=menu(o);m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-m.offsetHeight-8))+'px'};document.body.append(m);fill();
+m.style.left=Math.min(e.clientX,innerWidth-m.offsetWidth-8)+'px';m.style.top=Math.max(8,Math.min(e.clientY,innerHeight-m.offsetHeight-8))+'px';
+m.onmouseover=m.onfocusin=x=>{const b=x.target.closest?.('[data-g=view]'),n=viewOf(o);m.querySelector('.hint').textContent=b?VIEW[b.dataset.v][2]:n?VIEW[n][2]:'Your own mix of details'};m.onchange=x=>{if(x.target.type=='color')fill()};m.oninput=x=>{if(x.target.type=='color'){paintCol(o,x.target.value);draw(o);return}o.clear=+x.target.value;x.target.nextElementSibling.value=o.clear+'%';draw(o)};m.onclick=x=>{x.stopPropagation();const b=x.target.closest('button');if(!b)return;const{g,v}=b.dataset;if(g=='top'||g=='boot')o[g]=!o[g];else if(g=='about'){close();document.getElementById('about').scrollIntoView({block:'center'});return}else if(g=='open')o.open=o.open==v?'':v;else if(g=='quit'){close();return}else if(g=='view')setView(o,v);else if(g=='col')paintCol(o,v);else if(g=='t'){if(v=='custom'){o.col||=fromTheme(o.t);o.open=''}o.t=v}else if(g=='hide')toggle(o,v);else o[g]=g=='z'?+v:v;draw(o);o.wall&&place(o);const y=m.scrollTop;fill();m.scrollTop=y;m.querySelector(`[data-g="${g}"][data-v="${v}"]`)?.focus({preventScroll:true})}}});
+const f=document.createElement('figure');f.innerHTML=`<figcaption>Right-click menu</figcaption><div class="menu still">${menu({t:'spectrum',hide:[...VIEW.player[1]],open:'cpu'})}</div>`;s.append(f);
+const f2=document.createElement('figure');f2.innerHTML=`<figcaption>Choosing your own colours</figcaption><div class="menu still"><h3>Theme</h3>${(x=>x.slice(x.indexOf('<div class="themes'),x.indexOf('<h3>Settings')))(menu({t:'custom',for:'gpu',hide:[...VIEW.player[1]],col:{...D.at(-1).col}}))}</div>`;s.append(f2);
+const ab=document.createElement('figure');ab.innerHTML=`<figcaption>About window</figcaption><div class="about" id="about"><header>
+<img src="../../assets/logo.svg" alt="" width="56" height="56">
+<div><h2>CyberDash 1.6.0 (64-bit)</h2><p>30 December 2026</p><p>Developed by Bobby Voychin</p></div></header>
+<dl><dt>Website</dt><dd><a href="#about">CyberDash on GitHub</a></dd><dt>Licence</dt><dd><a href="#about">Read the licence</a></dd><dt>System</dt><dd>Windows 11 Pro 26H2, 64-bit</dd><dt>Settings</dt><dd><a href="#about">Open the settings file</a></dd><dt>Weather</dt><dd><a href="#about">Open-Meteo.com</a></dd></dl>
+<footer><button>Copy details</button><button>Close</button></footer></div>`;s.append(ab);
+addEventListener('resize',()=>{paint();D.forEach(o=>o.wall&&place(o))});addEventListener('click',close);addEventListener('keydown',e=>e.key=='Escape'&&close());
+if(solo){D[0].t='spectrum';pic.onload=()=>{paint();draw(D[0]);place(D[0])};pic.src=PREVIEW;setInterval(()=>draw(D[0]),10000)}
+</script></html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="CyberDash">
+<defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#262040"/><stop offset="1" stop-color="#0f0c1c"/></linearGradient>
+<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="96" x2="0" y2="416"><stop stop-color="#f5a63c"/><stop offset=".22" stop-color="#c8d94a"/><stop offset=".42" stop-color="#46dc6e"/><stop offset=".6" stop-color="#42c6eb"/><stop offset=".8" stop-color="#a084ff"/><stop offset="1" stop-color="#f264cc"/></linearGradient>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#tile)"/>
+<path d="M352 149A138 138 0 1 0 352 363" fill="none" stroke="url(#c)" stroke-width="58" stroke-linecap="round"/>
+<path d="M262 256H400" stroke="#fff" stroke-width="50" stroke-linecap="round"/>
+</svg>

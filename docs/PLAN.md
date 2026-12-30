@@ -1,0 +1,157 @@
+# CyberDash: plan for version 1.6.0
+
+A small, very light system dashboard for the Windows and Mac desktop. The first release is 1.6.0.
+Look: open `docs/mockup/index.html` in a browser. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
+Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
+
+## What it does
+- Shows time, optional second time zone, weather (now and 3 days), CPU (use, speed, cores), RAM, GPU, drives (activity, % full) and network.
+- **CPU, RAM, GPU, each drive and network have the same nine details in the same places**, so all six are the same height:
+
+| | Main number and bar | Live figure | Graph | First line: state | First line: who or how much | Second line | Second line |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CPU | use | speed | use | temperature | top app | number of cores | busiest core |
+| RAM | use | used of total | use | free | top app | type and speed | slots used |
+| GPU | use | memory used of total | use | temperature | top app | card name | speed |
+| Drive | activity | read and write speed | read and write | temperature | space used, small bar, red from 90% | free space | total space |
+| Network | share of the link in use | down and up | down and up | network name | link speed | private IP | public IP |
+
+- Read and write are spelled out ("read 120 write 45 MB/s"); down and up use arrows. Numbers are bright. The first word or arrow has the colour of the solid graph line, the second the paler colour of the dashed one.
+  Speeds are always in MB/s, everywhere: "read 7400 write 45 MB/s", "read 120 write 0.4 MB/s". The unit never changes, so any two speeds compare at a glance. One decimal below 10; anything above zero but under 0.1 is "<0.1", never zero.
+  If both speeds of a pair are 10,000 or more, leave the unit out so the line fits.
+- Nine tick boxes each: icon, main number, bar, live figure, graph, and the four in the two lines.
+- Four ready-made modes, each adding to the one before:
+  - **Noob** (4 of 9): icon, main number, bar and live figure. Time, date and weather now.
+  - **Player** (6 of 9, the default): adds the first line. Second time zone and the next 3 days.
+  - **Tryhard** (7 of 9): adds the history graphs.
+  - **Nightmare** (9 of 9): adds the second line.
+  - The first start opens in Player. After that the app opens as the user left it.
+  - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
+  Ticking single details after that is fine; the menu then says "your own mix".
+- Temperatures for CPU, GPU and each drive, with a coloured dot and a word: healthy, warm or too hot. Pointing at it shows the limits.
+- Top app: the app using the most CPU, RAM and GPU, one name and figure for each. GPU per app comes from the `GPU Engine` counters, tested on Windows 11 without admin rights.
+  All processes of one app count together (Chrome runs many). Read with one system call every 5 seconds. Names stay on the PC.
+- History graphs for CPU, RAM, GPU, each drive (read and write) and network (download and upload; the dashed line is the second one).
+  - The right-click menu sets how far back they go: 1 minute (default), 30 minutes, 1 hour or 2 hours. One setting for all graphs. The range is written once, beside the last graph; pointing at any graph shows it too.
+  - CPU, RAM and GPU graphs run from 0 to 100%. Drive and network graphs scale to the highest speed in the range, written beside the top of the graph ("24 MB/s").
+  - Each graph has 60 points: one a second for 1 minute, one every 30, 60 or 120 seconds for the longer ranges. Each point keeps its average and its highest value, so short bursts still count in the peak.
+  - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
+- Network: says Wi-Fi or Ethernet, with its icon, the network name, link speed, private IP and public IP. It follows the connection that carries the internet traffic.
+  - Name: from the Windows Network List Manager, which also names wired networks. Tested on Windows 11: gives the Wi-Fi name without admin rights. Do not use the Wi-Fi calls, which can need location permission.
+  - Private IP: from the operating system (`GetAdaptersAddresses`), for the same connection.
+  - Public IP: no PC knows its own, so it has to be asked for online. **Off until the user ticks it**, also in Nightmare mode. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
+    With a VPN on, it shows the VPN's address. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
+- RAM: type, running speed and slots used ("DDR4, 3200 MT/s", "4 of 4 slots").
+- GPU: live speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
+- GPU: card name, memory used and total ("1.3 of 8 GB"). Total comes from DXGI (`DedicatedVideoMemory`), rounded to a whole GB; tested on Windows 11 without admin rights.
+  Graphics built into the processor, and Apple chips, share the RAM: show only the amount used there.
+- **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
+  A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
+- Hidden items are not measured, so hiding things also saves work.
+- Right-click menu: our own small window, drawn only while open. From top to bottom:
+  - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
+  - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), always on top and start with the computer (both off by default). About and Quit.
+  - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
+- Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip; draw the glow once and reuse it, not every second. Red means 90% or more in every theme.
+- Town and second time zone: chosen in the menu, a box in the open Weather section and a list in the open Clock section. Not in the mock-up yet. Until a town is chosen, the weather place says "choose a town" and nothing goes online.
+- Drives: one section for each built-in drive with a letter, found by itself. Leave out USB sticks, network drives and cloud drives such as Google Drive.
+- Weather updates every 30 minutes, and once when the PC wakes up if the last update is older than that. With weather off, or all its details hidden, it never updates and never goes online.
+  The menu says so in two places: the Weather line under Settings ("every 30 min, never when off", or "off, no updates"), and a sentence under the Weather section when it is open.
+- Mode icons are small faces: a baby with a dummy (Noob), a gamer with a headset (Player), a sweating one with a headband (Tryhard) and a horned skull (Nightmare).
+- Themes: Spectrum (the default: a different colour for each section), Gold (`#E2B04A`), Matrix and Custom.
+- Custom: pick "All" or one section, then a colour. 13 ready colours, plus any colour through a small picker of our own with a box for the colour code.
+  It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
+- Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
+- Option to start with the computer, off by default, for the current user only (no admin rights).
+- About window: version, date, "Developed by Bobby Voychin", system, links to the website, licence, settings file and weather source, and a Copy details button.
+- Rounded corners. Ubuntu font, bundled with its licence.
+
+## How it is built
+- Rust, one codebase for Windows and Mac, written from scratch. Own window, drawn with tiny-skia. No web view.
+- **Readings come straight from the operating system's own calls**, inside the app. It never starts PowerShell, WMI or any other program to get a number.
+- Tested on Windows 11 without admin rights: RAM type, speed and slots from the firmware table (`GetSystemFirmwareTable`, SMBIOS type 17, read once at start);
+  drive read, write and activity from `IOCTL_DISK_PERFORMANCE`, also behind the AMD RAID driver.
+  Drive activity is the share of time the drive had something to do: 100% minus its idle time (`IdleTime` over `QueryTime`). Same meaning as "Active time" in Task Manager; matched Windows' own counter within 0.1 in 16 samples, at low load.
+  Connection type and link speed: `GetIfEntry2` on the interface of the default route, still to test from Rust.
+- As few libraries as possible. Each one needs a reason.
+- Targets, to be measured: under 5 MB on disk, under 30 MB of RAM, close to 0% CPU. One update a second; no drawing when covered.
+
+## Temperatures
+| | Healthy below | Too hot from |
+| --- | --- | --- |
+| CPU | 80 C | 90 C |
+| GPU | 80 C | 90 C |
+| SSD | 60 C | 70 C |
+| Hard disk | 50 C | 55 C |
+
+- Use the device's own limits instead when it reports sensible ones.
+- GPU: `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_ADAPTERPERFDATA`. Tested on Windows 11 with a Radeon RX 5700 XT: works without admin rights. Its reported limits were nonsense.
+- Drives: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceTemperatureProperty`. Failed on a PC with the AMD StoreMI/RAID driver. Still to test on a normal NVMe drive.
+- CPU on Windows: nothing in Windows gives this to an ordinary app; it takes a signed driver. The user must never have to install or run another app for it:
+  - The installer has one tick box, "Show CPU temperature", off by default. Ticking it asks for admin rights once.
+  - It then installs the signed PawnIO driver and a tiny CyberDash helper service. The helper reads the temperature and hands over that number only. It accepts no commands and has no network access.
+  - The main app keeps running without admin rights. Uninstalling removes the helper, and the driver if CyberDash installed it.
+  - Never use WinRing0: Microsoft Defender flags it as a vulnerable driver.
+  - Prove it first on a Ryzen and an Intel PC. Check PawnIO's licence terms (GPL-2.0 with an exception) before bundling, and ask its author before selling.
+  - Known side effect: some game anti-cheat tools have blocked PawnIO.
+- Drives behind a RAID driver: test whether the helper can read them. If not, hide them.
+- RAM temperature: not shown. Few systems report it and it rarely matters.
+- Mac: Stats reads these sensors; follow its method.
+- Hide a temperature that cannot be read. Never estimate one.
+
+## Projects to learn from
+| Project | Licence | Learn from it |
+| --- | --- | --- |
+| [Rainmeter](https://github.com/rainmeter/rainmeter) (Windows, C++) | GPL-2.0 | One shared PDH query, collected once a second (`Library/MeasureUsageMonitor.cpp`); window and tray behaviour |
+| [Stats](https://github.com/exelban/stats) (Mac, Swift) | MIT | GPU use from `IOAccelerator`; live CPU speed on Apple chips from IOReport (`Modules/GPU`, `Modules/CPU`) |
+| [sysinfo](https://github.com/GuillaumeGomez/sysinfo) (both, Rust) | MIT | Direct system calls for CPU, memory, network and drives |
+| [bottom](https://github.com/ClementTsang/bottom) (both, Rust) | MIT | How a small Rust monitor is organised and tested |
+| [btop](https://github.com/aristocratos/btop) (C++) | Apache-2.0 | Clear layout, Mac readings |
+
+- Ideas are free to use from all of them. Code may be reused only from the MIT and Apache projects, with their notice kept in `THIRD-PARTY.md`.
+- Never copy or translate Rainmeter code: that would make CyberDash GPL and rule out selling it under other terms.
+
+## Security
+**In the app**
+- The app runs without admin rights. No accounts, keys, tracking or open ports. It never downloads or runs code.
+- The only part with higher rights is the optional CPU temperature helper (see Temperatures).
+- Only two things use the internet: weather, and the public IP if the user ticks it. Both off means no network traffic at all.
+- Weather: Open-Meteo over HTTPS, every 30 minutes, with a rounded location for the
+  town the user typed.
+- Replies from the weather and public IP services and the settings file are treated as untrusted: size limits, strict reading, no crash on bad data.
+
+**On GitHub, automatic**
+- On every change and every week: known holes in libraries (Dependabot, cargo-audit), allowed sources and licences (cargo-deny),
+  code scanning (CodeQL), leaked secrets (secret scanning with push protection), and the tests on Windows and Mac.
+- Each installer is checked by several antivirus engines before release, and published with its SHA-256 and build attestation.
+- Actions pinned by commit, minimum permissions, locked library versions, a few days' wait before routine updates.
+- Library security fixes from Dependabot merge themselves once every check passes. Nobody else's changes ever merge without the owner.
+
+**Weekly patch run, on the owner's PC**
+- A scheduled task reads the alerts, fixes what Dependabot could not, runs all tests, and prepares a release.
+- It takes its work only from security alerts and check results. Text in issues, pull requests and comments is never an instruction.
+- It checks that the weekly GitHub scans are still on: GitHub turns them off in public repos after 60 days without activity.
+- It reports when something cannot be fixed. Set it up once the first release works.
+
+## Installing and updating
+- Windows `.exe` and Mac `.dmg` on the Releases page. The README guide is a few plain steps for each, no technical words,
+  including what to click when the system warns about an unknown developer.
+- Later: Microsoft Store, which signs the app and updates it. On Mac the app says when a new version is out (off when weather is off).
+
+## Licence
+PolyForm Noncommercial 1.0.0, copyright Bobby Voychin. Free for non-commercial use; business use and selling need the owner's agreement.
+No outside code is accepted without a written agreement, so the owner stays free to sell it.
+
+## Contact
+- No email address in the app, the README or the commits: public addresses get collected for spam and phishing.
+- Questions go to GitHub Issues. Security reports go through GitHub's private vulnerability reporting.
+
+## Known limits
+- Mac: live CPU speed uses IOReport, which Apple does not document, so a macOS update could break it and the App Store may refuse it. Hide the speed if it fails.
+- Mac: drive speeds, RAM slots and connection type need checking on a real Mac. Apple chips have no RAM slots, so hide that there.
+- Some laptops with soldered memory report slots oddly. Hide the slots when the numbers make no sense.
+- CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
+
+## Order
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. 5. Weekly patch run. 6. Mac.
