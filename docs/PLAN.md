@@ -238,7 +238,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Dependabot proposes library updates. Nothing merges by itself.
 
 ## Installing and updating
-- **Microsoft Store** (30 December 2026): the same program as an MSIX package, made by `installer/store.ps1` from `installer/store.xml`. The Store signs it for free, so there is no SmartScreen warning, and keeps it up to date. Not submitted yet: it needs an account in the owner's name, which gives the final name and publisher of the package, and his yes.
+- **Microsoft Store** (30 December 2026): the same program as an MSIX package, made by `installer/store.ps1` from `installer/store.xml`. The Store signs it for free, so there is no SmartScreen warning, and keeps it up to date. Not submitted yet: that needs the owner's yes.
+  - The account is open and the name CyberDash is reserved (30 December 2026). Microsoft keeps it for three months, so **the first submission has to be in before about 30 March 2027**. The package carries the name and publisher the Store gave it. Store ID `9N4XRMQ13FX4`; its page will be https://apps.microsoft.com/detail/9N4XRMQ13FX4.
   - The texts for it are in `docs/store/submission.md`: why it needs `runFullTrust`, and the note about the helper. The Store asks for a privacy policy (10.5.1): `PRIVACY.md`, its text approved by the owner on 30 December 2026. Keep it true with every change, like `SECURITY.md`.
   - `installer/store-check.ps1` runs Microsoft's own check, the App Certification Kit. It needs admin rights and a test signature the PC trusts, so it runs only on GitHub's machine, and only on `windows-app`, as it takes some minutes.
     - 1.6.2 passed (30 December 2026). One optional test failed, which the Store does not count: "Blocked executables", because the app can open links and email (`ShellExecuteW`), and because the letters "CSI" are somewhere in the program. It starts no program of that name.

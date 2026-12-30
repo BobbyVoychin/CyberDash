@@ -13,8 +13,10 @@ $to = (Resolve-Path $to).Path
 $package = "$to\signed.msix"
 Copy-Item (Get-Item "$PSScriptRoot\..\target\store\*.msix") $package
 
+# the signature must name the same publisher as the package
+[xml]$manifest = Get-Content "$PSScriptRoot\..\target\store\files\AppxManifest.xml"
 # signed by nobody real, only so that Windows installs it for the check
-$who = New-SelfSignedCertificate -Type Custom -Subject 'CN=Bobby Voychin' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+$who = New-SelfSignedCertificate -Type Custom -Subject $manifest.Package.Identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
 Export-Certificate -Cert $who -FilePath "$to\test.cer" | Out-Null
 Import-Certificate -FilePath "$to\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 & $sign.FullName sign /fd SHA256 /sha1 $who.Thumbprint $package

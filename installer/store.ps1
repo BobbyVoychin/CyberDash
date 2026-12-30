@@ -1,8 +1,8 @@
 # Packs CyberDash for the Microsoft Store: target\store\CyberDash-<version>-store.msix
 # Needs Rust and the Windows SDK. Nothing in it needs admin rights, and it
 # holds no driver and no helper. It is not signed: the Store does that, and Windows opens it only from there.
-# Name and publisher are given by the Store for the app; the ones here are for trying it out.
-param([string]$Name = 'BobbyVoychin.CyberDash', [string]$Publisher = 'CN=Bobby Voychin')
+# Name and publisher are the ones the Store gave the app. They must match it exactly.
+param([string]$Name = 'BobbyVoychin.CyberDash', [string]$Publisher = 'CN=6F9261C7-8E95-40A5-B61A-4ABBA33135E6')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $to = "$root\target\store"

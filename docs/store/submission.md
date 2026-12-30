@@ -1,6 +1,6 @@
 # Texts for the Microsoft Store
 
-Drafts, not submitted. They go into Partner Center once the owner has opened his account. That also gives the final `-Name` and `-Publisher` for `installer/store.ps1`.
+Drafts, not submitted. They go into Partner Center with the first submission, which has to be in before about 30 March 2027 to keep the name.
 
 ## Privacy policy
 
