@@ -155,8 +155,8 @@ struct Row {
     percent: Option<f32>,
     /// What the percentage is a share of, when that needs saying.
     share: String,
-    /// Said in the place of the percentage, and why.
-    note: Option<(&'static str, &'static str)>,
+    /// Said in the place of the percentage, whether it is a warning, and what it means.
+    note: Option<(&'static str, bool, &'static str)>,
     /// Not every section has something that can be full.
     bar: bool,
     /// Empty when there is nothing to draw one from.
@@ -515,8 +515,11 @@ impl<'a> Dash<'a> {
                     let link = net.speed.filter(|v| *v > 0).map(r::link);
                     // nobody knows how much a tunnel or a made-up adapter could carry
                     bar = net.link.is_physical() || net.link == r::Link::None;
-                    if net.link == r::Link::Vpn && net.state == State::Online {
-                        note = Some(("connected", "Windows says the adapter of this VPN is connected. CyberDash does not test the tunnel"));
+                    if net.link == r::Link::Vpn {
+                        note = Some(match net.state {
+                            State::Online => ("connected", false, "Windows says the adapter of this VPN is connected. CyberDash does not test the tunnel"),
+                            _ => (State::Disconnected.word(), true, "Windows says the adapter of this VPN is not connected"),
+                        });
                     }
                     if section == Section::Net {
                         name = kind.into();
@@ -531,6 +534,7 @@ impl<'a> Dash<'a> {
                     }
                     (
                         match (net.down, net.up) {
+                            _ if net.state != State::Online && net.link == r::Link::Vpn => Figure::None,
                             _ if net.state != State::Online => Figure::Alert(net.state.word()),
                             (Some(a), Some(b)) => Figure::Two("↓", a, "↑", b),
                             _ => Figure::None,
@@ -593,10 +597,10 @@ impl<'a> Dash<'a> {
                 self.hint(Area::new(end + 5.0, y, RIGHT - end - 5.0, 18.0), row.share.clone());
             }
         }
-        if let Some((word, why)) = row.note
+        if let Some((word, warns, why)) = row.note
             && let Some(c) = &mut self.c
         {
-            end = c.text_right(word, RIGHT, y + 3.0, SMALL, Regular, muted) - 9.0;
+            end = c.text_right(word, RIGHT, y + 3.0, SMALL, Regular, if warns { WARM } else { muted }) - 9.0;
             self.hint(Area::new(end + 5.0, y, RIGHT - end - 5.0, 18.0), why);
         }
         let live = self.on(s, part::FIGURE) || matches!(row.figure, Figure::Alert(_) | Figure::Paused);

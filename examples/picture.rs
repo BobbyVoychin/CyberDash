@@ -274,7 +274,7 @@ fn main() {
     many.adapters = vec![
         other(2, "Wi-Fi", Link::Wifi, State::Disconnected),
         Net { down: Some(8.5), up: Some(1234.0), ..other(3, "Tailscale for the office", Link::Vpn, State::Online) },
-        other(5, "WireGuard", Link::Vpn, State::Disconnected),
+        other(5, "WireGuard for the whole office", Link::Vpn, State::Disconnected),
         Net { down: Some(0.0), up: Some(0.0), ..other(4, "VMware Network Adapter VMnet8", Link::Virtual, State::Online) },
     ];
     let mut wide = base.clone();
@@ -283,7 +283,7 @@ fn main() {
         wide.toggle_section(s);
     }
     save("extras", &wide, &many, 1.0);
-    save("smallest", &wide, &calm, 0.8);
+    save("smallest", &wide, &many, 0.8);
 
     // the internet speed: short, at its longest, and beside a long address
     for (name, speed, ip) in [
