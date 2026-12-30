@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Draws the sample dashboards of the mock-up into PNG files, to compare the two.
 //! cargo run --example picture -- <folder>
 //! With `readme` as a second word it draws only the pictures of the README.
@@ -271,7 +274,7 @@ fn main() {
     many.drives.push(Drive { letter: 'G', kind: Kind::Cloud, name: "Google Drive".into(), free: gb(40.0), size: gb(100.0), ..Drive::default() });
     many.drives[0].temperature = None;
     many.net.state = State::Offline;
-    let other = |id, title: &str, link, state| Net { id, title: title.into(), link, state, private_ip: Some("192.168.56.1".into()), ..Net::default() };
+    let other = |id, title: &str, link, state| Net { id, title: title.into(), link, state, private_ip: Some("192.168.200.1".into()), ..Net::default() };
     many.adapters = vec![
         other(2, "Wi-Fi", Link::Wifi, State::Disconnected),
         Net { down: Some(8.5), up: Some(1234.0), ..other(3, "Tailscale for the office", Link::Vpn, State::Online) },
@@ -289,8 +292,8 @@ fn main() {
     // the internet speed: short, at its longest, and beside a long address
     for (name, speed, ip) in [
         ("speed-usual", [500, 50], "203.0.113.24"),
-        ("speed-long", [9999, 9999], "203.100.113.224"),
-        ("speed-mixed", [100_000, 999], "203.100.113.224"),
+        ("speed-long", [9999, 9999], "198.51.100.224"),
+        ("speed-mixed", [100_000, 999], "198.51.100.224"),
         ("speed-ipv6", [1200, 115], "2001:db8:85a3:8d3:1319:8a2e:370:7348"),
     ] {
         let mut s = base.clone();
@@ -339,7 +342,7 @@ fn main() {
     save("long-small", &far, &long, 0.8);
     long.net.name = Some("Guest network of the third floor".into());
     long.net.private_ip = Some("192.168.100.200".into());
-    long.net.public_ip = Some("203.200.113.224".into());
+    long.net.public_ip = Some("198.51.100.224".into());
     let mut korean = calm.clone();
     korean.clock.time = Time::new("오후 2:24", "오후");
     korean.clock.second = Some(Time::new("오후 4:24", "오후"));

@@ -11,7 +11,7 @@ ignore = [
 ]
 
 [licenses]
-# Unicode-3.0 is only for a part used while building
+# CyberDash is under GPL 3; each of these may be part of it. Unicode-3.0 is only for a part used while building
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0"]
 private = { ignore = true }
 

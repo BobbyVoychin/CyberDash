@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 fn main() {
     println!("cargo:rerun-if-changed=assets/logo.ico");
     println!("cargo:rerun-if-changed=assets/windows.manifest");
@@ -9,7 +12,7 @@ fn main() {
             .set("ProductName", "CyberDash")
             .set("FileDescription", "CyberDash")
             .set("CompanyName", "Bobby Voychin")
-            .set("LegalCopyright", "Copyright Bobby Voychin");
+            .set("LegalCopyright", "Copyright (C) 2026 Bobby Voychin. GPL version 3, no warranty.");
         r.compile().expect("the Windows resource compiler is part of the build tools");
     }
 }

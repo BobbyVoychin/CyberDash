@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The small panel that asks for the internet speed: on the first start, and from the menu.
 
 use super::canvas::*;

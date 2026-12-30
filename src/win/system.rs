@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
 use crate::model::Zone;
@@ -213,7 +216,12 @@ pub fn write_mail(link: &str) {
     }
 }
 
-/// Opens the settings file, and only if it is a text file.
+/// A file that was installed with the program.
+pub fn beside(name: &str) -> Option<PathBuf> {
+    std::env::current_exe().ok().map(|p| p.with_file_name(name)).filter(|p| p.is_file())
+}
+
+/// Opens the settings file or the licence, and only if it is a text file.
 pub fn open_text(file: &Path) {
     if file.is_file() && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) {
         open(&file.to_string_lossy());

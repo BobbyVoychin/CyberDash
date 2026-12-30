@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Everything that goes online: one small question to a web service, or the traffic of the speed
 //! test. Always over HTTPS, through Windows' own web functions.
 

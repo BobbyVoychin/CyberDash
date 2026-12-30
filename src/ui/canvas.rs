@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Draws shapes, icons and text. Positions are in the sizes of the mock-up; `scale` turns them into pixels.
 
 use super::icons::{Icon, Ink};

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Which app uses the most. All parts of one app count together.
 
 use crate::model::plain;

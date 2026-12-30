@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The network adapters of this PC: kind, name, speed, address and whether they reach the internet.
 
 use super::Want;

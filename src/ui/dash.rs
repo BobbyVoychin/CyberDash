@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Lays out and draws the dashboard. Every size and distance comes from `docs/mockup/index.html`.
 
 use super::canvas::*;

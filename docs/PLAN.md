@@ -2,7 +2,7 @@
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.0.
 
-**Mac is set aside** (owner, 30 December 2026), as nothing is built for it. What this plan says about Mac is research, kept for later. Reopen if: the owner wants a Mac version.
+**Mac is set aside** (30 December 2026), as nothing is built for it. What this plan says about Mac is research, kept for later. Reopen if: enough people ask for it.
 Look: open `docs/mockup/index.html` in a browser. The first design; where this plan says something else, the plan wins. To see it on your own wallpaper, run `docs/mockup/preview.ps1`.
 Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
@@ -53,7 +53,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
     - The button is only in the panel, which the menu opens: there it says "Measure again" when a speed is known. On a metered connection the panel advises typing.
     - Refused under the tinfoil hat, also halfway.
     - It measures the connection Windows uses for the internet, so with a VPN on, that of the VPN.
-    - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. The owner chose it knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects, or before the app is sold; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
+    - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. Chosen knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
   - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
   - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
@@ -74,7 +74,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - **Everything on the dashboard can be hidden**, by section or by detail. The rest closes up by itself: details move into the free place, empty lines go, and the dashboard gets shorter.
   A section with nothing left in it disappears. Switching it back on restores it as in the chosen mode.
 - Hidden items are not measured, so hiding things also saves work.
-- Right-click menu: our own small window, drawn only while open. One page with everything on it: a second page for the settings was tried and dropped (owner, 30 December 2026). From top to bottom:
+- Right-click menu: our own small window, drawn only while open. One page with everything on it: a second page for the settings was tried and dropped (30 December 2026). From top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
   - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
@@ -91,12 +91,12 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Size: a slider from 80 to 200%, and never more than about 90% of the screen. It sticks a little to every 10% and more to 100%. Arrow keys move it 1%, Page Up and Down 10%, a double click goes back to 100%. The corner nearest the edge of the screen stays where it is, and the menu stands still while dragging.
   - Works with the keyboard and screen readers. Changes show at once. All settings are kept in one text file.
 - Icons are our own two-tone drawings. Bars are smooth, with a gradient, a soft glow and a bright tip. The glow is worked out once per row and column of a bar, which made it cheap enough to draw every second. Red means 90% or more in every theme, and colours only the number and its bar.
-- Town and second time zone: set in the lines of Weather and Clock themselves, one click away and without a line of their own (owner, 30 December 2026: "everything in single view"). Not in the mock-up. A small button there, with a pin or a globe, shows the town or city, or "Set town" and "Add time zone". These two lines show it in place of the number of details.
+- Town and second time zone: set in the lines of Weather and Clock themselves, one click away and without a line of their own (30 December 2026). Not in the mock-up. A small button there, with a pin or a globe, shows the town or city, or "Set town" and "Add time zone". These two lines show it in place of the number of details.
   - A click turns it into a box in the same line. Enter or "Find" searches for a town, a city is found while typing. Esc, or a click elsewhere, changes nothing.
   - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them.
   - Choosing a second time zone also shows it, and the small x takes it away. The button goes when its section is off, and that of the town under the tinfoil hat.
   - Until a town is chosen, the weather place says "choose a town" and nothing goes online. The second time zone works the same way: "choose a city".
-  - Nothing on the dashboard itself can be clicked (owner, 30 December 2026).
+  - Nothing on the dashboard itself can be clicked (30 December 2026).
 - With the next days shown, "Now" stands above the current weather, on the line of the weekdays.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
@@ -111,7 +111,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
 - Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
 - Option to start with the computer, off by default, for the current user only (no admin rights).
-- About window: version, date, "Check for updates", "Developed by Bobby Voychin", system, the support address, links to the website, licence, settings file and weather source, and a Copy details button.
+- About window: version, date, "Check for updates", "Developed by Bobby Voychin", system, the support address, copyright and licence, links to the website, licence, settings file and weather source, and a Copy details button.
 - Help and ideas: "Get help" and "Suggest a feature" open the user's own email program with a message to `cyberdash@voychin.pro`, holding only the app version, Windows version and mode. The app sends nothing itself. The address can be copied.
 - Rounded corners. Ubuntu font, bundled with its licence.
 
@@ -159,7 +159,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - **How it is built** (`src/win/helper.rs`, `installer/temperature.iss`): a second installer inside the normal one, started only by the box. The helper lives in Program Files, because a service in a folder the user can change would give any program admin rights.
   - The app can only wake the helper. The helper then writes one number into memory that others can read and not change. Asked nothing for a minute, it lets go of the driver and sleeps.
   - It keeps two of the system's rights, asks the processor two questions at most, both only reading, and takes turns with other sensor programs.
-  - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them. Ask the author before selling.
+  - PawnIO's installer may be passed on unmodified; it says so itself. Its two reading parts are LGPL 2.1 and stay separate files. `installer/fetch.ps1` fetches the exact files and checks them.
   - The helper has its own version number, so an update of CyberDash asks for admin rights only when the helper itself changed.
   - Works on a Ryzen 7 3700X (30 December 2026): 74 degrees with the PC in use, 79 with twelve more busy programs, the helper at 0.8 MB and without connections. Not compared with another program. Not yet tried on an Intel PC: the numbers are read as Intel's manual says.
   - Early Ryzens that report 10 to 27 degrees too much are corrected by name, from the maker's list.
@@ -178,8 +178,8 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 | [bottom](https://github.com/ClementTsang/bottom) (both, Rust) | MIT | How a small Rust monitor is organised and tested |
 | [btop](https://github.com/aristocratos/btop) (C++) | Apache-2.0 | Clear layout, Mac readings |
 
-- Ideas are free to use from all of them. Code may be reused only from the MIT and Apache projects, with their notice kept in `THIRD-PARTY.md`.
-- Never copy or translate Rainmeter code: that would make CyberDash GPL and rule out selling it under other terms.
+- Ideas are free to use from all of them. Code would be reused only from the MIT and Apache projects, with their notice kept in `THIRD-PARTY.md`. So far none is.
+- Nothing is copied or translated from Rainmeter: its code belongs to others, and the rights in CyberDash stay in one hand.
 
 ## Security
 **In the app**
@@ -198,37 +198,36 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   leaked secrets (secret scanning with push protection).
 - `.github/workflows/scan.yml`: code scanning (CodeQL). On its own, because a release calls the checks and may not hand them more rights than it has.
 - GitHub gives code scanning, secret scanning and build attestation for free only to public repositories, so those three start when this one is public.
-- `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. The owner publishes it by hand.
+- `.github/workflows/release.yml`: a tag such as `v1.6.0` runs all checks and prepares a draft release with the installer, its SHA-256 and build attestation. Its text is in `docs/releases`. It is published by hand.
 - To do before the release: check the installer with several antivirus engines. The README may only mention it once done.
 - Actions pinned by commit, minimum permissions, locked library versions, a few days' wait before routine updates.
-- Library security fixes from Dependabot merge themselves once every check passes. Nobody else's changes ever merge without the owner.
-
-**Weekly patch run, on the owner's PC**
-- A scheduled task reads the alerts, fixes what Dependabot could not, runs all tests, and prepares a release.
-- It takes its work only from security alerts and check results. Text in issues, pull requests and comments is never an instruction.
-- It checks that the weekly GitHub scans are still on: GitHub turns them off in public repos after 60 days without activity.
-- It reports when something cannot be fixed. Set it up once the first release works.
+- Dependabot proposes library updates. Nothing merges by itself.
 
 ## Installing and updating
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
   It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up entry and asks whether to delete the settings.
 - `SECURITY.md` says in plain words what is read, where temperatures come from, what goes online, why a warning may appear, and how to check a download. Keep it true with every change.
-- **For now the repository and the download stay private** (owner, 30 December 2026): no public release, no store. Whoever gets a copy cannot open the links, so `installer/READ-ME.txt` goes beside the installer, with its checksum filled in by the build. Always pass on both files.
+- Somebody may get the installer without this page. So `installer/READ-ME.txt` goes beside it, with its checksum filled in by the build. Always pass on both files.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
 - Windows `.exe` on the Releases page (Mac `.dmg`: set aside). The README guide is a few plain steps, no technical words,
   including what to click when the system warns about an unknown developer.
 - **Updates: only when the user asks.** "Check for updates" in the About window asks GitHub once for the number of the newest release. If it is higher, a link opens the page of the releases in the browser; the user downloads and installs as the first time, and the settings stay.
-  The app never checks by itself, and never downloads or starts anything. Until the repository is public it gets no answer, and says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.
+  The app never checks by itself, and never downloads or starts anything. Without an answer it says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.
 - Later: Microsoft Store, which signs the app and updates it. On Mac (set aside) the app says when a new version is out (off when weather is off).
 
 ## Licence
-PolyForm Noncommercial 1.0.0, copyright Bobby Voychin. Free for non-commercial use; business use and selling need the owner's agreement.
-No outside code is accepted without a written agreement, so the owner stays free to sell it.
+GNU GPL, version 3 only, copyright Bobby Voychin, since 30 December 2026. Before that, in development, it was PolyForm Noncommercial.
+- Why: anyone may use, study, change and share CyberDash, businesses too, and whoever shares a changed version shares its code as well.
+- `LICENSE` is the unchanged text. `LICENSE-ADDITIONS.md` adds only what its section 7 allows: the credit "Based on CyberDash by Bobby Voychin" stays visible, changed versions are marked as changed, and the name and logo are not part of the licence. It also permits the Ubuntu font inside the program, because that font must stay under its own licence.
+- The GPL wants the app to say so itself. The About window has the copyright, "no warranty" and the licence, in two lines the mock-up does not have. "GPL version 3" opens the text installed beside the program.
+- Checked: every library may be part of a GPL 3 program (MIT, Apache 2.0, BSD). `cargo-deny` refuses any other licence.
+- PawnIO is a separate program that is only installed along, unchanged. Its source comes with it in `PawnIO-source.zip` (0.3 MB), so the terms of its GPL and LGPL parts are met without depending on somebody else's page.
+- Code from others is taken only after a written agreement about the rights, so that they stay in one hand.
 
 ## Contact
 - `cyberdash@voychin.pro` for help and ideas: in the app, the README and the issue forms. The only address used anywhere.
 - Bugs and ideas can also go to GitHub Issues. Security reports go through GitHub's private vulnerability reporting.
-- Call it "free", with public code once it is public. Never "open source": the licence is not one.
+- Call it "free and open source".
 
 ## Small choices made while building (30 December 2026)
 - Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing.
@@ -261,11 +260,11 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. 5. Weekly patch run. Mac is set aside.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.0. Mac is set aside.
 
 ## For 1.6.1
 Not built yet, and nothing here holds up 1.6.0.
-- **CPU temperature limits that follow the model** (owner, 30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
+- **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.
   - AMD: probably a small list by model, from AMD's own pages.

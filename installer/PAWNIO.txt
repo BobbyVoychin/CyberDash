@@ -2,9 +2,11 @@ CyberDash reads the CPU temperature with work by namazso:
 
 PawnIO 2.2.0, the signed driver, installed unchanged with its own installer.
   https://pawnio.eu
-  Source: https://github.com/namazso/PawnIO (GPL 2.0 with an exception for programs that only talk to it)
+  Licence of its source: GPL 2.0 or later, with an exception for programs that only talk to it.
+  Its text is in PawnIO-source.zip: PawnIO\COPYING
+  Source: in PawnIO-source.zip, and at https://github.com/namazso/PawnIO/tree/2.2.0
 
 AMDFamily17.bin and IntelMSR.bin, two of the PawnIO modules 0.2.12, unchanged.
   Licence: LGPL 2.1, in PawnIO-modules-licence.txt
-  Source: https://github.com/namazso/PawnIO.Modules/tree/0.2.12
+  Source: in PawnIO-source.zip, and at https://github.com/namazso/PawnIO.Modules/tree/0.2.12
   You may put another signed version of these files in this folder.

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The temperature of the processor: what the raw numbers mean, and the one number the helper hands over.
 
 /// Why there is no temperature.

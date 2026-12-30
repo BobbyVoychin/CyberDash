@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The right-click menu: laid out, drawn and changed here. The window around it is the system's part.
 
 use super::canvas::*;

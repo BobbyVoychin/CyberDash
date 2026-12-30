@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A see-through window without a frame, filled from a picture.
 
 use std::ffi::c_void;

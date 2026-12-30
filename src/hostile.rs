@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Feeds broken and hostile data to everything that reads text from outside. A crash would close
 //! the whole app, so each reader has to give an answer or refuse, quickly and without much memory.
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The speed test: how long, how much, and how the speed is worked out. The traffic itself is in
 //! `win/speedtest.rs`.
 

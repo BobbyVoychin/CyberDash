@@ -14,7 +14,7 @@ function Running { @(Get-Process CyberDash -ErrorAction SilentlyContinue | Where
 
 Install
 Check 'the program is there' (Test-Path $exe)
-Check 'the licences are there' ((Test-Path "$app\LICENSE.md") -and (Test-Path "$app\THIRD-PARTY.md") -and (Test-Path "$app\Ubuntu-font-licence.txt"))
+Check 'the licences are there' ((Test-Path "$app\LICENSE.txt") -and (Test-Path "$app\LICENSE-ADDITIONS.txt") -and (Test-Path "$app\THIRD-PARTY.md") -and (Test-Path "$app\Ubuntu-font-licence.txt"))
 Check 'the version is right' ((Get-Item $exe).VersionInfo.ProductVersion -like "$env:VERSION*")
 
 Start-Process $exe
@@ -50,7 +50,7 @@ Check 'the installer ends well with the CPU temperature' ($p.ExitCode -eq 0)
 Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO | Format-List Display*, *Uninstall*, Install*
 Check 'the helper runs' ((Get-Service CyberDashHelper).Status -eq 'Running')
 Check 'the driver is there' ($null -ne (Get-CimInstance Win32_SystemDriver -Filter "Name='PawnIO'"))
-Check 'the licences of the driver are there' ((Test-Path "$folder\PAWNIO.txt") -and (Test-Path "$folder\PawnIO-modules-licence.txt"))
+Check 'the licences and source of the driver are there' ((Test-Path "$folder\PAWNIO.txt") -and (Test-Path "$folder\PawnIO-source.zip") -and (Test-Path "$folder\PawnIO-modules-licence.txt"))
 Check 'only administrators can change the helper' (-not ((Get-Acl "$folder\cyberdash-helper.exe").Access | Where-Object {
     $_.FileSystemRights -match 'Write|Modify|FullControl' -and $_.IdentityReference -notmatch 'SYSTEM|Administrators|TrustedInstaller' }))
 Check 'the helper keeps two rights only' ((sc.exe qprivs CyberDashHelper | Select-String 'Se\w+Privilege').Count -eq 2)

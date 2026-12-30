@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! CyberDash's own two-tone icons, drawn on a 24 by 24 grid.
 
 use super::canvas::Rgb;

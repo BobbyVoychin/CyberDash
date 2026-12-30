@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Letters: measured and drawn from the bundled Ubuntu font. Text with letters it does not have,
 //! such as Chinese or Arabic, is drawn by the system.
 

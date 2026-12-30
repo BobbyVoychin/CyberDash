@@ -1,6 +1,6 @@
 # CyberDash
 
-**CyberDash is a free, lightweight system monitor and desktop dashboard for Windows 11.**
+**CyberDash is a free, open source, lightweight system monitor and desktop dashboard for Windows 11.**
 It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in one small window on your desktop.
 
 ![CyberDash in its four modes: Noob, Player, Tryhard and Nightmare](docs/pictures/modes.png)
@@ -68,7 +68,7 @@ Covered by another window, it hardly works at all.
 
 **Is it safe?** It only reads and has no tracking. It needs no admin rights, except once if you want the CPU temperature. [SECURITY.md](SECURITY.md) lists every reading and everything that can go online.
 
-**Is it free?** Yes, for personal and other non-commercial use. Using it in a business needs a [licence from the author](#help-and-ideas).
+**Is it free?** Yes, for everyone, at home and at work. It is open source: you may also change it and share it, under the [terms of the GPL](#licence).
 
 **How do I get the CPU temperature?** Run the installer again and tick **Show the CPU temperature**. Windows gives it only to a driver, so this installs the signed [PawnIO](https://pawnio.eu) driver and a small helper, and asks for admin rights. The graphics card and drives need none of this. [What it does, its risk and how to remove it](SECURITY.md#temperatures).
 
@@ -82,18 +82,37 @@ Covered by another window, it hardly works at all.
 
 - Right-click CyberDash, **Help and ideas**, or write to **cyberdash@voychin.pro**.
 - Or [tell us on GitHub](https://github.com/BobbyVoychin/CyberDash/issues/new/choose).
+- Want to change the code here? Tell us first: code from others is taken only after a written agreement about the rights. Your own version needs no agreement.
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) and Microsoft's C++ build tools.
+You need [Git](https://git-scm.com), [Rust](https://rustup.rs) 1.90 or newer, and Microsoft's [C++ build tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
 
 ```powershell
+git clone https://github.com/BobbyVoychin/CyberDash
+cd CyberDash
 cargo build --release
 ```
 
-The program is then `target\release\cyberdash.exe`. [docs/PLAN.md](docs/PLAN.md) explains how it works and why.
+The program is then `target\release\cyberdash.exe`; it runs without installing. `cargo test` runs the tests.
+
+For the installer you also need [Inno Setup 6](https://jrsoftware.org/isdl.php), with its `ISCC.exe` in your path:
+
+```powershell
+installer\fetch.ps1
+ISCC.exe installer\temperature.iss
+ISCC.exe /DVersion=1.6.0 installer\cyberdash.iss
+```
+
+It is then in `target\installer`. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.
 
 ## Licence
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). Developed by Bobby Voychin. Work by others: [THIRD-PARTY.md](THIRD-PARTY.md).
+Copyright (C) 2026 Bobby Voychin. CyberDash is free software under the [GNU General Public License, version 3](LICENSE), with a few [additional terms](LICENSE-ADDITIONS.md). It comes with no warranty.
+
+- You may use it for anything, look at the code, change it and share it.
+- If you share it, changed or not, share its code too, under the same licence.
+- A changed version says that it is changed, keeps "Based on CyberDash by Bobby Voychin" in its About window, and needs its own name and logo.
+
+The licence itself counts, not this summary. Work by others: [THIRD-PARTY.md](THIRD-PARTY.md).
 Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.

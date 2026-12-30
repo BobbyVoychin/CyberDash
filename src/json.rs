@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! A small, strict JSON reader for replies from the internet. Limits depth, refuses anything malformed.
 
 #[derive(Clone, PartialEq, Debug)]

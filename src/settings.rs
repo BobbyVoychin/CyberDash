@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Keeps the settings in one plain text file. The file is not trusted: bad lines are ignored.
 
 use crate::model::*;

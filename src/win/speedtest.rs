@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Runs the speed test in the background. The bytes are only counted: nothing is kept or read.
 
 use super::reader::in_background;

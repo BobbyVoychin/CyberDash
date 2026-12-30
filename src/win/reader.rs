@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Takes the readings once a second, away from the windows, so nothing on the screen ever waits.
 
 mod apps;

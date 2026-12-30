@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Drives: what kind, how busy, how fast, how full and how warm.
 
 #![allow(non_upper_case_globals)] // Microsoft's own names

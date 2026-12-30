@@ -1,10 +1,12 @@
 # Work by others in CyberDash
 
-CyberDash itself is under the licence in `LICENSE.md`. These parts keep their own.
+CyberDash itself is under the GNU GPL, version 3 ([LICENSE](LICENSE), with [additional terms](LICENSE-ADDITIONS.md)). These parts keep their own licence, and all of them may come with it.
 
 | Part | Version | Licence | What it does |
 | --- | --- | --- | --- |
-| [Ubuntu font](https://fonts.google.com/specimen/Ubuntu) | Light, Regular, Medium | Ubuntu Font Licence 1.0, in `assets/fonts/UFL.txt` | the letters |
+| [Ubuntu font](https://fonts.google.com/specimen/Ubuntu) | Light, Regular, Medium | Ubuntu Font Licence 1.0, in `assets/fonts/UFL.txt` | the letters. Inside the program by an [additional permission](LICENSE-ADDITIONS.md). |
+| [Rust standard library](https://github.com/rust-lang/rust) | of the Rust version that built it | MIT or Apache-2.0 | the base of every Rust program |
+| Microsoft C runtime | of the build tools that built it | [Microsoft's terms](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files), a system library in the sense of the GPL | the base of programs made with Microsoft's tools |
 | [tiny-skia](https://crates.io/crates/tiny-skia) | 0.12.0 | BSD-3-Clause | draws the shapes |
 | [tiny-skia-path](https://crates.io/crates/tiny-skia-path) | 0.12.0 | BSD-3-Clause | curves for tiny-skia |
 | [ttf-parser](https://crates.io/crates/ttf-parser) | 0.25.1 | MIT | reads the font |
@@ -16,18 +18,34 @@ CyberDash itself is under the licence in `LICENSE.md`. These parts keep their ow
 | [log](https://crates.io/crates/log) | 0.4.35 | MIT | used by tiny-skia |
 | [strict-num](https://crates.io/crates/strict-num) | 0.1.1 | MIT | used by tiny-skia |
 
-Only with the box for the CPU temperature ticked, unchanged and as separate files:
+The installer is made with [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan, under its own licence.
+
+Installed only with the box for the CPU temperature ticked, unchanged and as separate programs and files:
 
 | Part | Version | Licence | What it does |
 | --- | --- | --- | --- |
-| [PawnIO](https://pawnio.eu) by namazso | 2.2.0 | free of charge, may be passed on unmodified; [source](https://github.com/namazso/PawnIO) under GPL 2.0 with an exception | the signed driver |
+| [PawnIO](https://pawnio.eu) by namazso | 2.2.0 | free of charge, may be passed on unmodified; [source](https://github.com/namazso/PawnIO/tree/2.2.0) under GPL 2.0 or later with an exception, with PawnPP under MPL 2.0 | the signed driver |
 | [PawnIO modules](https://github.com/namazso/PawnIO.Modules/tree/0.2.12) AMDFamily17 and IntelMSR | 0.2.12 | LGPL 2.1, installed beside them | reading a processor |
+
+Their source is installed beside them, in `PawnIO-source.zip`. `installer/fetch.ps1` says which exact versions it holds.
 
 Weather and town names: [Open-Meteo](https://open-meteo.com), CC BY 4.0. Nothing of it is part of the app; it is asked for only after a town is chosen.
 
 No code was copied from other dashboards.
 
 ## Licence texts
+
+### Rust standard library
+
+```text
+Copyright (c) The Rust Project Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ### tiny-skia
 

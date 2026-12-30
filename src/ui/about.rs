@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The About window.
 
 use super::canvas::*;
@@ -7,14 +10,17 @@ use crate::update::Update;
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 400.0;
-pub const HEIGHT: f32 = 320.6;
+pub const HEIGHT: f32 = 367.6;
 pub const MARGIN: f32 = super::menu::MARGIN;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DATE: &str = "30 December 2026";
 pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
 pub const RELEASES: &str = "https://github.com/BobbyVoychin/CyberDash/releases/latest";
-pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE.md";
+pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE";
+/// What the GPL wants every copy to say. A changed version adds "Based on CyberDash by Bobby Voychin".
+pub const NOTICE: [&str; 2] =
+    ["Copyright \u{a9} 2026 Bobby Voychin. It comes with no warranty.", "Free software: share and change it under the GPL, version 3."];
 pub const WEATHER: &str = "https://open-meteo.com/";
 /// Where questions and ideas go.
 pub const SUPPORT: &str = "cyberdash@voychin.pro";
@@ -62,7 +68,7 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
     let rows = [
         ("Updates", news.as_str(), press),
         ("Website", if hat { &WEBSITE[8..] } else { "CyberDash on GitHub" }, Some(Action::Website)),
-        ("Licence", if hat { &LICENCE[8..] } else { "Read the licence" }, Some(Action::Licence)),
+        ("Licence", if hat { &LICENCE[8..] } else { "GPL version 3" }, Some(Action::Licence)),
         ("System", system, None),
         ("Settings", "Open the settings file", Some(Action::SettingsFile)),
         ("Weather", "Open-Meteo.com", Some(Action::WeatherSource)),
@@ -85,10 +91,13 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
             widgets.push(Widget::new(a, role, value, Area::new(91.7, y - 1.0, end - 91.7, 19.0)));
         }
     }
+    for (i, line) in NOTICE.into_iter().enumerate() {
+        c.text(line, 23.0, 269.0 + i as f32 * 17.5, 12.5, Regular, DIM);
+    }
     for (a, label, x, w) in [(Action::CopyDetails, "Copy details", 192.6, 109.6), (Action::Close, "Close", 310.2, 66.8)] {
-        let area = Area::new(x, 269.4, w, 30.2);
+        let area = Area::new(x, 316.4, w, 30.2);
         c.fill(area, 8.0, Rgb(0xffffff).alpha(if hover_on == Some(&a) { 0.18 } else { 0.09 }));
-        c.text(label, x + 16.0, 276.4, 14.0, Regular, BRIGHT);
+        c.text(label, x + 16.0, 323.4, 14.0, Regular, BRIGHT);
         widgets.push(Widget::new(a, Role::Button, label, area));
     }
     if action_less(update, hat) {

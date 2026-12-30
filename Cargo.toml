@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.90"
 description = "A small, very light system dashboard for the desktop"
 authors = ["Bobby Voychin"]
-license-file = "LICENSE.md"
+license = "GPL-3.0-only"
 publish = false
 default-run = "cyberdash"
 

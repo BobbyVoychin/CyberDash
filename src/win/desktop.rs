@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Screens, other windows and the pointer.
 
 use super::{TIMER_DESKTOP, dash_window};

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The graphics card: use, memory, temperature and speed. The one with the most work is shown.
 
 use super::Want;

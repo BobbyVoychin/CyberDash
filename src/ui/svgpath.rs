@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Reads the path language used by the icon drawings.
 
 use tiny_skia::{Path, PathBuilder};

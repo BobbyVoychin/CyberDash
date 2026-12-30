@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Whether a newer version is out. Asked only when the user presses the button; nothing is
 //! downloaded, the user gets the page of the releases.
 

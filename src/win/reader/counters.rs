@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Windows' own performance counters, read by their English names on every language of Windows.
 
 use windows::Win32::System::Performance::*;

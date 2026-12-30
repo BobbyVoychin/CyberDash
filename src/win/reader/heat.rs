@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Asks the optional helper for the temperature of the processor. Without the helper there is none.
 
 use crate::heat::{Answer, unpack};

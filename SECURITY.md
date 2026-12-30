@@ -129,10 +129,9 @@ Get-FileHash .\CyberDash-1.6.0-windows.exe
 
 The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.0-READ-ME.txt` beside the installer.
 
-**Got it from somebody?** While this project is private, the links to GitHub open for nobody else, and "Check for updates" gets no answer. Use the text file that came with the installer.
-If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
+**Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
-Once the project is public, you can also check with [GitHub's own tool](https://cli.github.com) that GitHub built the file from this code:
+With [GitHub's own tool](https://cli.github.com) you can also check that GitHub built the file from this code:
 
 ```powershell
 gh attestation verify .\CyberDash-1.6.0-windows.exe --repo BobbyVoychin/CyberDash
@@ -140,5 +139,5 @@ gh attestation verify .\CyberDash-1.6.0-windows.exe --repo BobbyVoychin/CyberDas
 
 ## Reporting a problem
 
-Please write to cyberdash@voychin.pro or, once the project is public, [report it privately on GitHub](https://github.com/BobbyVoychin/CyberDash/security/advisories/new).
+Please [report it privately on GitHub](https://github.com/BobbyVoychin/CyberDash/security/advisories/new), or write to cyberdash@voychin.pro.
 The newest version is the one that gets fixes.

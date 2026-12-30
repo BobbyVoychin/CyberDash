@@ -42,7 +42,8 @@ Name: "temperature"; Description: "Show the CPU temperature"; GroupDescription: 
 [Files]
 Source: "..\target\parts\cyberdash-temperature.exe"; Flags: dontcopy
 Source: "..\target\release\cyberdash.exe"; DestDir: "{app}"; DestName: "CyberDash.exe"; Flags: ignoreversion
-Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\LICENSE-ADDITIONS.md"; DestDir: "{app}"; DestName: "LICENSE-ADDITIONS.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\fonts\UFL.txt"; DestDir: "{app}"; DestName: "Ubuntu-font-licence.txt"; Flags: ignoreversion
 

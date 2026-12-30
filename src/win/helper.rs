@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The optional helper: a tiny Windows service that reads the temperature of the processor.
 //!
 //! It is the only part of CyberDash with higher rights, so it can do very little. It takes no

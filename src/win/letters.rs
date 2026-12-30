@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! Draws text with letters the bundled font does not have. Windows finds a font for every language.
 
 use crate::ui::text::{Glyph, System};

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What screen readers get: every button, box and number of a window, through UI Automation.
 //! Windows calls these from its own threads, so they only see a copy, and wishes are passed on.
 

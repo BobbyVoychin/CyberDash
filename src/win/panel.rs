@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The windows of the menu, the About box, the question about the internet speed and the small hints.
 
 use super::speedtest::Test;
@@ -344,7 +347,7 @@ impl App {
         let margin = (menu::MARGIN * p.scale).round() as i32;
         p.surface.show(p.hwnd, (p.at.0 - margin, p.at.1 - margin), &picture);
         // the lines above the links are only drawn, so a screen reader gets them as one text
-        let words = format!("{}, Developed by Bobby Voychin", about::details(&system::windows_name()).replace("\r\n", ", "));
+        let words = format!("{}, Developed by Bobby Voychin. {}", about::details(&system::windows_name()).replace("\r\n", ", "), about::NOTICE.join(" "));
         let mut spoken = vec![Widget::new(Action::About, Role::Text, words, Area::new(23.0, 22.0, about::WIDTH - 46.0, 66.0))];
         spoken.extend_from_slice(widgets);
         spoken::update(&p.spoken, &spoken, focus.as_ref(), (p.at.0 as f32, p.at.1 as f32), (about::WIDTH, about::HEIGHT), p.scale);
@@ -609,7 +612,11 @@ impl App {
         }
         match a {
             Action::Website => system::open_page(about::WEBSITE),
-            Action::Licence => system::open_page(about::LICENCE),
+            // the installer puts its text beside the program
+            Action::Licence => match system::beside("LICENSE.txt") {
+                Some(file) => system::open_text(&file),
+                None => system::open_page(about::LICENCE),
+            },
             Action::WeatherSource => system::open_page(about::WEATHER),
             Action::SettingsFile => {
                 self.unsaved |= !self.path.exists();

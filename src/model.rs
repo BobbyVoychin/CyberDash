@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! What the dashboard shows: sections, their details, the four ready-made modes and the themes.
 
 use crate::ui::canvas::Rgb;

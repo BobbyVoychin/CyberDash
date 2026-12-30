@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Bobby Voychin
+// SPDX-License-Identifier: GPL-3.0-only
+
 //! The numbers on the dashboard, and the short history behind the graphs.
 
 use crate::model::{Section, Span};
