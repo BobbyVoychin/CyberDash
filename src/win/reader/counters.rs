@@ -4,7 +4,7 @@
 //! Windows' own performance counters, read by their English names on every language of Windows.
 
 use windows::Win32::System::Performance::*;
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PWSTR};
 
 /// Not cut off at 100%: a processor above its normal speed has more. Not in Microsoft's bindings.
 const NO_CAP: PDH_FMT = PDH_FMT(0x8000);
@@ -63,18 +63,40 @@ impl Counters {
             }
             for item in &self.buffer[..count as usize] {
                 if item.FmtValue.CStatus <= 1 && !item.szName.is_null() {
-                    // the names only hold plain letters and digits
-                    let mut name = [0u8; 160];
-                    let mut n = 0;
-                    for (to, from) in name.iter_mut().zip(item.szName.as_wide()) {
-                        *to = if *from < 128 { *from as u8 } else { b'?' };
-                        n += 1;
-                    }
-                    f(std::str::from_utf8(&name[..n]).unwrap_or_default(), item.FmtValue.Anonymous.doubleValue);
+                    with_name(item.szName, |name| f(name, item.FmtValue.Anonymous.doubleValue));
                 }
             }
         }
     }
+
+    /// The same lines as Windows counts them itself, before it makes a rate of them.
+    pub fn each_raw(&self, i: usize, mut f: impl FnMut(&str, i64)) {
+        unsafe {
+            let (mut size, mut count) = (0, 0);
+            PdhGetRawCounterArrayW(self.all[i], &mut size, &mut count, None);
+            let mut buffer = vec![PDH_RAW_COUNTER_ITEM_W::default(); (size as usize).div_ceil(size_of::<PDH_RAW_COUNTER_ITEM_W>()) + 8];
+            size = (buffer.len() * size_of::<PDH_RAW_COUNTER_ITEM_W>()) as u32;
+            if PdhGetRawCounterArrayW(self.all[i], &mut size, &mut count, Some(buffer.as_mut_ptr())) != 0 {
+                return;
+            }
+            for item in &buffer[..count as usize] {
+                if item.RawValue.CStatus <= 1 && !item.szName.is_null() {
+                    with_name(item.szName, |name| f(name, item.RawValue.FirstValue));
+                }
+            }
+        }
+    }
+}
+
+/// The names only hold plain letters and digits.
+unsafe fn with_name(wide: PWSTR, f: impl FnOnce(&str)) {
+    let mut name = [0u8; 160];
+    let mut n = 0;
+    for (to, from) in name.iter_mut().zip(unsafe { wide.as_wide() }) {
+        *to = if *from < 128 { *from as u8 } else { b'?' };
+        n += 1;
+    }
+    f(std::str::from_utf8(&name[..n]).unwrap_or_default());
 }
 
 impl Drop for Counters {

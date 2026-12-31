@@ -102,6 +102,10 @@ impl Apps {
     pub fn file(&self, id: u32) -> Option<&str> {
         self.names.get(&id).map(String::as_str)
     }
+
+    pub fn runs(&self, app: &str) -> bool {
+        self.names.values().any(|file| nice_name(file) == app)
+    }
 }
 
 /// Adds up what belongs to one app, since several files can be one, and gives the two highest.

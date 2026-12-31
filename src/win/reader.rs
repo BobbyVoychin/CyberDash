@@ -306,7 +306,8 @@ fn work(shared: &Shared) {
         let top = |s| want.part(s, part::FIRST) || want.part(s, part::THIRD);
         if (top(Section::Cpu) || top(Section::Ram) || top(Section::Gpu)) && (tick < 3 || tick.is_multiple_of(APPS_EVERY)) {
             apps.read();
-            let percent = |(name, v): (String, f32)| (name, if v < 0.5 { "<1%".into() } else { format!("{}%", v.round()) });
+            let share = |v: f32| if v > 0.0 && v < 0.5 { "<1%".into() } else { format!("{}%", v.round()) };
+            let percent = |(name, v)| (name, share(v));
             [new.cpu.top, new.cpu.second] = apps.most_cpu(cpu.threads()).map(|a| a.map(percent));
             [new.ram.top, new.ram.second] = apps.most_ram().map(|a| a.map(|(name, v)| (name, format!("{} GB", gigabytes(v)))));
             [new.gpu.top, new.gpu.second] = gpu.top(&apps).map(|a| a.map(percent));

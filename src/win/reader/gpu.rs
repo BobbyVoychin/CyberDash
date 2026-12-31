@@ -74,8 +74,39 @@ pub struct Gpu {
     shown: usize,
     /// Wait this many seconds before looking for a card again.
     wait: u32,
-    /// Used by each process on the shown card.
-    by_process: HashMap<u32, f32>,
+    busy: Busy,
+}
+
+/// Which apps used the shown card since the last look at them.
+#[derive(Default)]
+struct Busy {
+    /// Added up over the seconds, by process: with little to draw, most apps use nothing in any one second.
+    used: HashMap<u32, f32>,
+    seconds: u32,
+    /// The apps shown last.
+    shown: Vec<String>,
+}
+
+impl Busy {
+    /// The two busiest on average, then starts anew. On a quiet PC often only one app draws, or none.
+    /// Then the apps shown before keep their place at 0 while they run, and after them come those that
+    /// used the card the longest so far.
+    fn two(&mut self, name: impl Fn(u32) -> Option<String>, runs: impl Fn(&str) -> bool, longest: impl FnOnce() -> Vec<String>) -> [Option<(String, f32)>; 2] {
+        let seconds = std::mem::take(&mut self.seconds).max(1) as f64;
+        let used = self.used.drain().filter_map(|(id, v)| Some((name(id)?, v as f64 / seconds)));
+        let mut all: Vec<_> = two_most(used).into_iter().flatten().map(|(n, v)| (n, (v as f32).min(100.0))).collect();
+        if all.len() < 2 {
+            let shown = std::mem::take(&mut self.shown).into_iter().filter(|app| runs(app)).collect();
+            for app in [shown, longest()].concat() {
+                if all.len() < 2 && all.iter().all(|(n, _)| *n != app) {
+                    all.push((app, 0.0));
+                }
+            }
+        }
+        self.shown = all.iter().map(|(n, _)| n.clone()).collect();
+        let mut all = all.into_iter();
+        [all.next(), all.next()]
+    }
 }
 
 /// "pid_1234_luid_0x00000000_0x0000D1B2_phys_0_eng_3_engtype_3D"
@@ -113,6 +144,7 @@ impl Gpu {
         // a real card first, and the biggest of them
         self.cards.sort_by_key(|c| (c.memory.shares, std::cmp::Reverse(c.memory.own)));
         self.shown = 0;
+        self.busy = Busy::default();
     }
 
     pub fn read(&mut self, want: &Want, out: &mut readings::Gpu) {
@@ -151,8 +183,13 @@ impl Gpu {
         });
         let used = |card: usize| engines.iter().filter(|((c, _), _)| *c == card).map(|(_, v)| *v).fold(0.0, f32::max).min(100.0);
         let best = (0..self.cards.len()).fold(self.shown, |a, b| if used(b) > used(a) + 10.0 { b } else { a });
-        self.shown = best;
-        self.by_process = by_process.into_iter().filter(|((c, _), _)| *c == best).map(|((_, p), v)| (p, v)).collect();
+        if best != self.shown {
+            (self.shown, self.busy) = (best, Busy::default());
+        }
+        self.busy.seconds += 1;
+        for ((_, id), v) in by_process.into_iter().filter(|((c, _), _)| *c == best) {
+            *self.busy.used.entry(id).or_default() += v;
+        }
         out.used = Some(used(best));
 
         let card = &mut self.cards[best];
@@ -181,9 +218,20 @@ impl Gpu {
         (out.shares_ram, out.knows_speed) = (card.memory.shares, card.knows_speed);
     }
 
-    pub fn top(&self, apps: &Apps) -> [Option<(String, f32)>; 2] {
-        let used = self.by_process.iter().filter_map(|(id, v)| Some((nice_name(apps.file(*id)?), *v as f64)));
-        two_most(used).map(|a| a.map(|(n, v)| (n, (v as f32).min(100.0))))
+    pub fn top(&mut self, apps: &Apps) -> [Option<(String, f32)>; 2] {
+        let longest = || {
+            let mut time: HashMap<String, i64> = HashMap::new();
+            if let (Some(c), Some(card)) = (&self.counters, self.cards.get(self.shown)) {
+                c.each_raw(0, |name, v| {
+                    let app = parts(name).filter(|p| p.1 == card.luid && v > 0).and_then(|p| apps.file(p.0));
+                    app.into_iter().for_each(|file| *time.entry(nice_name(file)).or_default() += v);
+                });
+            }
+            let mut all: Vec<_> = time.into_iter().collect();
+            all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            all.into_iter().map(|a| a.0).collect()
+        };
+        self.busy.two(|id| apps.file(id).map(nice_name), |app| apps.runs(app), longest)
     }
 }
 
@@ -241,6 +289,31 @@ mod tests {
     }
 
     #[test]
+    fn the_second_app_stays_while_the_graphics_rest() {
+        let name = |id: u32| ["Windows desktop", "Edge", "Edge", "Teams"].get(id as usize).map(|n| n.to_string());
+        let app = |n: &str, v: f32| Some((n.to_string(), v));
+        let mut busy = Busy::default();
+        let mut look = |seconds: &[&[(u32, f32)]], open: &[&str], longest: &[&str]| {
+            for second in seconds {
+                busy.seconds += 1;
+                second.iter().for_each(|(id, v)| *busy.used.entry(*id).or_default() += v);
+            }
+            busy.two(name, |app| open.contains(&app), || longest.iter().map(|n| n.to_string()).collect())
+        };
+        let open = ["Windows desktop", "Edge", "Teams"];
+        assert_eq!(look(&[&[]], &open, &[]), [None, None], "nothing seen yet");
+        // Edge drew in the first second only, with two processes; the others count for the average
+        assert_eq!(look(&[&[(0, 2.0), (1, 3.0), (2, 1.0)], &[(0, 4.0)]], &open, &[]), [app("Windows desktop", 3.0), app("Edge", 2.0)]);
+        assert_eq!(look(&[&[(0, 1.0)]], &open, &[]), [app("Windows desktop", 1.0), app("Edge", 0.0)], "Edge keeps its place");
+        assert_eq!(look(&[&[], &[]], &open, &[]), [app("Windows desktop", 0.0), app("Edge", 0.0)]);
+        assert_eq!(look(&[&[(3, 1.0)]], &open, &[]), [app("Teams", 1.0), app("Windows desktop", 0.0)], "another one takes a place");
+        assert_eq!(look(&[&[(3, 1.0)]], &["Teams"], &[]), [app("Teams", 1.0), None], "a closed app goes");
+        assert_eq!(look(&[&[(9, 5.0), (3, 1.0)]], &open, &[]), [app("Teams", 1.0), None], "a process without a name");
+        assert_eq!(look(&[&[]], &[], &["Edge", "Teams"]), [app("Edge", 0.0), app("Teams", 0.0)], "right after the start of a quiet PC");
+        assert_eq!(look(&[&[(3, 1.0)]], &[], &["Teams", "Edge"]), [app("Teams", 1.0), app("Edge", 0.0)], "never the same one twice");
+    }
+
+    #[test]
     fn memory_of_every_kind_of_graphics_adds_up() {
         const GB: usize = 1 << 30;
         let count = |own: usize, ram: usize, integrated, used: [f64; 2]| {
@@ -261,6 +334,28 @@ mod tests {
         assert_eq!(count(0, GB / 2, Some(true), [0.0, 0.9]), (true, 0.5, Some(0.5)));
         assert_eq!(count(8 * GB, 0, Some(false), [8.4, 0.0]), (false, 8.0, Some(8.0)));
         assert_eq!(count(0, 0, None, [0.0, 0.0]), (true, 0.0, None));
+    }
+
+    /// Run with: cargo test apps_on_the_graphics -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs graphics, and prints the apps that use them on this PC"]
+    fn apps_on_the_graphics() {
+        let want = Want::from(&crate::model::Settings::default(), false);
+        let (mut gpu, mut apps, mut out) = (Gpu::default(), Apps::default(), readings::Gpu::default());
+        for quiet in [false, false, true] {
+            for _ in 0..3 {
+                gpu.read(&want, &mut out);
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            apps.read();
+            if quiet {
+                // as if nothing was drawn since the start
+                gpu.busy = Busy::default();
+            }
+            let two = gpu.top(&apps);
+            println!("quiet {quiet}: {two:?}");
+            assert!(two.iter().all(Option::is_some));
+        }
     }
 
     /// Run with: cargo test graphics_of_this_pc -- --ignored --nocapture
