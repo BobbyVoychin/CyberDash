@@ -54,6 +54,7 @@ pub struct Menu {
     /// Largest size that fits on this screen, in percent.
     pub largest: u16,
     pub adapters: bool,
+    pub more_graphics: bool,
     pub more_drives: bool,
     pub more_networks: bool,
     pub help: bool,
@@ -132,6 +133,7 @@ impl Menu {
             start_with_computer,
             largest: *SIZES.end(),
             adapters: false,
+            more_graphics: false,
             more_drives: false,
             more_networks: false,
             help: false,
@@ -298,6 +300,10 @@ impl Menu {
             }
             Action::Adapters => {
                 self.adapters = !self.adapters;
+                return After::Redraw;
+            }
+            Action::More(Group::Graphics) => {
+                self.more_graphics = !self.more_graphics;
                 return After::Redraw;
             }
             Action::More(Group::Drives) => {
@@ -550,6 +556,9 @@ impl Page<'_, '_> {
                 y = self.more(Group::Drives, all.iter().filter(|s| matches!(s, Section::Extra(_))), y);
             }
             y = self.section(*s, y);
+            if *s == Section::Gpu {
+                y = self.more(Group::Graphics, all.iter().filter(|s| matches!(s, Section::Card(_))), y);
+            }
         }
         y = self.more(Group::Networks, all.iter().filter(|s| matches!(s, Section::Adapter(_))), y);
         y = self.heading("Theme", y + 14.0);
@@ -652,13 +661,14 @@ impl Page<'_, '_> {
         if open { self.details(s, y + 33.0) } else { y + 31.0 }
     }
 
-    /// Drives or networks that are only shown when asked for.
+    /// Graphics, drives or networks that are only shown when asked for.
     fn more<'s>(&mut self, group: Group, list: impl Iterator<Item = &'s Section>, mut y: f32) -> f32 {
         let list: Vec<Section> = list.copied().collect();
         if list.is_empty() {
             return y;
         }
         let (label, icon, colour, open) = match group {
+            Group::Graphics => ("Other GPUs", Icon::Gpu, spectrum(list[0]), self.m.more_graphics),
             Group::Drives => ("Other drives", Icon::Drive, spectrum(list[0]), self.m.more_drives),
             Group::Networks => ("Other networks", Icon::Net, spectrum(list[0]), self.m.more_networks),
         };
@@ -930,7 +940,10 @@ impl Page<'_, '_> {
             match target {
                 None => c.text_middle("All", cx, y + 16.9, 12.5, Regular, BRIGHT),
                 Some(s) => {
-                    let letter = s.letter().map(String::from).unwrap_or_default();
+                    let letter = match s {
+                        Section::Card(n) => n.to_string(),
+                        s => s.letter().map(String::from).unwrap_or_default(),
+                    };
                     let extra = if letter.is_empty() { 0.0 } else { 2.0 + c.width(&letter, Regular, 10.0) };
                     let x = cx - (19.0 + extra) / 2.0;
                     c.icon(self.now.label(*s).1, x, y + 14.5, 19.0, self.s.custom_colour(*s));
@@ -1192,15 +1205,24 @@ mod tests {
 
     #[test]
     fn a_screen_reader_can_tell_all_lines_apart() {
-        use crate::readings::{Drive, Link, Net};
+        use crate::readings::{Drive, Gpu, Link, Net};
         let adapter = |id, link| Net { id, title: format!("Adapter {id}"), link, ..Default::default() };
         let now = Readings {
             drives: vec![Drive { letter: 'C', ..Default::default() }, Drive { letter: 'G', ..Default::default() }],
             adapters: vec![adapter(2, Link::Vpn), adapter(3, Link::Virtual)],
+            // two of the same
+            cards: vec![Gpu { name: Some("GeForce RTX 4070".into()), ..Default::default() }; 2],
             ..Default::default()
         };
         let mut art = Art::new();
-        let mut presses = vec![Action::Adapters, Action::More(Group::Drives), Action::More(Group::Networks), Action::Help, Action::Theme(Theme::Custom)];
+        let mut presses = vec![
+            Action::Adapters,
+            Action::More(Group::Graphics),
+            Action::More(Group::Drives),
+            Action::More(Group::Networks),
+            Action::Help,
+            Action::Theme(Theme::Custom),
+        ];
         presses.extend(now.sections().into_iter().chain([Section::Extra('G'), Section::Adapter(2)]).map(Action::Open));
         for hat in [false, true] {
             for press in &presses {
@@ -1211,6 +1233,23 @@ mod tests {
                 assert!(m.widgets.len() > 15 && all_differ(&m.widgets), "{press:?}, hat {hat}");
             }
         }
+    }
+
+    #[test]
+    fn other_graphics_are_offered_only_where_there_are_some() {
+        use crate::readings::Gpu;
+        let (mut art, more) = (Art::new(), Action::More(Group::Graphics));
+        let mut offers = |cards: Vec<Gpu>, a: &Action| {
+            let now = Readings { cards, ..Default::default() };
+            let mut m = Menu::new(false);
+            m.more_graphics = true;
+            m.draw(&mut art, &Settings::default(), &now, 1.0, 5000.0);
+            m.widgets.iter().find(|w| w.action == *a).map(|w| w.label.clone())
+        };
+        let second = Gpu { name: Some("Iris Xe".into()), shares_ram: true, ..Default::default() };
+        assert_eq!(offers(vec![], &more), None);
+        assert_eq!(offers(vec![second.clone()], &more).as_deref(), Some("Other GPUs, 1"));
+        assert_eq!(offers(vec![second], &Action::Section(Section::Card(2))).as_deref(), Some("Show GPU 2: Iris Xe"));
     }
 
     #[test]

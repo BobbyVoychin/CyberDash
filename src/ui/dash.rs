@@ -565,44 +565,49 @@ impl<'a> Dash<'a> {
                         n.ram.kind.clone().map(|v| Cell::Text(v, "")),
                     ],
                 ),
-                Section::Gpu => (
-                    match (n.gpu.memory_gb, n.gpu.total_gb) {
-                        (Some(a), Some(b)) => Figure::Text(format!("{} of {} GB", r::gigabytes(a), r::gigabytes(b))),
-                        (Some(a), None) => Figure::Text(format!("{} GB", r::gigabytes(a))),
-                        _ => Figure::None,
-                    },
-                    n.gpu.used,
-                    "GPU use",
-                    {
-                        temperature = n.gpu.temperature;
-                        about = n.gpu.name.clone().unwrap_or_default();
-                        if n.gpu.shares_ram && !about.is_empty() {
-                            about += ". It has no memory of its own and uses a part of the RAM";
-                        }
-                        let free = n.gpu.memory_gb.zip(n.gpu.total_gb).map(|(used, all)| (all - used).clamp(0.0, all));
-                        let whose = if n.gpu.shares_ram {
-                            "Left of the most it may use. It is shared with the RAM, so apps may be using it too"
-                        } else {
-                            "Free memory of the graphics card"
-                        };
-                        let now = n.gpu.ghz.map(|v| match n.gpu.max_ghz.filter(|m| *m >= v) {
-                            Some(most) => {
-                                Cell::Text(format!("{} of {most:.1} GHz", if v < 0.095 { "<0.1".into() } else { format!("{v:.1}") }), "Speed now and at most")
+                Section::Gpu | Section::Card(_) => {
+                    let Some(g) = n.graphics(section) else { continue };
+                    name = section.title();
+                    (
+                        match (g.memory_gb, g.total_gb) {
+                            (Some(a), Some(b)) => Figure::Text(format!("{} of {} GB", r::gigabytes(a), r::gigabytes(b))),
+                            (Some(a), None) => Figure::Text(format!("{} GB", r::gigabytes(a))),
+                            _ => Figure::None,
+                        },
+                        g.used,
+                        "GPU use",
+                        {
+                            temperature = g.temperature;
+                            about = g.name.clone().unwrap_or_default();
+                            if g.shares_ram && !about.is_empty() {
+                                about += ". It has no memory of its own and uses a part of the RAM";
                             }
-                            None => Cell::Text(speed(v), "Speed now"),
-                        });
-                        // The name stands where the speed would be, but only for a driver that never gives one: a
-                        // missed reading leaves the place empty.
-                        let name = n.gpu.name.clone().filter(|v| n.gpu.knows_speed == Some(false) && !v.is_empty());
-                        let last = now.or(name.map(|v| Cell::Text(v, "The name of the graphics. Their driver gives no speed"))).or(Some(Cell::Empty));
-                        vec![
-                            app(&n.gpu.top, "Using the most GPU"),
-                            free.map(|v| Cell::Text(format!("{} GB free", r::gigabytes(v)), whose)),
-                            app(&n.gpu.second, "Second most GPU"),
-                            last,
-                        ]
-                    },
-                ),
+                            let free = g.memory_gb.zip(g.total_gb).map(|(used, all)| (all - used).clamp(0.0, all));
+                            let whose = if g.shares_ram {
+                                "Left of the most it may use. It is shared with the RAM, so apps may be using it too"
+                            } else {
+                                "Free memory of the graphics card"
+                            };
+                            let now = g.ghz.map(|v| match g.max_ghz.filter(|m| *m >= v) {
+                                Some(most) => Cell::Text(
+                                    format!("{} of {most:.1} GHz", if v < 0.095 { "<0.1".into() } else { format!("{v:.1}") }),
+                                    "Speed now and at most",
+                                ),
+                                None => Cell::Text(speed(v), "Speed now"),
+                            });
+                            // The name stands where the speed would be, but only for a driver that never gives one: a
+                            // missed reading leaves the place empty.
+                            let name = g.name.clone().filter(|v| g.knows_speed == Some(false) && !v.is_empty());
+                            let last = now.or(name.map(|v| Cell::Text(v, "The name of the graphics. Their driver gives no speed"))).or(Some(Cell::Empty));
+                            vec![
+                                app(&g.top, "Using the most GPU"),
+                                free.map(|v| Cell::Text(format!("{} GB free", r::gigabytes(v)), whose)),
+                                app(&g.second, "Second most GPU"),
+                                last,
+                            ]
+                        },
+                    )
+                }
                 Section::Drive(_) | Section::Extra(_) => {
                     let Some(d) = n.drive(section) else { continue };
                     // an empty card reader or a share that does not answer

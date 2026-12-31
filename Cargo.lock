@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "cyberdash"
-version = "1.6.5"
+version = "1.6.6"
 dependencies = [
  "tiny-skia",
  "ttf-parser",

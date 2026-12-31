@@ -494,6 +494,8 @@ pub struct Readings {
     pub cpu: Cpu,
     pub ram: Ram,
     pub gpu: Gpu,
+    /// All other graphics cards of this PC, from number 2 on.
+    pub cards: Vec<Gpu>,
     pub drives: Vec<Drive>,
     pub net: Net,
     /// All other adapters of this PC.
@@ -524,6 +526,7 @@ impl Readings {
     /// Every section this PC has, in the order they are shown.
     pub fn sections(&self) -> Vec<Section> {
         let mut all = vec![Section::Clock, Section::Second, Section::Cpu, Section::Ram, Section::Gpu];
+        all.extend((2..).zip(&self.cards).map(|(n, _)| Section::Card(n)));
         all.extend(self.drives.iter().map(Drive::section));
         all.push(Section::Net);
         all.extend(self.adapters.iter().map(|n| Section::Adapter(n.id)));
@@ -537,8 +540,16 @@ impl Readings {
     pub fn temperature(&self, s: Section) -> Option<Temperature> {
         match s {
             Section::Cpu => self.cpu.temperature,
-            Section::Gpu => self.gpu.temperature,
+            Section::Gpu | Section::Card(_) => self.graphics(s)?.temperature,
             _ => self.drive(s)?.temperature,
+        }
+    }
+
+    pub fn graphics(&self, s: Section) -> Option<&Gpu> {
+        match s {
+            Section::Gpu => Some(&self.gpu),
+            Section::Card(n) => self.cards.get((n as usize).checked_sub(2)?),
+            _ => None,
         }
     }
 
@@ -550,8 +561,20 @@ impl Readings {
         }
     }
 
+    pub fn graphics_mut(&mut self, s: Section) -> Option<&mut Gpu> {
+        match s {
+            Section::Gpu => Some(&mut self.gpu),
+            Section::Card(n) => self.cards.get_mut((n as usize).checked_sub(2)?),
+            _ => None,
+        }
+    }
+
     /// Name, icon and kind of a section, as they are on this PC.
     pub fn label(&self, s: Section) -> (String, Icon, &'static str) {
+        if let (Section::Card(_), Some(g)) = (s, self.graphics(s)) {
+            let name = g.name.as_deref().filter(|n| !n.is_empty()).map(|n| format!("{}: {n}", s.title()));
+            return (name.unwrap_or(s.title()), s.icon(), if g.shares_ram { "Built in" } else { "Card" });
+        }
         match (self.drive(s), self.adapter(s)) {
             (Some(d), _) if d.kind.is_extra() => {
                 let name = if d.name.is_empty() { d.kind.word() } else { &d.name };

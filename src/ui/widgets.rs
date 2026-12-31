@@ -68,6 +68,7 @@ pub enum Action {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
+    Graphics,
     Drives,
     Networks,
 }

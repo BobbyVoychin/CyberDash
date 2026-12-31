@@ -15,7 +15,10 @@ pub enum Section {
     Second,
     Cpu,
     Ram,
+    /// The main graphics card, or the busiest one while no other has a section of its own.
     Gpu,
+    /// Another graphics card, from 2 on. Only shown when asked for.
+    Card(u8),
     /// An SSD or hard disk and its letter.
     Drive(char),
     /// Any other drive, such as a USB stick or a cloud drive. Only shown when asked for.
@@ -92,7 +95,7 @@ impl Section {
             Section::Second => SECOND_CLOCK,
             Section::Cpu => CPU,
             Section::Ram => RAM,
-            Section::Gpu => GPU,
+            Section::Gpu | Section::Card(_) => GPU,
             Section::Drive(_) | Section::Extra(_) => DRIVE,
             Section::Net => NET,
             Section::Adapter(_) => ADAPTER,
@@ -113,6 +116,7 @@ impl Section {
             Section::Cpu => "CPU".into(),
             Section::Ram => "RAM".into(),
             Section::Gpu => "GPU".into(),
+            Section::Card(n) => format!("GPU {n}"),
             Section::Drive(l) | Section::Extra(l) => format!("Drive {l}:"),
             Section::Net => "Network".into(),
             Section::Adapter(_) => "Network adapter".into(),
@@ -121,6 +125,7 @@ impl Section {
 
     pub fn key(self) -> String {
         match self {
+            Section::Card(n) => format!("gpu-{n}"),
             Section::Drive(l) => format!("drive-{}", l.to_ascii_lowercase()),
             Section::Extra(l) => format!("other-drive-{}", l.to_ascii_lowercase()),
             Section::Adapter(id) => format!("adapter-{id:032x}"),
@@ -137,6 +142,9 @@ impl Section {
             [l] if l.is_ascii_alphabetic() => Some(l.to_ascii_uppercase() as char),
             _ => None,
         };
+        if let Some(rest) = key.strip_prefix("gpu-") {
+            return rest.parse().ok().filter(|n| *n > 1).map(Section::Card);
+        }
         if let Some(rest) = key.strip_prefix("drive-") {
             return letter(rest).map(Section::Drive);
         }
@@ -155,7 +163,7 @@ impl Section {
             Section::Second => Icon::Net,
             Section::Cpu => Icon::Cpu,
             Section::Ram => Icon::Ram,
-            Section::Gpu => Icon::Gpu,
+            Section::Gpu | Section::Card(_) => Icon::Gpu,
             Section::Drive(_) | Section::Extra(_) => Icon::Drive,
             Section::Net | Section::Adapter(_) => Icon::Net,
         }
@@ -167,7 +175,7 @@ impl Section {
 
     /// Off until the user switches it on.
     pub fn is_extra(self) -> bool {
-        matches!(self, Section::Extra(_) | Section::Adapter(_))
+        matches!(self, Section::Card(_) | Section::Extra(_) | Section::Adapter(_))
     }
 
     pub fn is_net(self) -> bool {
@@ -259,7 +267,7 @@ pub fn spectrum(s: Section) -> Rgb {
         Section::Second => 0x8fb8ff,
         Section::Cpu => 0xf5a63c,
         Section::Ram => 0xc8d94a,
-        Section::Gpu => 0x46dc6e,
+        Section::Gpu | Section::Card(_) => 0x46dc6e,
         Section::Drive(l) | Section::Extra(l) => [0x42c6eb, 0xa084ff, 0x5ff0b4, 0x5a9bff][(l as usize).wrapping_sub('C' as usize) % 4],
         Section::Net | Section::Adapter(_) => 0xf264cc,
     })
@@ -1045,10 +1053,14 @@ mod tests {
 
     #[test]
     fn section_names_survive_a_round_trip() {
-        for s in ALL.into_iter().chain([Section::Extra('G'), Section::Adapter(u128::MAX - 5)]) {
+        for s in ALL.into_iter().chain([Section::Card(2), Section::Extra('G'), Section::Adapter(u128::MAX - 5)]) {
             assert_eq!(Section::from_key(&s.key()), Some(s));
         }
         assert_eq!(Section::from_key("adapter-hello"), None);
+        assert_eq!(Section::from_key("gpu-2"), Some(Section::Card(2)));
+        for wrong in ["gpu-", "gpu-1", "gpu-0", "gpu-999", "gpu-x"] {
+            assert_eq!(Section::from_key(wrong), None, "{wrong}");
+        }
         assert_eq!(Section::from_key("drive-"), None);
         assert_eq!(Section::from_key("drive-xy"), None);
     }

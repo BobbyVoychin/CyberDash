@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.5
+# CyberDash: plan for version 1.6.6
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -137,6 +137,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The next 3 days are at the right, the high above the low, so frost and Fahrenheit fit with AM and PM. The weather now is a line under the date: icon, degrees, town.
   - With the second clock on, or without the time, the weather has a row of its own under the clock. Without the next days the weather now stands beside the clock.
 - In the row under the clock, with the next days shown, "Now" stands above the current weather, on the line of the weekdays.
+- **Other GPUs** (31 December 2026): a PC with more than one lists the others under "Other GPUs" in the menu, off by default, as with drives and networks. With one GPU there is no such line.
+  - While none of them is on, "GPU" shows the busiest one, as before. Once one is on, each keeps its own section: "GPU" is the main one (a card before graphics inside the processor, then the one with the most memory), the others are "GPU 2", "GPU 3". Pointing at the icon says the name.
+  - Software graphics and screens made up by a program do not count: Windows marks them (`KMTQAITYPE_ADAPTERTYPE`), and they may carry the name of the real card.
+  - Tried on a PC with one card, with the software graphics of Windows in place of the second; not yet on a PC with two real ones.
+  - More than one CPU: Windows gives one list of threads, so all of them count as one CPU. That is for servers and large workstations, so there are no separate sections. Reopen if: somebody with such a PC asks.
 - Drives: every SSD and hard disk with a letter has a section by itself, external ones too. All others (USB sticks, memory cards, network and cloud drives, virtual disks) wait under "Other drives" in the menu, off by default.
   - The icon shows the type, words only when pointing at it. Only what Windows reports: NVMe when the connection says so, SSD or hard disk when Windows knows. Never guessed from a name or speed. A cloud drive is known by its name, when there is no disk behind it.
   - A drive without a disk behind it has no activity.
@@ -344,10 +349,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.5.
+Not built yet, and nothing here holds up 1.6.6.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

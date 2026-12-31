@@ -1,13 +1,14 @@
 // Copyright (C) 2026 Bobby Voychin
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The graphics card: use, memory, temperature and speed. The one with the most work is shown.
+//! The graphics cards: use, memory, temperature and speed. The main section shows the one with the
+//! most work, until another one gets a section of its own: then each keeps its card.
 
 use super::Want;
 use super::apps::{Apps, nice_name, two_most};
 use super::counters::Counters;
 use crate::model::{Section, part, plain};
-use crate::readings::{self, Limits, Temperature};
+use crate::readings::{self, Limits, Readings, Temperature};
 use std::collections::HashMap;
 use windows::Wdk::Graphics::Direct3D::*;
 use windows::Win32::Foundation::LUID;
@@ -23,6 +24,7 @@ struct Card {
     memory: Memory,
     /// It has given a speed at least once, so after a missed reading the name does not take its place.
     knows_speed: Option<bool>,
+    busy: Busy,
 }
 
 /// In bytes.
@@ -69,15 +71,15 @@ pub struct Gpu {
     counters: Option<Counters>,
     /// Tells when a card came or went, or its driver was updated.
     factory: Option<IDXGIFactory1>,
+    /// The main one first.
     cards: Vec<Card>,
-    /// Which card is shown, kept until another one is clearly busier.
+    /// Which card the main section shows, kept until another one is clearly busier.
     shown: usize,
     /// Wait this many seconds before looking for a card again.
     wait: u32,
-    busy: Busy,
 }
 
-/// Which apps used the shown card since the last look at them.
+/// Which apps used a card since the last look at them.
 #[derive(Default)]
 struct Busy {
     /// Added up over the seconds, by process and part of the card: with little to draw, most apps use
@@ -138,10 +140,13 @@ fn parts(name: &str) -> Option<(u32, LUID, &str)> {
     Some((pid, LUID { LowPart: low, HighPart: high as i32 }, engine))
 }
 
+/// What a card is called in the menu, by its place in the list.
+fn section(place: usize) -> Section {
+    if place == 0 { Section::Gpu } else { Section::Card(place as u8 + 1) }
+}
+
 impl Gpu {
     fn find(&mut self) {
-        self.counters =
-            Counters::new(&["\\GPU Engine(*)\\Utilization Percentage", "\\GPU Adapter Memory(*)\\Dedicated Usage", "\\GPU Adapter Memory(*)\\Shared Usage"]);
         self.cards.clear();
         let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return };
         for i in 0..16 {
@@ -149,101 +154,153 @@ impl Gpu {
             let software = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
             if !software && !self.cards.iter().any(|c| c.luid == desc.AdapterLuid) {
                 let memory = Memory::new(desc.DedicatedVideoMemory, desc.SharedSystemMemory, is_integrated(desc.AdapterLuid));
-                self.cards.push(Card { luid: desc.AdapterLuid, name: card_name(&desc.Description), memory, knows_speed: None });
+                self.cards.push(Card { luid: desc.AdapterLuid, name: card_name(&desc.Description), memory, knows_speed: None, busy: Busy::default() });
             }
         }
         self.factory = Some(factory);
+        // a virtual PC may have nothing else
+        if self.cards.iter().any(|c| !is_made_up(c.luid)) {
+            self.cards.retain(|c| !is_made_up(c.luid));
+        }
         // a real card first, and the biggest of them
         self.cards.sort_by_key(|c| (c.memory.shares, std::cmp::Reverse(c.memory.own)));
         self.shown = 0;
-        self.busy = Busy::default();
     }
 
-    pub fn read(&mut self, want: &Want, out: &mut readings::Gpu) {
+    /// Another card has a section of its own.
+    fn apart(&self, want: &Want) -> bool {
+        (1..self.cards.len()).any(|i| want.settings.has(section(i)))
+    }
+
+    /// The sections that are on, each with the place of its card.
+    fn on(&self, want: &Want) -> Vec<(Section, usize)> {
+        let all = (0..self.cards.len()).map(|i| (section(i), if i == 0 { self.shown } else { i }));
+        all.filter(|(s, _)| want.main(*s)).collect()
+    }
+
+    fn forget(&mut self, now: &mut Readings) {
+        self.cards.clear();
+        now.gpu = readings::Gpu::default();
+        now.cards.clear();
+    }
+
+    pub fn read(&mut self, want: &Want, now: &mut Readings) {
         if self.factory.as_ref().is_some_and(|f| !unsafe { f.IsCurrent() }.as_bool()) {
             (self.factory, self.wait) = (None, 0);
-            self.cards.clear();
-            *out = readings::Gpu::default();
+            self.forget(now);
         }
-        if self.cards.is_empty() || self.counters.is_none() {
+        // the menu lists the cards also while none is shown
+        if self.cards.is_empty() || self.counters.is_none() && !self.on(want).is_empty() {
             if self.wait > 0 {
                 self.wait -= 1;
                 return;
             }
-            self.wait = 30;
-            self.find();
+            if self.cards.is_empty() {
+                self.find();
+                let other = |c: &Card| readings::Gpu { name: Some(c.name.clone()), shares_ram: c.memory.shares, ..Default::default() };
+                now.cards = self.cards.iter().skip(1).map(other).collect();
+            }
+            // new ones, since the old ones may not know a new card
+            let wanted = !self.on(want).is_empty();
+            self.counters = wanted.then(Self::counters).flatten();
+            self.wait = if self.cards.is_empty() || wanted && self.counters.is_none() { 30 } else { 0 };
+            return;
+        }
+        if self.apart(want) {
+            self.shown = 0;
+        }
+        if self.on(want).is_empty() {
             return;
         }
         let Some(c) = &mut self.counters else { return };
         if !c.collect() {
             // the driver was updated or the card is gone
-            self.cards.clear();
-            *out = readings::Gpu::default();
+            self.forget(now);
             return;
         }
         // The use of a card is that of its busiest part, as in Task Manager.
         let mut engines: HashMap<(usize, String), f32> = HashMap::new();
-        let mut by_process: HashMap<(usize, u32, String), f32> = HashMap::new();
-        let cards = &self.cards;
+        let cards = &mut self.cards;
+        cards.iter_mut().for_each(|c| c.busy.seconds += 1);
         c.each(0, |name, v| {
             let Some((pid, luid, engine)) = parts(name) else { return };
             let Some(card) = cards.iter().position(|c| c.luid == luid) else { return };
             if v > 0.0 {
                 *engines.entry((card, engine.to_string())).or_default() += v as f32;
-                *by_process.entry((card, pid, engine.to_string())).or_default() += v as f32;
+                *cards[card].busy.used.entry((pid, engine.to_string())).or_default() += v as f32;
             }
         });
         let used = |card: usize| engines.iter().filter(|((c, _), _)| *c == card).map(|(_, v)| *v).fold(0.0, f32::max).min(100.0);
-        let best = (0..self.cards.len()).fold(self.shown, |a, b| if used(b) > used(a) + 10.0 { b } else { a });
-        if best != self.shown {
-            (self.shown, self.busy) = (best, Busy::default());
+        if !self.apart(want) {
+            self.shown = (0..self.cards.len()).fold(self.shown, |a, b| if used(b) > used(a) + 10.0 { b } else { a });
         }
-        self.busy.seconds += 1;
-        for ((_, id, engine), v) in by_process.into_iter().filter(|((c, ..), _)| *c == best) {
-            *self.busy.used.entry((id, engine)).or_default() += v;
+        for (s, place) in self.on(want) {
+            if let (Some(out), Some(c)) = (now.graphics_mut(s), &mut self.counters) {
+                out.used = Some(used(place));
+                self.cards[place].read(s, want, c, out);
+            }
         }
-        out.used = Some(used(best));
+    }
 
-        let card = &mut self.cards[best];
-        if want.part(Section::Gpu, part::FIGURE) || want.part(Section::Gpu, part::SECOND) {
+    fn counters() -> Option<Counters> {
+        Counters::new(&["\\GPU Engine(*)\\Utilization Percentage", "\\GPU Adapter Memory(*)\\Dedicated Usage", "\\GPU Adapter Memory(*)\\Shared Usage"])
+    }
+
+    /// The two apps that use each card the most, for every section that is on.
+    pub fn top(&mut self, want: &Want, apps: &Apps, mut give: impl FnMut(Section, [Option<(String, f32)>; 2])) {
+        let on = self.on(want);
+        for (place, card) in self.cards.iter_mut().enumerate() {
+            let sections: Vec<_> = on.iter().filter(|o| o.1 == place).map(|o| o.0).collect();
+            if sections.is_empty() {
+                card.busy.used.clear();
+                card.busy.seconds = 0;
+                continue;
+            }
+            let luid = card.luid;
+            let longest = || {
+                let mut time: HashMap<String, i64> = HashMap::new();
+                if let Some(c) = &self.counters {
+                    c.each_raw(0, |name, v| {
+                        let app = parts(name).filter(|p| p.1 == luid && v > 0).and_then(|p| apps.file(p.0));
+                        app.into_iter().for_each(|file| *time.entry(nice_name(file)).or_default() += v);
+                    });
+                }
+                let mut all: Vec<_> = time.into_iter().collect();
+                all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                all.into_iter().map(|a| a.0).collect()
+            };
+            let two = card.busy.two(|id| apps.file(id).map(nice_name), |app| apps.runs(app), longest);
+            sections.into_iter().for_each(|s| give(s, two.clone()));
+        }
+    }
+}
+
+impl Card {
+    /// Everything but the use and the apps.
+    fn read(&mut self, s: Section, want: &Want, c: &mut Counters, out: &mut readings::Gpu) {
+        if want.part(s, part::FIGURE) || want.part(s, part::SECOND) {
             let mut sum = |counter| {
                 let mut all = 0.0;
                 c.each(counter, |name, v| {
-                    if parts(name).is_some_and(|p| p.1 == card.luid) {
+                    if parts(name).is_some_and(|p| p.1 == self.luid) {
                         all += v;
                     }
                 });
                 all
             };
-            let (used, most) = card.memory.count(sum(1), if card.memory.shares { sum(2) } else { 0.0 });
+            let (used, most) = self.memory.count(sum(1), if self.memory.shares { sum(2) } else { 0.0 });
             (out.memory_gb, out.total_gb) = (Some(used), most);
         }
-        out.name = Some(card.name.clone());
-        if want.part(Section::Gpu, part::TEMPERATURE) || want.part(Section::Gpu, part::FOURTH) {
-            let (temperature, speed) = sensors(card.luid);
+        out.name = Some(self.name.clone());
+        if want.part(s, part::TEMPERATURE) || want.part(s, part::FOURTH) {
+            let (temperature, speed) = sensors(self.luid);
             out.temperature = temperature.map(|celsius| Temperature::new(celsius, Limits::CHIP, out.temperature));
             let ghz = |h: u64| (h as f64 / 1e9) as f32;
-            card.knows_speed = Some(speed.is_some() || card.knows_speed == Some(true));
+            self.knows_speed = Some(speed.is_some() || self.knows_speed == Some(true));
             out.ghz = speed.map(|s| ghz(s.0));
             out.max_ghz = speed.filter(|s| s.1 >= s.0).map(|s| ghz(s.1));
         }
-        (out.shares_ram, out.knows_speed) = (card.memory.shares, card.knows_speed);
-    }
-
-    pub fn top(&mut self, apps: &Apps) -> [Option<(String, f32)>; 2] {
-        let longest = || {
-            let mut time: HashMap<String, i64> = HashMap::new();
-            if let (Some(c), Some(card)) = (&self.counters, self.cards.get(self.shown)) {
-                c.each_raw(0, |name, v| {
-                    let app = parts(name).filter(|p| p.1 == card.luid && v > 0).and_then(|p| apps.file(p.0));
-                    app.into_iter().for_each(|file| *time.entry(nice_name(file)).or_default() += v);
-                });
-            }
-            let mut all: Vec<_> = time.into_iter().collect();
-            all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            all.into_iter().map(|a| a.0).collect()
-        };
-        self.busy.two(|id| apps.file(id).map(nice_name), |app| apps.runs(app), longest)
+        (out.shares_ram, out.knows_speed) = (self.memory.shares, self.knows_speed);
     }
 }
 
@@ -261,6 +318,30 @@ fn card_name(wide: &[u16]) -> String {
     // "Iris Xe" and "Radeon 780M" say enough, "UHD" alone does not
     let short = if short.len() > 2 { short.strip_suffix(&["Graphics"]).unwrap_or(short) } else { short };
     short.join(" ")
+}
+
+/// Graphics without a chip: drawn by the processor, or a screen that a program made up. That one may
+/// carry the name of the real card.
+fn is_made_up(luid: LUID) -> bool {
+    const SOFTWARE: u32 = 1 << 2;
+    const INDIRECT_DISPLAY: u32 = 1 << 6;
+    let mut open = D3DKMT_OPENADAPTERFROMLUID { AdapterLuid: luid, hAdapter: 0 };
+    let mut kind = D3DKMT_ADAPTERTYPE::default();
+    unsafe {
+        if D3DKMTOpenAdapterFromLuid(&mut open).is_err() {
+            return false;
+        }
+        let size = size_of_val(&kind) as u32;
+        let mut q = D3DKMT_QUERYADAPTERINFO {
+            hAdapter: open.hAdapter,
+            Type: KMTQAITYPE_ADAPTERTYPE,
+            pPrivateDriverData: &mut kind as *mut _ as _,
+            PrivateDriverDataSize: size,
+        };
+        let ok = D3DKMTQueryAdapterInfo(&mut q).is_ok();
+        _ = D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: open.hAdapter });
+        ok && kind.Anonymous.Value & (SOFTWARE | INDIRECT_DISPLAY) != 0
+    }
 }
 
 /// Temperature, and speed now and at most, from the driver, the same source as Task Manager.
@@ -359,26 +440,44 @@ mod tests {
         assert_eq!(count(0, 0, None, [0.0, 0.0]), (true, 0.0, None));
     }
 
-    /// Run with: cargo test apps_on_the_graphics -- --ignored --nocapture
+    /// The graphics Windows draws with the processor stand in for a second card.
+    /// Run with: cargo test two_cards -- --ignored --nocapture
     #[test]
     #[ignore = "needs graphics, and prints the apps that use them on this PC"]
-    fn apps_on_the_graphics() {
-        let want = Want::from(&crate::model::Settings::default(), false);
-        let (mut gpu, mut apps, mut out) = (Gpu::default(), Apps::default(), readings::Gpu::default());
-        for quiet in [false, false, true] {
-            for _ in 0..3 {
-                gpu.read(&want, &mut out);
+    fn two_cards() {
+        let mut s = crate::model::Settings::default();
+        s.set_mode(crate::model::Mode::Nightmare, &[Section::Gpu]);
+        let mut gpu = Gpu::default();
+        gpu.find();
+        let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory1() }.unwrap();
+        let warp = unsafe { factory.EnumWarpAdapter::<IDXGIAdapter1>().and_then(|a| a.GetDesc1()) }.unwrap();
+        assert!(is_made_up(warp.AdapterLuid) && gpu.cards.iter().all(|c| !is_made_up(c.luid)));
+        let memory = Memory::new(0, 8 << 30, Some(true));
+        gpu.cards.truncate(1);
+        gpu.cards.push(Card { luid: warp.AdapterLuid, name: "Second".into(), memory, knows_speed: None, busy: Busy::default() });
+        let mut apps = Apps::default();
+        for (second, quiet) in [(false, false), (false, true), (true, false)] {
+            if second {
+                s.toggle_section(Section::Card(2));
+                gpu.shown = 1;
+            }
+            let want = Want::from(&s, false);
+            let mut now = Readings { cards: vec![readings::Gpu::default()], ..Default::default() };
+            for _ in 0..4 {
+                gpu.read(&want, &mut now);
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
             apps.read();
             if quiet {
                 // as if nothing was drawn since the start
-                gpu.busy = Busy::default();
+                gpu.cards[0].busy = Busy::default();
             }
-            let two = gpu.top(&apps);
-            assert!(two.iter().flatten().all(|(_, v)| *v <= 100.0));
-            println!("quiet {quiet}: {two:?}");
-            assert!(two.iter().all(Option::is_some));
+            let mut tops = Vec::new();
+            gpu.top(&want, &apps, |s, two| tops.push((s, two)));
+            println!("second {second}, quiet {quiet}: {tops:?}\n  {:?}\n  {:?}", now.gpu, now.cards);
+            assert!(tops[0].0 == Section::Gpu && tops[0].1.iter().all(|a| a.as_ref().is_some_and(|a| a.1 <= 100.0)));
+            assert!(now.gpu.used.is_some() && now.gpu.name.as_ref() == Some(&gpu.cards[0].name), "the main section keeps its card");
+            assert_eq!((tops.len(), now.cards[0].used.is_some()), if second { (2, true) } else { (1, false) });
         }
     }
 

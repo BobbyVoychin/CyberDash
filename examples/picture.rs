@@ -446,6 +446,23 @@ fn shared(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         (r.gpu.ghz, r.gpu.max_ghz, r.gpu.knows_speed) = if speed { (Some(0.4), Some(1.5), Some(true)) } else { (None, None, Some(false)) };
         dash::draw(art, &s, &r, 2.0, 1.0).pixmap.save_png(folder.join(format!("shared-{name}.png"))).unwrap();
     }
+    // a card beside them, and each has its own section
+    let mut two = calm.clone();
+    two.cards = vec![Gpu { used: Some(7.0), ghz: None, max_ghz: None, knows_speed: Some(false), ..r.gpu.clone() }];
+    for (name, mode) in [("player", Mode::Player), ("nightmare", Mode::Nightmare)] {
+        let mut s = base.clone();
+        s.toggle_section(Section::Card(2));
+        s.set_mode(mode, &two.sections());
+        dash::draw(art, &s, &two, 2.0, 1.0).pixmap.save_png(folder.join(format!("two-cards-{name}.png"))).unwrap();
+    }
+    for on in [false, true] {
+        let (mut s, mut m) = (Settings { theme: Theme::Custom, ..base.clone() }, Menu::new(false));
+        if on {
+            s.toggle_section(Section::Card(2));
+        }
+        m.more_graphics = true;
+        m.draw(art, &s, &two, 2.0, 5000.0).save_png(folder.join(format!("two-cards-menu-{on}.png"))).unwrap();
+    }
     for (name, update) in [("ready", Update::Ready), ("installing", Update::Installing), ("failed", Update::Failed)] {
         about::draw(art, "Windows 11 Pro 26H2, 64-bit", false, update, None, None, 2.0).0.save_png(folder.join(format!("about-{name}.png"))).unwrap();
     }

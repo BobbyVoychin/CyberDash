@@ -298,19 +298,23 @@ fn work(shared: &Shared) {
                 new.ram.kind = fitted.get_or_insert_with(ram::fitted).clone();
             }
         }
-        if want.main(Section::Gpu) {
-            gpu.read(&want, &mut new.gpu);
-        }
+        gpu.read(&want, &mut new);
         drives.read(&want, &mut new.drives);
         net.read(&want, &mut new);
         let top = |s| want.part(s, part::FIRST) || want.part(s, part::THIRD);
-        if (top(Section::Cpu) || top(Section::Ram) || top(Section::Gpu)) && (tick < 3 || tick.is_multiple_of(APPS_EVERY)) {
+        if new.sections().into_iter().any(|s| matches!(s, Section::Cpu | Section::Ram | Section::Gpu | Section::Card(_)) && top(s))
+            && (tick < 3 || tick.is_multiple_of(APPS_EVERY))
+        {
             apps.read();
             let share = |v: f32| if v > 0.0 && v < 0.5 { "<1%".into() } else { format!("{}%", v.round()) };
             let percent = |(name, v)| (name, share(v));
             [new.cpu.top, new.cpu.second] = apps.most_cpu(cpu.threads()).map(|a| a.map(percent));
             [new.ram.top, new.ram.second] = apps.most_ram().map(|a| a.map(|(name, v)| (name, format!("{} GB", gigabytes(v)))));
-            [new.gpu.top, new.gpu.second] = gpu.top(&apps).map(|a| a.map(percent));
+            gpu.top(&want, &apps, |s, two| {
+                if let Some(g) = new.graphics_mut(s) {
+                    [g.top, g.second] = two.map(|a| a.map(percent));
+                }
+            });
         }
 
         // one request for both clocks
@@ -362,6 +366,7 @@ fn remember(want: &Want, new: &mut Readings) {
         (Section::Gpu, new.gpu.used, None),
         (Section::Net, new.net.down, new.net.up),
     ];
+    lines.extend((2..).zip(&new.cards).map(|(n, g)| (Section::Card(n), g.used, None)));
     lines.extend(new.drives.iter().map(|d| (d.section(), d.read, d.write)));
     lines.extend(new.adapters.iter().map(|n| (Section::Adapter(n.id), n.down, n.up)));
     for (s, first, second) in lines {
@@ -397,7 +402,7 @@ mod tests {
             time("clock", &mut || r.clock = clocks.read([None, Some("FLE Standard Time")]));
             time("cpu", &mut || cpu.read(&want, &mut r.cpu));
             time("ram", &mut || ram::read(&mut r.ram));
-            time("gpu", &mut || gpu.read(&want, &mut r.gpu));
+            time("gpu", &mut || gpu.read(&want, &mut r));
             time("drives", &mut || drives.read(&want, &mut r.drives));
             time("net", &mut || net.read(&want, &mut r));
             time("apps", &mut || apps.read());
