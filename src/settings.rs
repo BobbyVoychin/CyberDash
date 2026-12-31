@@ -14,6 +14,9 @@ const MOST_BYTES: u64 = 64 * 1024;
 /// No screen is further away than this.
 const FAR: i32 = 100_000;
 
+/// Another network than the main one shows its public IP.
+const WITH_IP: &str = "with-public-ip";
+
 pub fn load(path: &Path) -> Settings {
     use std::io::Read;
     for round in 0..3 {
@@ -77,6 +80,7 @@ pub fn parse(text: &str) -> Settings {
             "graphs" => s.span = index_of(&Span::ALL, |v| v.minutes().to_string(), value).unwrap_or_default(),
             "size" => s.size = value.parse::<u16>().map_or(100, |v| v.clamp(*SIZES.start(), *SIZES.end())),
             "adapter" => s.adapter = pair(value).and_then(|(id, title)| Some((u128::from_str_radix(id, 16).ok()?, name(title)))).filter(|a| !a.1.is_empty()),
+            "last-main-network" => s.last_main = u128::from_str_radix(value, 16).unwrap_or(0),
             "tinfoil-hat" if value == "no" => off = true,
             "tinfoil-hat" => on = true,
             "internet-asked" => s.asked = value == "yes",
@@ -119,6 +123,10 @@ pub fn parse(text: &str) -> Settings {
     s.second = with(s.second.take(), spots[1]).filter(|t| !t.zone.is_empty());
     for (section, value) in hidden {
         let mut v = Shown::default();
+        // before 1.6.7 only the main network had a public IP, so it is only there when the file says so
+        if matches!(section, Section::Adapter(_)) && !value.split_whitespace().any(|w| w == WITH_IP) {
+            v.hidden = 1 << part::FOURTH;
+        }
         for word in value.split_whitespace() {
             // space used was in this place before it became the main number
             let word = if word == "full" { "active" } else { word };
@@ -142,6 +150,9 @@ pub fn write(s: &Settings) -> String {
     line("size", &s.size.to_string());
     if let Some((id, title)) = &s.adapter {
         line("adapter", &format!("{id:032x}, {title}"));
+    }
+    if s.last_main != 0 {
+        line("last-main-network", &format!("{:x}", s.last_main));
     }
     line("internet-asked", if s.asked { "yes" } else { "no" });
     line("transparency", &s.clear.to_string());
@@ -174,7 +185,11 @@ pub fn write(s: &Settings) -> String {
     }
     for (section, v) in &s.shown {
         let mut words: Vec<&str> = if v.off { vec!["all"] } else { vec![] };
-        words.extend(section.details().iter().enumerate().filter(|(i, _)| v.hidden & 1 << i != 0).map(|(_, d)| d.0));
+        let own_ip = |i: usize| matches!(section, Section::Adapter(_)) && i == part::FOURTH as usize;
+        words.extend(section.details().iter().enumerate().filter(|(i, _)| v.hidden & 1 << i != 0 && !own_ip(*i)).map(|(_, d)| d.0));
+        if own_ip(part::FOURTH as usize) && v.hidden & 1 << part::FOURTH == 0 {
+            words.push(WITH_IP);
+        }
         line(&format!("hide.{}", section.key()), &words.join(" "));
     }
     t
@@ -304,7 +319,9 @@ mod tests {
         s.toggle_section(Section::Drive('C'));
         s.toggle_section(Section::Extra('G'));
         s.toggle_section(Section::Adapter(0x1234));
-        s.adapter = Some((0xabcd, "Ethernet 2, spare".into()));
+        s.toggle_section(Section::Adapter(0x1235));
+        s.toggle_detail(Section::Adapter(0x1235), part::FOURTH);
+        (s.adapter, s.last_main) = (Some((0xabcd, "Ethernet 2, spare".into())), 0xabcd);
         s.asked = true;
         s.set_internet(0x77, Internet::new([500, 50]));
         s.set_internet(0x78, Some(Internet { typed: [900, 900], seen: [940, 0] }));
@@ -312,6 +329,26 @@ mod tests {
         // a town whose zone is still to be found
         s.town.as_mut().unwrap().zone.clear();
         assert_eq!(parse(&write(&s)), s);
+    }
+
+    #[test]
+    fn a_public_ip_of_another_network_is_never_there_unasked() {
+        let shows = |line: &str| {
+            let s = parse(&format!("tinfoil-hat = no\nmode = Nightmare\nhide.adapter-7 = {line}"));
+            assert_eq!(parse(&write(&s)), s, "{line}");
+            assert!(s.has(Section::Adapter(7)), "{line}");
+            s.shows(Section::Adapter(7), part::FOURTH)
+        };
+        // as versions before 1.6.7 wrote it
+        assert!(!shows("") && !shows("graph link"));
+        assert!(shows("with-public-ip") && shows("graph with-public-ip"));
+        // switched off and on again, it is as it was
+        let mut s = parse("tinfoil-hat = no\nhide.adapter-7 = with-public-ip");
+        s.toggle_section(Section::Adapter(7));
+        let mut s = parse(&write(&s));
+        assert!(!s.shows(Section::Adapter(7), part::FOURTH));
+        s.toggle_section(Section::Adapter(7));
+        assert!(s.shows(Section::Adapter(7), part::FOURTH));
     }
 
     #[test]

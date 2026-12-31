@@ -24,12 +24,12 @@ pub enum Action {
     Span(Span),
     Size,
     Transparency,
-    /// Opens the list of adapters, and one of them; nothing to choose by itself.
+    /// Opens the choice of the main network, and one of them; nothing for the one in use.
     Adapters,
     UseAdapter(Option<u128>),
     /// Opens the panel that asks for it.
     InternetSpeed,
-    /// Drives or adapters that are not shown by themselves.
+    /// Graphics or drives that are not shown by themselves, or all networks.
     More(Group),
     Help,
     GetHelp,
@@ -177,6 +177,20 @@ pub fn hover(c: &mut Canvas, a: Area) {
 
 pub fn focus_ring(c: &mut Canvas, a: Area) {
     c.outline(a.grow(2.0), 9.0, 2.0, GOLD);
+}
+
+/// One of a list of which only one can be chosen, with a short note at the right side.
+pub fn choice(c: &mut Canvas, area: Area, label: &str, note: &str, on: bool) {
+    let (cx, cy) = (area.x + 11.0, area.y + 12.0);
+    c.ring(cx, cy, 5.5, 1.5, if on { GOLD } else { Rgb(0x7d76a3) });
+    if on {
+        c.circle(cx, cy, 2.8, GOLD);
+    }
+    let right = area.x + area.w - 6.0;
+    c.text_right(note, right, area.y + 5.5, 11.5, Weight::Regular, DIM);
+    let room = right - c.width(note, Weight::Regular, 11.5) - 8.0 - (area.x + 24.0);
+    let label = c.art.fonts.fit(label, Weight::Regular, 12.5, room);
+    c.text(&label, area.x + 24.0, area.y + 5.0, 12.5, Weight::Regular, if on { BRIGHT } else { SOFT });
 }
 
 /// A switch in the middle of an area of 42 by 30.

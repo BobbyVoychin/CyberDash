@@ -227,6 +227,10 @@ static VIRTUAL: &[Shape] = &[
     s(Ink::Line(1.5), "M10.500 17h3.500"),
     s(Ink::Solid, "M16 17A1.2 1.2 0 1 0 18.4 17A1.2 1.2 0 1 0 16 17Z"),
 ];
+static NETWORKS: &[Shape] = &[
+    s(Ink::Tint, "M9 3h6v5.500H9zM2.500 15.500h6V21h-6zM15.500 15.500h6V21h-6z"),
+    s(Ink::Line(1.5), "M9 3h6v5.500H9zM2.500 15.500h6V21h-6zM15.500 15.500h6V21h-6zM12 8.500V12M5.500 15.500V12h13v3.500"),
+];
 static ETHERNET: &[Shape] = &[
     s(Ink::Tint, "M5 3.500h14a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2v-13a2 2 0 012-2z"),
     s(Ink::Line(1.5), "M5 3.500h14a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2v-13a2 2 0 012-2z"),
@@ -293,6 +297,7 @@ pub enum Icon {
     NetDrive,
     CloudDrive,
     Virtual,
+    Networks,
     Ethernet,
     Vpn,
     Mobile,
@@ -304,7 +309,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const COUNT: usize = 46;
+    pub const COUNT: usize = 47;
 
     #[cfg(test)]
     pub const ALL: [Icon; Self::COUNT] = [
@@ -346,6 +351,7 @@ impl Icon {
         Icon::NetDrive,
         Icon::CloudDrive,
         Icon::Virtual,
+        Icon::Networks,
         Icon::Ethernet,
         Icon::Vpn,
         Icon::Mobile,
@@ -396,6 +402,7 @@ impl Icon {
             Icon::NetDrive => NET_DRIVE,
             Icon::CloudDrive => CLOUD_DRIVE,
             Icon::Virtual => VIRTUAL,
+            Icon::Networks => NETWORKS,
             Icon::Ethernet => ETHERNET,
             Icon::Vpn => VPN,
             Icon::Mobile => MOBILE,

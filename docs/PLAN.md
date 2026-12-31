@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.6
+# CyberDash: plan for version 1.6.7
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -51,28 +51,39 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - All four ranges fill while the graphs are on, in a small fixed amount of memory. Nothing is saved to disk, so history starts again when the app does.
 - Network: says Wi-Fi or Ethernet, with its icon, the network name and private IP; Nightmare adds internet speed and public IP.
   - **The percentage is a share of the real internet speed**, not of the link, which says little. Download and upload are compared with their own speed and the fuller one counts.
-    The user gives both speeds, once for each network, by typing or measuring. On the first start a small panel asks for them by itself: "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead." It can be skipped and does not ask again; the menu has it under Network adapter.
+    The user gives both speeds, once for each network, by typing or measuring. On the first start a small panel asks for them by itself: "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead." It can be skipped and does not ask again; the menu has it under Settings.
     A faster speed counts when it was held for 5 seconds, is more than 2% above, and is not above the link. Never corrected downwards. Until a speed is typed, the share is that of the link.
     Kept under the number Windows gives the network, never its name.
   - **"Measure for me"** does it for them, with Cloudflare's public speed test (`speed.cloudflare.com`): four connections, up to 5 seconds each way, never more than 300 MB in all. The first second does not count. The result goes into the two boxes; the user saves it.
     - One click is one test, the first one too. Never at start, on a timer, after a network change, after sleep or as a retry. A test in the code makes sure nothing else can start it. It can be stopped, and closing the panel stops it.
     - The button is only in the panel, which the menu opens: there it says "Measure again" when a speed is known. On a metered connection the panel advises typing.
     - Refused under the tinfoil hat, also halfway.
-    - It measures the connection Windows uses for the internet, so with a VPN on, that of the VPN.
+    - It measures the connection Windows uses for the internet, so with a VPN on, that of the VPN. When the user has fixed another network as the main one, the button is off and says why: it would measure the wrong one.
     - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. Chosen knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
   - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
-  - Which adapter: chosen in the menu. "Automatic" takes one with internet, Wi-Fi first; when none has internet, a connected one, Wi-Fi first. Or always one adapter picked by the user.
+  - **The main network** (31 December 2026, version 1.6.7) is the one Windows sends the internet traffic through, also a made-up one that carries it, such as a Hyper-V switch. Below a VPN it is the real connection with the cheapest way out. Without any way out: one with internet, then a connected one, Wi-Fi first. Or always one network picked by the user.
+    Before, "Automatic" took the Wi-Fi first, while the public IP was asked over the way Windows goes. With a hotspot on Wi-Fi and a cable, the section could show the hotspot with the public IP of the cable. Found in the code, not seen on a PC.
+    When two are equally good, the one shown stays until Windows has kept the other for 10 seconds.
+    The same networks stay on the dashboard when another one becomes the main one: if that one had a section of its own, the old one gets one. This also carries over what a user of 1.6.6 had.
   - "offline" (connected, no internet) or "disconnected" is written beside the name. Nothing is said when all is well. Windows' own answer is used (Network List Manager); the app sends no test traffic.
     A made-up adapter (VMware) that only reaches this PC is doing its job, so it is never "offline" for that.
   - **A VPN says "connected" or "disconnected"**, because people want to be sure of it. Both stand on the right, where others have the percentage: "connected" in grey, "disconnected" in amber, never red. The word stays when the number is unticked. It comes from Windows alone: the adapter is up and has an address. No ping, no lookup, and the VPN program is not asked, so it does not prove that the tunnel works; pointing at it says so.
     Quitting a VPN program is not always disconnecting: Tailscale set to run unattended stays connected without its icon, and then "connected" is the truth. Pointing at it says that too.
     Some VPNs take their adapter away when they are off. A shown one then stays as "disconnected", so its name is kept in the settings file.
-  - Every other adapter can be added as a section of its own, off by default, with its private IP. Virtual and VPN adapters are marked in the menu.
+  - Every other network can be added as a section of its own, off by default, with its private IP. All are under "Networks" in the menu, see there.
+  - Kinds in plain words: Wi-Fi, Ethernet, Mobile, Phone (USB), VPN, Bluetooth, Virtual machine, Bridge, Virtual. From what Windows reports. The name of the driver only counts when it is well known (VMware, VirtualBox, Hyper-V, WireGuard, the USB network of an iPhone or Samsung phone); what is not sure is "Virtual".
+    Other phones share over a general driver that says nothing about a phone, so they are Ethernet.
   - Windows tells the app when an adapter or address changes, so it hardly ever has to look.
   - Name: from the Windows Network List Manager, which also names wired networks. Tested on Windows 11: gives the Wi-Fi name without admin rights. Do not use the Wi-Fi calls, which can need location permission.
   - Private IP: from the operating system (`GetAdaptersAddresses`), for the same connection.
   - Public IP: no PC knows its own, so it has to be asked for online. On in Nightmare mode, off in all others until the user ticks it. Unticked, nothing is asked; the menu says so. One small HTTPS request to Cloudflare (`https://1.1.1.1/cdn-cgi/trace`), when the network changes and once an hour. No key, nothing else sent. Tested.
-    With a VPN on, it shows the VPN's address. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
+    With a VPN on, it shows the VPN's address, and pointing at it says so. If there is no answer, hide the line. Never write addresses or network names to a log or to Copy details.
+    - **Each network can show its own** (31 December 2026): a tick in the section of every Wi-Fi, Ethernet, mobile, phone and Bluetooth network. Off in every mode, Nightmare too, and no mode switches it on. VPN, virtual and bridge have none.
+    - It is asked over that adapter or not at all: with Windows' own `StreamSocket`, which takes the adapter and does the encryption and the certificate checks. Windows only promises to try the adapter, so the local end of the connection is compared before anything is asked. No admin rights, no other program, no proxy. The same goes for a main network that the user fixed while another one is in use.
+      `WINHTTP_OPTION_NETWORK_INTERFACE_AFFINITY` works too, but Microsoft does not document it.
+    - **Never around a VPN**: while a VPN carries the internet traffic, over IPv4 or IPv6, only the main one is asked, the way Windows goes. The same while the traffic goes over an adapter CyberDash does not know, because it may be a VPN. Checked before connecting, before asking and before showing the answer. A VPN that only carries its own network, such as Tailscale, is not in the way.
+    - Once an hour and when that network changes. After a second failed answer in a row, an hour later; on a metered network, once a day.
+    - Tested on a PC with Wi-Fi only: it answers over the Wi-Fi, and the five made-up and VPN adapters are refused. Two networks with internet at once, and a VPN going on, were only tested with made-up data.
 - RAM: type and running speed ("DDR4, 3200 MT/s").
 - CPU: speed now and at most ("4.1 of 4.4 GHz") in every mode. The highest speed comes from the firmware table (SMBIOS type 4). Missing or lower than the speed now: only the speed now is shown.
 - GPU: live and highest speed from `D3DKMTQueryAdapterInfo` with `KMTQAITYPE_NODEPERFDATA`; works without admin rights, checked at idle only. Its fan reading was 0 and is not used.
@@ -91,7 +102,9 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Right-click menu: our own small window, drawn only while open. One page with everything on it: a second page for the settings was tried and dropped (30 December 2026). From top to bottom:
   - How much to show: Noob, Player, Tryhard or Nightmare. One line under them says what the mode adds, also while pointing at another one.
   - Sections: each with its icon and colour, how many details are on ("6 of 9"), an on/off switch, and an arrow that opens its tick boxes. The tray icon opens the same menu, so hidden things can always be brought back.
-  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), network adapter with the internet speed under it, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
+  - Theme: four colour circles. Custom opens its palette underneath and closes any open section, so the menu stays short. Settings: graph range, size, transparency (0 to 90%), internet speed, tinfoil hat, always on top and start with the computer (all three switches off by default). Help and ideas, About and Quit.
+  - **Networks** (31 December 2026) is one line for all of them, with an icon that is neither the Wi-Fi sign nor the globe of the second clock. It took the place of "Network", "Other networks" and "Network adapter" under Settings. It opens to "Main network: Automatic", where another can be fixed, and the list; each has its switch and details, and none is there twice. With one network there is no list, only its section.
+    Order: Wi-Fi, Ethernet, mobile, phone, VPN, Bluetooth, virtual machines, bridge, other virtual, so by how likely they are in daily use. Wi-Fi is on top also when the cable is the main one. Within a kind: connected first, then by name.
   - **Tinfoil hat**: "CyberDash sends nothing over the network". Works with all four modes; it is not a fifth one.
     - All requests go through one gate in the code (`src/win/web.rs`), which refuses them while the hat is on, also halfway through one.
     - Weather is hidden and its place given back; the search for towns, the public IP, the speed test and the check for updates are off. The second line of every network goes. In the menu these stay, grey, with "off: Tinfoil hat". Taking the hat off brings everything back as it was.
@@ -349,10 +362,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.6.
+Not built yet, and nothing here holds up 1.6.7.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

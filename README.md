@@ -7,8 +7,8 @@ It shows your CPU, RAM, GPU, drives, network, temperatures, weather and time in 
 
 | | Download | Who needs it |
 | --- | --- | --- |
-| **1. CyberDash** | **[CyberDash-1.6.6-windows.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.6/CyberDash-1.6.6-windows.exe)** (3 MB) | Everyone. This is the standard installer, with the whole app. |
-| **2. CPU temperature** (optional) | **[CyberDash-CPU-temperature-1.0.2.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.6/CyberDash-CPU-temperature-1.0.2.exe)** (5.5 MB) | Only if you also want the temperature of your processor. Install CyberDash first. |
+| **1. CyberDash** | **[CyberDash-1.6.7-windows.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.7/CyberDash-1.6.7-windows.exe)** (3 MB) | Everyone. This is the standard installer, with the whole app. |
+| **2. CPU temperature** (optional) | **[CyberDash-CPU-temperature-1.0.2.exe](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.7/CyberDash-CPU-temperature-1.0.2.exe)** (5.5 MB) | Only if you also want the temperature of your processor. Install CyberDash first. |
 
 Both are free. [How to install](#install) · [Checksums and what is new](https://github.com/BobbyVoychin/CyberDash/releases/latest)
 
@@ -28,7 +28,7 @@ Both are free. [How to install](#install) · [Checksums and what is new](https:/
 
 ## Install
 
-1. Download [CyberDash](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.6/CyberDash-1.6.6-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
+1. Download [CyberDash](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.7/CyberDash-1.6.7-windows.exe). Every version is on the [Releases page](https://github.com/BobbyVoychin/CyberDash/releases/latest).
 2. Open it. If Windows says it protected your PC, it does not know this new app yet. [Check your download](SECURITY.md#checking-your-download), then click **More info**, **Run anyway**. [Other warnings](SECURITY.md#why-you-may-see-a-warning).
 3. Click **Install**, then **Finish**. CyberDash appears on your desktop. The last page also offers a shortcut there; untick it if you do not want one. An update does not ask again.
 
@@ -68,7 +68,7 @@ Temperatures come in four levels: **Chill** (barely working), **Cosy** (normal a
 
 This is the optional add-on. Everything else works without it.
 
-1. Download [CPU temperature](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.6/CyberDash-CPU-temperature-1.0.2.exe) and [check it](SECURITY.md#checking-your-download).
+1. Download [CPU temperature](https://github.com/BobbyVoychin/CyberDash/releases/download/v1.6.7/CyberDash-CPU-temperature-1.0.2.exe) and [check it](SECURITY.md#checking-your-download).
 2. Open it. It asks for admin rights once, then installs the signed [PawnIO](https://pawnio.eu) driver and a small helper.
 3. The temperature appears by itself under the CPU icon, in every mode: in a moment if CyberDash is open, or else when you next start it. If you hide it, it stays hidden.
 
@@ -104,6 +104,8 @@ Covered by another window, it hardly works at all.
 - From the Microsoft Store, from version 1.6.4 on: click **Update now**. Windows asks you, then updates CyberDash and starts it again. The Store may also update it by itself, as with any app. That is a setting of the Store. A new version can take a few hours to show up there.
 
 **I quit my VPN and it still says connected?** Then the VPN is most likely still on. Some, such as Tailscale set to run unattended, keep working after you quit their icon. Choose **Disconnect** in the VPN program first.
+
+**I use Wi-Fi and a cable. Which one does it show?** The one your PC uses for the internet. Under **Networks** in the menu you can fix another one as the main network, show the others too, and tick a public IP for each.
 
 **Can I use it where nothing may go online?** Yes. Turn on **Tinfoil hat** in the menu: with it on, CyberDash itself sends nothing over the network.
 
@@ -141,7 +143,7 @@ For the installers you also need [Inno Setup 6](https://jrsoftware.org/isdl.php)
 ```powershell
 installer\fetch.ps1
 ISCC.exe installer\temperature.iss
-ISCC.exe /DVersion=1.6.6 installer\cyberdash.iss
+ISCC.exe /DVersion=1.6.7 installer\cyberdash.iss
 ```
 
 Both are then in `target\installer`. `installer\store.ps1` makes the package for the Microsoft Store; it needs the Windows SDK, which comes with the C++ build tools. [docs/PLAN.md](docs/PLAN.md) explains how everything works and why.

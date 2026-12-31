@@ -219,23 +219,29 @@ impl Drive {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// The kind of a network, in the order of the menu: how likely it is in daily use.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
 pub enum Link {
+    Wifi,
+    Ethernet,
+    Mobile,
+    /// A phone that shares its internet over USB.
+    Phone,
+    Vpn,
+    Bluetooth,
+    /// Between this PC and virtual machines: VMware, VirtualBox, Hyper-V.
+    Machine,
+    Bridge,
+    /// Made by some other program.
+    Virtual,
     #[default]
     None,
-    Ethernet,
-    Wifi,
-    Mobile,
-    Bluetooth,
-    Vpn,
-    /// Made by a program such as VMware, for its own use.
-    Virtual,
 }
 
 impl Link {
     /// With hardware of its own, so it has a real speed and leads to a network outside this PC.
     pub fn is_physical(self) -> bool {
-        !matches!(self, Link::Vpn | Link::Virtual | Link::None)
+        !matches!(self, Link::Vpn | Link::Machine | Link::Bridge | Link::Virtual | Link::None)
     }
 
     pub fn title(self) -> &'static str {
@@ -244,19 +250,23 @@ impl Link {
             Link::Ethernet => "Ethernet",
             Link::Wifi => "Wi-Fi",
             Link::Mobile => "Mobile",
+            Link::Phone => "Phone (USB)",
             Link::Bluetooth => "Bluetooth",
             Link::Vpn => "VPN",
+            Link::Machine => "Virtual machine",
+            Link::Bridge => "Bridge",
             Link::Virtual => "Virtual",
         }
     }
     pub fn icon(self) -> Icon {
         match self {
-            Link::None | Link::Bluetooth => Icon::Net,
+            Link::None => Icon::Net,
+            Link::Bluetooth | Link::Bridge => Icon::Networks,
             Link::Ethernet => Icon::Ethernet,
             Link::Wifi => Icon::Wifi,
-            Link::Mobile => Icon::Mobile,
+            Link::Mobile | Link::Phone => Icon::Mobile,
             Link::Vpn => Icon::Vpn,
-            Link::Virtual => Icon::Virtual,
+            Link::Machine | Link::Virtual => Icon::Virtual,
         }
     }
 }
@@ -296,9 +306,31 @@ pub struct Net {
     pub metered: bool,
     pub private_ip: Option<String>,
     pub public_ip: Option<String>,
+    /// What this PC sends to the internet goes over it, also when a VPN lies on top.
+    pub in_use: bool,
+    /// The public IP is that of a VPN, which is what websites see.
+    pub ip_of_vpn: bool,
 }
 
 impl Net {
+    /// Its name without the words of Windows that say nothing.
+    pub fn label(&self) -> String {
+        let name = self.title.replace(" Network Connection", "").replace(" Network Adapter", "");
+        let inside = name.strip_prefix("vEthernet (").and_then(|n| n.strip_suffix(')')).map(String::from);
+        Some(inside.unwrap_or(name)).filter(|n| !n.trim().is_empty()).unwrap_or(self.link.title().into())
+    }
+
+    /// Its place in a list: by kind, then connected before not, then by name.
+    pub fn place(&self) -> (Link, bool, String) {
+        (self.link, self.state == State::Disconnected, self.title.to_lowercase())
+    }
+
+    /// The kind, unless the name says it already.
+    pub fn kind_beside_name(&self) -> &'static str {
+        let kind = self.link.title();
+        if self.label().to_lowercase().starts_with(&kind.to_lowercase()) { "" } else { kind }
+    }
+
     /// Share of the internet speed in use, or of the link when that speed is not known.
     /// Download and upload do not share it, so the fuller one counts.
     pub fn share(&self, internet: Option<[u32; 2]>) -> Option<f32> {
@@ -503,6 +535,8 @@ pub struct Readings {
     pub history: History,
     /// Sections that have been too hot for some seconds.
     pub fried: Vec<Section>,
+    /// The network "Automatic" takes as the main one.
+    pub automatic: u128,
 }
 
 impl Readings {
@@ -531,6 +565,41 @@ impl Readings {
         all.push(Section::Net);
         all.extend(self.adapters.iter().map(|n| Section::Adapter(n.id)));
         all
+    }
+
+    /// The networks in the order of the menu, the main one among them.
+    pub fn networks(&self) -> Vec<Section> {
+        let mut all: Vec<_> = [(Section::Net, &self.net)].into_iter().chain(self.adapters.iter().map(|n| (Section::Adapter(n.id), n))).collect();
+        all.sort_by_cached_key(|(_, n)| n.place());
+        all.into_iter().map(|a| a.0).collect()
+    }
+
+    pub fn network(&self, id: u128) -> Option<&Net> {
+        [&self.net].into_iter().chain(&self.adapters).find(|n| n.id == id)
+    }
+
+    /// The real networks to choose the main one from on the first start, by number and name. None
+    /// where there is nothing to choose. Every laptop has Bluetooth, so that says nothing.
+    pub fn real_networks(&self) -> Vec<(u128, String)> {
+        const ROOM: usize = 5;
+        let all = self.networks().into_iter().filter_map(|s| self.adapter(s));
+        let all: Vec<_> = all.filter(|n| n.link.is_physical() && n.link != Link::Bluetooth).map(|n| (n.id, n.label())).take(ROOM).collect();
+        if all.len() > 1 { all } else { Vec::new() }
+    }
+
+    /// The network a speed is for when this one is the main one, and whether it can be measured: a
+    /// test goes over the one in use. Without a connection the speed is for the one in use.
+    pub fn speed_of(&self, main: u128) -> Option<(u128, bool)> {
+        let used = [&self.net].into_iter().chain(&self.adapters).find(|n| n.in_use);
+        let own = self.network(main).and_then(|n| Some((n.network?, n.in_use || used.is_none())));
+        own.or_else(|| Some((used?.network?, true)))
+    }
+
+    /// Whether this PC has this detail at all: only a network that leads out of it has a public IP
+    /// of its own.
+    pub fn offers(&self, s: Section, detail: u8) -> bool {
+        let own_ip = matches!(s, Section::Adapter(_)) && detail == crate::model::part::FOURTH;
+        !own_ip || self.adapter(s).is_some_and(|n| n.link.is_physical())
     }
 
     pub fn drive(&self, s: Section) -> Option<&Drive> {
@@ -581,7 +650,7 @@ impl Readings {
                 (format!("{}: {name}", d.letter), d.kind.icon(), d.kind.word())
             }
             (Some(d), _) => (s.title(), d.kind.icon(), d.kind.word()),
-            (_, Some(n)) if s != Section::Net => (n.title.clone(), n.link.icon(), n.link.title()),
+            (_, Some(n)) if s != Section::Net => (n.label(), n.link.icon(), n.link.title()),
             (_, Some(n)) => (s.title(), n.link.icon(), n.link.title()),
             _ => (s.title(), s.icon(), ""),
         }

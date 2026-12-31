@@ -690,7 +690,9 @@ impl<'a> Dash<'a> {
                                 (None, Some(link)) => Some(Cell::Text(format!("{link} link"), "The number and bar show how much of this is in use")),
                                 _ => None,
                             },
-                            net.public_ip.clone().map(|v| Cell::Address(Icon::Net, v, "Public IP")),
+                            net.public_ip
+                                .clone()
+                                .map(|v| Cell::Address(Icon::Net, v, if net.ip_of_vpn { "Public IP of the VPN: what websites see" } else { "Public IP" })),
                         ],
                     )
                 }

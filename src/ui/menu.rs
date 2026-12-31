@@ -8,7 +8,7 @@ use super::icons::Icon;
 use super::text::Weight::{self, *};
 use super::widgets::*;
 use crate::model::*;
-use crate::readings::{self, Link, Readings};
+use crate::readings::{self, Readings, State};
 use crate::settings;
 use tiny_skia::Pixmap;
 
@@ -294,8 +294,7 @@ impl Menu {
             }
             Action::Span(v) => s.span = *v,
             Action::UseAdapter(id) => {
-                let title = |id: u128| [&now.net].into_iter().chain(&now.adapters).find(|n| n.id == id).map(|n| n.title.clone());
-                s.adapter = id.and_then(|id| Some((id, title(id)?)));
+                s.use_adapter(*id, now);
                 self.adapters = false;
             }
             Action::Adapters => {
@@ -554,13 +553,14 @@ impl Page<'_, '_> {
         for s in all.iter().filter(|s| !s.is_extra()) {
             if *s == Section::Net {
                 y = self.more(Group::Drives, all.iter().filter(|s| matches!(s, Section::Extra(_))), y);
+                y = self.networks(y);
+                continue;
             }
             y = self.section(*s, y);
             if *s == Section::Gpu {
                 y = self.more(Group::Graphics, all.iter().filter(|s| matches!(s, Section::Card(_))), y);
             }
         }
-        y = self.more(Group::Networks, all.iter().filter(|s| matches!(s, Section::Adapter(_))), y);
         y = self.heading("Theme", y + 14.0);
         y = self.themes(y);
         if self.s.theme == Theme::Custom {
@@ -634,21 +634,34 @@ impl Page<'_, '_> {
     fn section(&mut self, s: Section, y: f32) -> f32 {
         let on = self.s.has(s);
         let open = self.m.open == Some(s);
-        let (label, icon, kind) = self.now.label(s);
+        let (mut label, icon, mut kind) = self.now.label(s);
+        let network = self.now.adapter(s).filter(|_| s.is_net());
+        // with a list of them, the main one has its own name there too
+        let main = s == Section::Net && !self.now.adapters.is_empty();
+        if let Some(n) = network.filter(|_| main || s != Section::Net) {
+            (label, kind) = (n.label(), n.kind_beside_name());
+        }
         // choosing a town is also how the second clock is switched on
         let has_place = s == Section::Second || on && s == Section::Clock;
         let typing = has_place && self.m.placing() == Some(s);
         let note = if on {
-            format!("{} of {}", self.s.count(s), s.details().len())
-        } else if s.is_extra() {
+            let all = s.listed().filter(|d| self.now.offers(s, *d));
+            let (all, shown) = all.fold((0, 0), |(all, shown), d| (all + 1, shown + self.s.shows(s, d) as usize));
+            format!("{shown} of {all}")
+        } else if network.is_some_and(|n| s.is_extra() && kind.is_empty() && n.state == State::Disconnected) {
+            "not connected".into()
+        } else if s.is_extra() && !kind.is_empty() {
             // says what it is, since it is not on the dashboard yet
             match kind {
                 "VPN" => kind.into(),
+                // so there is room for its name
+                "Virtual machine" => "virtual".into(),
                 k => k.replace(" drive", "").replace(" disk", "").replace("USB flash", "USB").to_lowercase(),
             }
         } else {
             "hidden".into()
         };
+        let note = if main { format!("main, {note}") } else { note };
         let go = Area::new(X, y + 1.5, W - 42.0, 28.0);
         let say = if kind.is_empty() || label == kind { format!("{label}, {note}") } else { format!("{label}, {kind}, {note}") };
         let dim = if on { 1.0 } else { 0.5 };
@@ -661,7 +674,16 @@ impl Page<'_, '_> {
         if open { self.details(s, y + 33.0) } else { y + 31.0 }
     }
 
-    /// Graphics, drives or networks that are only shown when asked for.
+    /// All networks on one line that opens. The only one of a PC needs no list.
+    fn networks(&mut self, y: f32) -> f32 {
+        let list = self.now.networks();
+        if list.len() < 2 {
+            return self.section(Section::Net, y);
+        }
+        self.more(Group::Networks, list.iter(), y)
+    }
+
+    /// Graphics or drives that are only shown when asked for, or all networks.
     fn more<'s>(&mut self, group: Group, list: impl Iterator<Item = &'s Section>, mut y: f32) -> f32 {
         let list: Vec<Section> = list.copied().collect();
         if list.is_empty() {
@@ -670,7 +692,7 @@ impl Page<'_, '_> {
         let (label, icon, colour, open) = match group {
             Group::Graphics => ("Other GPUs", Icon::Gpu, spectrum(list[0]), self.m.more_graphics),
             Group::Drives => ("Other drives", Icon::Drive, spectrum(list[0]), self.m.more_drives),
-            Group::Networks => ("Other networks", Icon::Net, spectrum(list[0]), self.m.more_networks),
+            Group::Networks => ("Networks", Icon::Networks, spectrum(Section::Net), self.m.more_networks),
         };
         let on = list.iter().filter(|s| self.s.has(**s)).count();
         let note = if on == 0 { list.len().to_string() } else { format!("{on} of {} shown", list.len()) };
@@ -679,6 +701,9 @@ impl Page<'_, '_> {
         self.opens(Action::More(group), (icon, colour.alpha(dim)), [label, &note], format!("{label}, {note}"), (dim, open), area);
         y += 31.0;
         if open {
+            if group == Group::Networks {
+                y = self.main_network(y);
+            }
             for s in list {
                 y = self.section(s, y);
             }
@@ -688,7 +713,8 @@ impl Page<'_, '_> {
 
     fn details(&mut self, s: Section, y: f32) -> f32 {
         let list = s.details();
-        let rows = list.len().div_ceil(2) as f32;
+        let offered: Vec<u8> = s.listed().filter(|d| self.now.offers(s, *d)).collect();
+        let rows = offered.len().div_ceil(2) as f32;
         let about = self.about_town(s);
         let h = 10.0 + rows * 24.25 + (rows - 1.0) + if about.is_empty() { 0.0 } else { 6.0 + 17.0 * about.len() as f32 };
         if let Some(c) = &mut self.c {
@@ -703,7 +729,7 @@ impl Page<'_, '_> {
             self.widgets.push(Widget::new(Action::TownInfo, Role::Text, about.join(" "), area));
         }
         let w = (W - 14.0) / 2.0;
-        for (i, detail) in s.listed().enumerate() {
+        for (i, detail) in offered.iter().copied().enumerate() {
             let label = list[detail as usize].1;
             let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
@@ -732,8 +758,14 @@ impl Page<'_, '_> {
         let mut end = y + h + 8.0;
         let lines = match s {
             _ if self.s.hat && s.is_net() => ["Tinfoil hat is on: nothing is asked online, and", "the last line of the network is left out."],
+            Section::Net if self.s.wants_public_ip() && self.now.net.ip_of_vpn => {
+                ["A VPN is on, so the public IP is that of the VPN:", "what websites see. Asked once an hour."]
+            }
             Section::Net if self.s.wants_public_ip() => ["The public IP is asked from Cloudflare once an", "hour. Untick it and nothing is asked."],
             Section::Net => ["The public IP is asked from Cloudflare, and", "never when it is off."],
+            Section::Adapter(_) if !offered.contains(&part::FOURTH) => return end,
+            Section::Adapter(_) if self.now.net.ip_of_vpn => ["A VPN is on, so the public IP of this network is", "not asked: that would go around the VPN."],
+            Section::Adapter(_) => ["The public IP is asked from Cloudflare over this", "network when ticked, and never around a VPN."],
             _ => return end,
         };
         for line in lines.iter().filter(|l| !l.is_empty()) {
@@ -1056,7 +1088,6 @@ impl Page<'_, '_> {
         self.slider(Action::Transparency, "Transparency", Icon::Drop, y, s.clear as f32 / 90.0, format!("{}%", s.clear));
         y += H;
 
-        y = self.adapter(y);
         y = self.internet(y);
         self.line(Icon::Hat, "Tinfoil hat", y);
         self.switch(Action::Hat, &format!("Tinfoil hat: {HAT_SAYS}"), y, s.hat);
@@ -1070,44 +1101,30 @@ impl Page<'_, '_> {
         y + H
     }
 
-    /// Which network adapter the Network section shows.
-    fn adapter(&mut self, y: f32) -> f32 {
+    /// Which network is the main one: the one in use, or always the same.
+    fn main_network(&mut self, y: f32) -> f32 {
         let (now, open) = (self.now, self.m.adapters);
         let chosen = self.s.adapter.as_ref();
-        let note = chosen.map_or("Automatic", |a| &a.1).to_string();
-        let note = self.c.as_ref().map_or(note.clone(), |c| c.art.fonts.fit(&note, Regular, 11.5, 90.0));
+        let named = |a: &(u128, String)| now.network(a.0).map_or(a.1.clone(), |n| n.label());
+        let note = chosen.map_or("Automatic".into(), named);
+        let note = self.c.as_ref().map_or(note.clone(), |c| c.art.fonts.fit(&note, Regular, 11.5, 110.0));
         let area = Area::new(X, y + 1.5, W, 28.0);
-        let say = format!("Network adapter, {note}");
-        self.opens(Action::Adapters, (Icon::Net, DIM.alpha(1.0)), ["Network adapter", &note], say, (1.0, open), area);
+        let say = format!("Main network, {note}");
+        self.opens(Action::Adapters, (Icon::Pin, DIM.alpha(1.0)), ["Main network", &note], say, (1.0, open), area);
         let mut y = y + 31.0;
         if !open {
             return y;
         }
-        let mut list = vec![(None, "Automatic: with internet, Wi-Fi first".to_string(), "")];
-        list.extend([&now.net].into_iter().chain(&now.adapters).filter(|n| n.id != 0).map(|n| {
-            let kind = match n.link {
-                Link::Vpn => "VPN",
-                Link::Virtual => "virtual",
-                _ => "",
-            };
-            (Some(n.id), n.title.clone(), kind)
-        }));
+        let mut list = vec![(None, "Automatic: the one in use".to_string(), "")];
+        let all = now.networks().into_iter().filter_map(|s| now.adapter(s));
+        list.extend(all.filter(|n| n.id != 0).map(|n| (Some(n.id), n.label(), n.kind_beside_name())));
         for (id, title, kind) in list {
             let on = chosen.map(|a| a.0) == id;
             let area = Area::new(X + 24.0, y, W - 24.0, 24.0);
             let say = if kind.is_empty() { title.clone() } else { format!("{title}, {kind}") };
             self.add(Widget::new(Action::UseAdapter(id), Role::Radio, say, area).checked(on), true);
             if let Some(c) = &mut self.c {
-                let (cx, cy) = (area.x + 11.0, y + 12.0);
-                c.ring(cx, cy, 5.5, 1.5, if on { GOLD } else { Rgb(0x7d76a3) });
-                if on {
-                    c.circle(cx, cy, 2.8, GOLD);
-                }
-                let right = X + W - 6.0;
-                c.text_right(kind, right, y + 5.5, 11.5, Regular, DIM);
-                let room = right - c.width(kind, Regular, 11.5) - 8.0 - (area.x + 24.0);
-                let title = c.art.fonts.fit(&title, Regular, 12.5, room);
-                c.text(&title, area.x + 24.0, y + 5.0, 12.5, Regular, if on { BRIGHT } else { SOFT });
+                choice(c, area, &title, kind, on);
             }
             y += 25.0;
         }
@@ -1202,10 +1219,11 @@ impl Page<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::Link;
 
     #[test]
     fn a_screen_reader_can_tell_all_lines_apart() {
-        use crate::readings::{Drive, Gpu, Link, Net};
+        use crate::readings::{Drive, Gpu, Net};
         let adapter = |id, link| Net { id, title: format!("Adapter {id}"), link, ..Default::default() };
         let now = Readings {
             drives: vec![Drive { letter: 'C', ..Default::default() }, Drive { letter: 'G', ..Default::default() }],
@@ -1250,6 +1268,52 @@ mod tests {
         assert_eq!(offers(vec![], &more), None);
         assert_eq!(offers(vec![second.clone()], &more).as_deref(), Some("Other GPUs, 1"));
         assert_eq!(offers(vec![second], &Action::Section(Section::Card(2))).as_deref(), Some("Show GPU 2: Iris Xe"));
+    }
+
+    #[test]
+    fn all_networks_are_on_one_line_and_none_is_there_twice() {
+        use crate::readings::Net;
+        let net = |id, title: &str, link, state| Net { id, title: title.into(), link, state, ..Default::default() };
+        let now = Readings {
+            net: net(2, "Ethernet", Link::Ethernet, State::Online),
+            adapters: vec![
+                net(5, "VMware Network Adapter VMnet8", Link::Machine, State::Online),
+                net(4, "Bluetooth Network Connection", Link::Bluetooth, State::Disconnected),
+                net(7, "Office", Link::Vpn, State::Disconnected),
+                net(3, "Tailscale", Link::Vpn, State::Online),
+                net(1, "Wi-Fi", Link::Wifi, State::Disconnected),
+            ],
+            automatic: 2,
+            ..Default::default()
+        };
+        let (mut art, mut m, mut s) = (Art::new(), Menu::new(false), Settings::default());
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert!(m.find(&Action::Section(Section::Net)).is_none(), "only behind its line");
+        assert_eq!(m.find(&Action::More(Group::Networks)).unwrap().label, "Networks, 1 of 6 shown");
+        m.act(&Action::More(Group::Networks), &mut s, &now);
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        let rows = |m: &Menu| m.widgets.iter().filter(|w| matches!(w.action, Action::Section(s) if s.is_net())).map(|w| w.label.clone()).collect::<Vec<_>>();
+        // Wi-Fi on top, also when the cable is the main one
+        assert_eq!(rows(&m), ["Show Wi-Fi", "Show Ethernet", "Show Tailscale", "Show Office", "Show Bluetooth", "Show VMware VMnet8"]);
+        assert_eq!(m.find(&Action::Open(Section::Net)).unwrap().label, "Ethernet, main, 6 of 9");
+        // another one becomes the main one
+        m.act(&Action::Adapters, &mut s, &now);
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert!(m.find(&Action::UseAdapter(None)).unwrap().checked == Some(true) && m.find(&Action::UseAdapter(Some(1))).is_some());
+        assert_eq!(m.act(&Action::UseAdapter(Some(1)), &mut s, &now), After::Changed);
+        assert_eq!(s.adapter, Some((1, "Wi-Fi".into())));
+        // only those that lead out of this PC can have a public IP
+        for (id, has) in [(1, true), (3, false), (4, true), (5, false)] {
+            m.open = Some(Section::Adapter(id));
+            m.draw(&mut art, &s, &now, 1.0, 5000.0);
+            assert_eq!(m.find(&Action::Detail(Section::Adapter(id), part::FOURTH)).is_some(), has, "{id}");
+        }
+        // the only network of a PC needs no list
+        let one = Readings { adapters: Vec::new(), ..now };
+        let mut m = Menu::new(false);
+        m.draw(&mut art, &Settings::default(), &one, 1.0, 5000.0);
+        assert!(m.find(&Action::More(Group::Networks)).is_none() && m.find(&Action::Section(Section::Net)).is_some());
+        assert_eq!(m.find(&Action::Open(Section::Net)).unwrap().label, "Network, Ethernet, 6 of 9");
     }
 
     #[test]

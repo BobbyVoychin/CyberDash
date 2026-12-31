@@ -538,6 +538,10 @@ impl App {
             self.tell_reader();
             self.save_soon();
         }
+        if self.settings.follow_main(&now) {
+            self.tell_reader();
+            self.save_soon();
+        }
         let [first, second] = &now.completed;
         let completed = self.settings.complete_town(Section::Clock, first.as_ref()) | self.settings.complete_town(Section::Second, second.as_ref());
         if completed {

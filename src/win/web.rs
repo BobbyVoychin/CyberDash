@@ -6,10 +6,15 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
+use windows::Networking::Connectivity::{NetworkAdapter, NetworkInformation};
+use windows::Networking::HostName;
+use windows::Networking::Sockets::{SocketProtectionLevel, StreamSocket};
+use windows::Storage::Streams::{DataReader, DataWriter, InputStreamOptions};
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
 use windows::Win32::Networking::WinHttp::*;
-use windows::core::{Error, HSTRING, PCWSTR, Result, w};
+use windows::core::{Error, GUID, HSTRING, PCWSTR, Result, h, w};
 
 struct Handle(*mut c_void);
 
@@ -131,6 +136,90 @@ fn ask(host: &str, path: &str) -> Result<String> {
     }
 }
 
+/// A connection over one adapter. Windows' own function for secure connections, which checks the
+/// certificate as always, but no proxy is used.
+struct Line(StreamSocket);
+
+impl Drop for Line {
+    /// Also ends what is still under way.
+    fn drop(&mut self) {
+        _ = self.0.Close();
+    }
+}
+
+/// Waits for Windows, but no longer than that, and not after the gate has closed.
+fn wait<T>(answer: &Receiver<Result<T>>, until: Instant) -> Result<T> {
+    loop {
+        gate()?;
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok(v) => return v,
+            Err(RecvTimeoutError::Timeout) if Instant::now() < until => {}
+            Err(_) => return Err(refused()),
+        }
+    }
+}
+
+/// The adapter by its number, while it has an address.
+fn adapter(id: GUID) -> Option<NetworkAdapter> {
+    let all = NetworkInformation::GetHostNames().ok()?;
+    all.into_iter().filter_map(|h| h.IPInformation().ok()?.NetworkAdapter().ok()).find(|a| a.NetworkAdapterId().is_ok_and(|i| i == id))
+}
+
+/// One question that goes out over this adapter or not at all. `may` is asked before each step, and
+/// before the answer is given back. Waits, so never call it from the thread of the windows.
+pub fn get_over(id: u128, host: &str, path: &str, may: impl Fn() -> bool) -> Option<String> {
+    ask_over(GUID::from_u128(id), host, path, &may).ok()
+}
+
+fn ask_over(id: GUID, host: &str, path: &str, may: &dyn Fn() -> bool) -> Result<String> {
+    let may = || gate().and_then(|_| if may() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) });
+    may()?;
+    let until = Instant::now() + LONGEST;
+    let over = adapter(id).ok_or_else(refused)?;
+    let line = Line(StreamSocket::new()?);
+    let name = HostName::CreateHostName(&HSTRING::from(host))?;
+    let (tell, done) = channel();
+    line.0.ConnectWithProtectionLevelAndAdapterAsync(&name, h!("443"), SocketProtectionLevel::Tls12, &over)?.when(move |r| _ = tell.send(r))?;
+    wait(&done, until)?;
+    // Windows promises to try this adapter, so it is checked before anything is asked
+    if line.0.Information()?.LocalAddress()?.IPInformation()?.NetworkAdapter()?.NetworkAdapterId()? != id {
+        return Err(refused());
+    }
+    may()?;
+    let to = DataWriter::CreateDataWriter(&line.0.OutputStream()?)?;
+    to.WriteBytes(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CyberDash\r\nConnection: close\r\n\r\n").as_bytes())?;
+    let (tell, done) = channel();
+    to.StoreAsync()?.when(move |r| _ = tell.send(r))?;
+    wait(&done, until)?;
+    let from = DataReader::CreateDataReader(&line.0.InputStream()?)?;
+    from.SetInputStreamOptions(InputStreamOptions::Partial)?;
+    let mut all = Vec::new();
+    loop {
+        let (tell, done) = channel();
+        from.LoadAsync(8192)?.when(move |r| _ = tell.send(r))?;
+        let n = wait(&done, until)? as usize;
+        if n == 0 {
+            break;
+        }
+        let mut part = vec![0; n];
+        from.ReadBytes(&mut part)?;
+        all.extend(part);
+        if all.len() > MOST {
+            return Err(refused());
+        }
+    }
+    may()?;
+    let all = String::from_utf8(all).map_err(|_| refused())?;
+    body(&all).map(String::from).ok_or_else(refused)
+}
+
+/// What stands below the head of an answer. Anything but "200, here it is" is refused.
+fn body(answer: &str) -> Option<&str> {
+    let (head, body) = answer.split_once("\r\n\r\n")?;
+    let mut first = head.lines().next()?.split(' ');
+    (first.next()?.starts_with("HTTP/1.") && first.next()? == "200").then_some(body)
+}
+
 /// For the speed test only: takes an answer and throws it away. `count` hears how much came and
 /// says whether to go on.
 pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
@@ -177,8 +266,55 @@ mod tests {
             let mut none = |_| panic!("{host} got something through");
             assert_eq!(receive(host, "/", &mut none).unwrap_err().code(), E_ACCESSDENIED);
             assert_eq!(send(host, "/", 9, &mut none).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(ask_over(GUID::zeroed(), host, "/", &|| panic!("the gate comes first")).unwrap_err().code(), E_ACCESSDENIED);
             assert!(get(host, "/").is_none() && from.elapsed() < Duration::from_millis(50), "{host} was looked up");
         }
+    }
+
+    #[test]
+    fn only_a_good_answer_is_read() {
+        assert_eq!(body("HTTP/1.1 200 OK\r\nA: b\r\n\r\nip=192.0.2.1\r\n\r\n"), Some("ip=192.0.2.1\r\n\r\n"));
+        for bad in ["", "HTTP/1.1 200 OK", "HTTP/1.1 301 Moved\r\n\r\nip=1", "HTTP/1.1\r\n\r\nip=1", "x 200\r\n\r\nip=1", "\r\n\r\n"] {
+            assert_eq!(body(bad), None, "{bad:?}");
+        }
+    }
+
+    /// Run with: cargo test over_each_adapter -- --ignored --nocapture
+    /// Prints no addresses. An adapter without a way to the internet must get no answer.
+    #[test]
+    #[ignore = "goes online"]
+    fn over_each_adapter() {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        allow(true);
+        const TRACE: &str = "/cdn-cgi/trace";
+        let usual = get("1.1.1.1", TRACE).and_then(|t| crate::weather::read_public_ip(&t)).expect("no internet, so this test says nothing");
+        let mut ids: Vec<GUID> = NetworkInformation::GetHostNames()
+            .unwrap()
+            .into_iter()
+            .filter_map(|h| h.IPInformation().ok()?.NetworkAdapter().ok()?.NetworkAdapterId().ok())
+            .collect();
+        ids.sort_by_key(|i| i.to_u128());
+        ids.dedup();
+        let mut good = None;
+        for id in ids {
+            let from = Instant::now();
+            let ip = ask_over(id, "1.1.1.1", TRACE, &|| true).map(|t| crate::weather::read_public_ip(&t));
+            println!("answer {:?}, {} ms", ip.as_ref().map(|i| i.as_ref() == Some(&usual)).map_err(|e| e.code()), from.elapsed().as_millis());
+            good = good.or(ip.is_ok().then_some(id));
+            // something that starts to hide this PC on the way ends it
+            let asked = std::cell::Cell::new(0);
+            assert!(ask_over(id, "1.1.1.1", TRACE, &|| asked.replace(asked.get() + 1) == 0).is_err());
+            assert!(ask_over(id, "1.1.1.1", TRACE, &|| false).is_err());
+        }
+        let good = good.expect("no adapter got through");
+        for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
+            let answer = ask_over(good, &format!("{host}.badssl.com"), "/", &|| true).map(|_| "accepted");
+            assert!(answer.is_err(), "{host} was accepted");
+            // 0x800B....: Windows did not trust the certificate; anything else is no answer
+            println!("{host}: {:?}", answer.map_err(|e| e.code()));
+        }
+        assert!(ask_over(GUID::from_u128(7), "1.1.1.1", TRACE, &|| true).is_err(), "no such adapter");
     }
 
     /// Run with: cargo test answers_are_quick -- --ignored --nocapture

@@ -21,6 +21,7 @@ const LINE: f32 = 17.0;
 const HOW: &str = "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
 const WHERE: &str = "Or type it: it is on your broadband contract.";
 const TEST: &str = "About 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
+const ELSEWHERE: &str = "A test would go over the network in use, which is another one. So please type the speed of this one.";
 const METERED: &str = "This connection is metered and a test can use up to 300 MB. It is better to type it.";
 
 const AMBER: Rgb = Rgb(0xffb340);
@@ -31,6 +32,12 @@ pub struct Ask {
     pub first: bool,
     /// The tinfoil hat, offered on the first start before anything can go online.
     pub hat: bool,
+    /// The networks the main one can be chosen from, on the first start of a PC with several.
+    pub networks: Vec<(u128, String)>,
+    /// The chosen one; nothing for the one in use.
+    pub main: Option<u128>,
+    /// What this PC sends goes over another network, so a test would measure that one.
+    pub elsewhere: bool,
     known: Option<Internet>,
     down: String,
     up: String,
@@ -65,6 +72,9 @@ impl Ask {
             network,
             first,
             hat,
+            networks: Vec::new(),
+            main: None,
+            elsewhere: false,
             known,
             down,
             up,
@@ -146,10 +156,25 @@ impl Ask {
             art.fonts.wrap(&text, Regular, 12.0, W)
         });
         let button = 46.0 + how.len() as f32 * LINE + 9.0;
-        let about = art.fonts.wrap(if self.metered { METERED } else { TEST }, Regular, 12.0, W);
+        let about = art.fonts.wrap(
+            match () {
+                _ if self.elsewhere => ELSEWHERE,
+                _ if self.metered => METERED,
+                _ => TEST,
+            },
+            Regular,
+            12.0,
+            W,
+        );
+        let off = match () {
+            _ if self.hat => Some("off: Tinfoil hat"),
+            _ if self.elsewhere => Some("off: not in use"),
+            _ => None,
+        };
         let below = button + 37.0 + about.len() as f32 * 15.0 + 12.0;
         let notes = seen.unwrap_or_else(|| vec![WHERE.into()]);
-        let hat = below + 58.0 + notes.len() as f32 * LINE + 8.0;
+        let list = below + 58.0 + notes.len() as f32 * LINE + 8.0;
+        let hat = list + if self.networks.is_empty() { 0.0 } else { 41.0 + 25.0 * (self.networks.len() + 1) as f32 };
         let buttons = hat + if self.first { 58.0 } else { 2.0 };
         self.height = buttons + 30.0 + 18.0;
 
@@ -183,11 +208,11 @@ impl Ask {
             widgets.push(Widget::new(Action::StopTest, Role::Button, format!("Stop measuring, {what}"), stop));
         } else {
             let label = if self.known.is_some() || self.good { "Measure again" } else { "Measure for me" };
-            let over = self.hover == Some(Action::Measure) && !self.hat;
+            let over = self.hover == Some(Action::Measure) && off.is_none();
             c.fill(
                 area,
                 8.0,
-                Rgb(0xffffff).alpha(if self.hat {
+                Rgb(0xffffff).alpha(if off.is_some() {
                     0.04
                 } else if over {
                     0.18
@@ -195,11 +220,11 @@ impl Ask {
                     0.09
                 }),
             );
-            c.icon(Icon::Speed, X + 9.0, button + 6.0, 18.0, if self.hat { DIM } else { GOLD });
-            c.text(label, X + 35.0, button + 7.0, 13.5, Medium, if self.hat { DIM } else { BRIGHT });
-            if self.hat {
-                c.text_right("off: Tinfoil hat", X + W - 11.0, button + 8.5, 12.0, Regular, DIM);
-                widgets.push(Widget::new(Action::Measure, Role::Text, format!("{label}, off: Tinfoil hat"), area));
+            c.icon(Icon::Speed, X + 9.0, button + 6.0, 18.0, if off.is_some() { DIM } else { GOLD });
+            c.text(label, X + 35.0, button + 7.0, 13.5, Medium, if off.is_some() { DIM } else { BRIGHT });
+            if let Some(off) = off {
+                c.text_right(off, X + W - 11.0, button + 8.5, 12.0, Regular, DIM);
+                widgets.push(Widget::new(Action::Measure, Role::Text, format!("{label}, {off}"), area));
             } else {
                 widgets.push(Widget::new(Action::Measure, Role::Button, format!("{label}. {}", about.join(" ")), area));
             }
@@ -218,6 +243,21 @@ impl Ask {
         }
         for (i, line) in notes.iter().enumerate() {
             c.text(line, X, below + 56.0 + i as f32 * LINE, 12.0, Regular, DIM);
+        }
+        if !self.networks.is_empty() {
+            c.fill(Area::new(X, list, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
+            c.icon(Icon::Networks, X - 1.0, list + 10.0, 19.0, DIM);
+            c.text("Main network", X + 26.0, list + 9.0, 13.5, Regular, BRIGHT);
+            let all = [(None, "Automatic: the one in use")].into_iter().chain(self.networks.iter().map(|(id, name)| (Some(*id), name.as_str())));
+            for (i, (id, name)) in all.enumerate() {
+                let area = Area::new(X + 22.0, list + 32.0 + i as f32 * 25.0, W - 22.0, 24.0);
+                let action = Action::UseAdapter(id);
+                if self.hover.as_ref() == Some(&action) {
+                    hover(&mut c, area);
+                }
+                choice(&mut c, area, name, "", self.main == id);
+                widgets.push(Widget::new(action, Role::Radio, format!("Main network: {name}"), area).checked(self.main == id));
+            }
         }
         if self.first {
             c.fill(Area::new(X, hat, W, 1.0), 0.0, Rgb(0xffffff).alpha(0.11));
@@ -308,6 +348,33 @@ mod tests {
                 a.draw(&mut art, 1.0);
                 assert!(all_differ(&a.widgets), "{now:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_first_start_offers_the_main_network_where_there_are_several() {
+        use crate::readings::{Link, Net, Readings};
+        let net =
+            |id, link: Link, used: bool| Net { id, title: link.title().into(), link, network: used.then_some(id + 10), in_use: used, ..Default::default() };
+        let mut now = Readings { net: net(2, Link::Ethernet, true), automatic: 2, ..Default::default() };
+        now.adapters = vec![net(3, Link::Bluetooth, false), net(4, Link::Vpn, false)];
+        assert_eq!(now.real_networks(), [], "one real adapter: nothing to choose");
+        now.adapters.push(Net { network: Some(11), ..net(1, Link::Wifi, false) });
+        assert_eq!(now.real_networks(), [(1, "Wi-Fi".into()), (2, "Ethernet".into())]);
+        // the speed belongs to the chosen one, and a test only measures the one in use
+        assert_eq!((now.speed_of(2), now.speed_of(1), now.speed_of(3)), (Some((12, true)), Some((11, false)), Some((12, true))));
+        let mut art = Art::new();
+        let mut a = Ask::new(12, None, true, false, false);
+        a.draw(&mut art, 1.0);
+        let short = a.height;
+        a.networks = now.real_networks();
+        for (main, elsewhere) in [(None, false), (Some(1), true)] {
+            (a.main, a.elsewhere) = (main, elsewhere);
+            a.draw(&mut art, 1.0);
+            assert!(all_differ(&a.widgets) && a.height > short);
+            let chosen: Vec<_> = a.widgets.iter().filter(|w| w.role == Role::Radio && w.checked == Some(true)).map(|w| w.action.clone()).collect();
+            assert_eq!(chosen, [Action::UseAdapter(main)]);
+            assert_eq!(a.widgets.iter().any(|w| w.action == Action::Measure && w.role == Role::Button), !elsewhere);
         }
     }
 

@@ -252,7 +252,12 @@ impl App {
     /// from what the user is doing: it does not become the window that gets the typing.
     pub fn open_speed(&mut self, first: bool) {
         let Some(network) = self.now.net.network else { return };
-        let ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat, self.now.net.metered);
+        let mut ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat, self.now.net.metered);
+        ask.elsewhere = self.now.speed_of(self.now.net.id).is_some_and(|(_, measured)| !measured);
+        if first {
+            ask.networks = self.now.real_networks();
+            ask.main = self.settings.adapter.as_ref().map(|a| a.0);
+        }
         self.dialog = Panel::new(Kind::Speed(Box::new(ask)), self.at, w!("CyberDash internet speed"), WINDOW_EX_STYLE(0));
         if let Some(p) = &mut self.dialog {
             p.beside = true;
@@ -265,7 +270,8 @@ impl App {
     }
 
     fn start_test(&mut self) {
-        if self.settings.hat || self.dialog.as_ref().is_none_or(Panel::is_testing) {
+        let elsewhere = self.dialog.as_mut().and_then(Panel::ask).is_some_and(|a| a.elsewhere);
+        if self.settings.hat || elsewhere || self.dialog.as_ref().is_none_or(Panel::is_testing) {
             return;
         }
         // pressing it is a choice, so from now on the app may go online
@@ -657,6 +663,23 @@ impl App {
                     self.stop_test();
                 }
                 self.changed();
+                self.draw_speed();
+            }
+            // only looks at another network, so the way to the internet stays as closed as it was
+            Action::UseAdapter(id) => {
+                self.settings.use_adapter(*id, &self.now);
+                let speed = self.now.speed_of(self.settings.last_main);
+                let Some(ask) = self.dialog.as_mut().and_then(Panel::ask) else { return };
+                ask.main = *id;
+                if let Some((network, measured)) = speed {
+                    (ask.network, ask.elsewhere) = (network, !measured);
+                }
+                if ask.elsewhere && self.dialog.as_ref().is_some_and(Panel::is_testing) {
+                    self.stop_test();
+                }
+                self.tell_reader();
+                self.draw();
+                self.save_soon();
                 self.draw_speed();
             }
             Action::DownBox | Action::UpBox => {

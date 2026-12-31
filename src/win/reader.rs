@@ -16,9 +16,11 @@ mod ram;
 use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, zone_of};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, store, web};
 use crate::model::*;
-use crate::readings::{Heat, Readings, State, Weather, gigabytes};
+use crate::readings::{Heat, Readings, Weather, gigabytes};
 use crate::update::{self, Update};
 use crate::weather;
+use net::Road;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -218,6 +220,21 @@ impl<T> Default for Online<T> {
 struct Due {
     key: String,
     next: Option<Instant>,
+    /// Asks for this key in a row that nothing came of.
+    tries: u32,
+}
+
+/// How often to ask, how much longer an answer is kept when the next one fails, and how long to
+/// wait after the second failure in a row. After the first it is a minute.
+#[derive(Clone, Copy)]
+struct Often {
+    every: Duration,
+    old: Duration,
+    failing: Duration,
+}
+
+const fn seconds(every: u64, old: u64, failing: u64) -> Often {
+    Often { every: Duration::from_secs(every), old: Duration::from_secs(old), failing: Duration::from_secs(failing) }
 }
 
 impl<T: Clone + Send + 'static> Online<T> {
@@ -227,7 +244,7 @@ impl<T: Clone + Send + 'static> Online<T> {
         self: &Arc<Self>,
         due: &mut Due,
         key: Option<String>,
-        [every, old]: [Duration; 2],
+        Often { every, old, failing }: Often,
         ask: impl FnOnce() -> Option<T> + Send + 'static,
     ) -> Option<(bool, T)> {
         let Some(key) = key else {
@@ -237,11 +254,12 @@ impl<T: Clone + Send + 'static> Online<T> {
         };
         let now = Instant::now();
         if due.key != key {
-            *due = Due { key: key.clone(), next: None };
+            *due = Due { key: key.clone(), ..Due::default() };
         }
         if due.next.is_none_or(|t| t <= now) && !self.busy.swap(true, Relaxed) {
-            // tried again after a minute; a good answer moves this further away
-            due.next = Some(now + Duration::from_secs(60));
+            // a good answer moves this further away
+            due.next = Some(now + if due.tries == 0 { Duration::from_secs(60) } else { failing });
+            due.tries += 1;
             let (me, key) = (self.clone(), key.clone());
             let started = in_background(move || {
                 if let Some(v) = ask() {
@@ -258,18 +276,23 @@ impl<T: Clone + Send + 'static> Online<T> {
         let (k, v, when) = answer.as_ref().filter(|a| now.duration_since(a.2) < every + old)?;
         let same = *k == key;
         if same && now.duration_since(*when) < Duration::from_secs(60) {
-            due.next = Some(*when + every);
+            (due.next, due.tries) = (Some(*when + every), 0);
         }
         Some((same, v.clone()))
     }
 }
 
-/// How often to ask, and how much longer an answer is kept when the next one fails.
-const WEATHER_EVERY: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(2 * 3600)];
+const WEATHER_EVERY: Often = seconds(30 * 60, 2 * 3600, 60);
 /// An address that could not be checked is hidden soon; two minutes leave time for a second try.
-const PUBLIC_IP_EVERY: [Duration; 2] = [Duration::from_secs(3600), Duration::from_secs(120)];
+const PUBLIC_IP_EVERY: Often = seconds(3600, 120, 60);
+/// Over one adapter: not again and again where it does not work, and hardly ever where it costs.
+const OWN_IP_EVERY: Often = seconds(3600, 120, 3600);
+const METERED_IP_EVERY: Often = seconds(24 * 3600, 120, 24 * 3600);
 /// A town stays where it is. What was looked up is kept in the settings as soon as it is known.
-const LOST_EVERY: [Duration; 2] = [Duration::from_secs(24 * 3600), Duration::ZERO];
+const LOST_EVERY: Often = seconds(24 * 3600, 0, 60);
+/// Says which address the question came from.
+const IP_HOST: &str = "1.1.1.1";
+const IP_PATH: &str = "/cdn-cgi/trace";
 /// Seconds between two looks at all running apps.
 const APPS_EVERY: u32 = 5;
 
@@ -280,6 +303,7 @@ fn work(shared: &Shared) {
     let (mut cpu, mut gpu, mut net) = (cpu::Cpu::default(), gpu::Gpu::default(), net::Net::default());
     let (mut drives, mut apps) = (drives::Drives::default(), apps::Apps::default());
     let (mut weather_due, mut lost_due, mut ip_due) = (Due::default(), [Due::default(), Due::default()], Due::default());
+    let mut own_ips: HashMap<u128, (Arc<Online<String>>, Due)> = HashMap::new();
     let mut heat = Heat::default();
     let mut fitted = None;
     let mut tick = 0u32;
@@ -338,9 +362,30 @@ fn work(shared: &Shared) {
             new.completed[i] = found.filter(|f| f.0).map(|f| f.1);
         }
         // asked again when the connection changes, since the address then changes too
-        let key = (want.settings.wants_public_ip() && new.net.state == State::Online).then(|| net.changes.to_string());
-        let ip = shared.public_ip.read(&mut ip_due, key, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get("1.1.1.1", "/cdn-cgi/trace")?));
-        new.net.public_ip = ip.filter(|a| a.0).map(|a| a.1);
+        let mut usual = None;
+        for (n, main) in [(&mut new.net, true)].into_iter().chain(new.adapters.iter_mut().map(|n| (n, false))) {
+            let section = if main { Section::Net } else { Section::Adapter(n.id) };
+            let road = if want.settings.shows(section, part::FOURTH) { net.road(n, main) } else { Road::Closed };
+            let mut key = None;
+            match road {
+                Road::Closed => {}
+                Road::Usual(way) => usual = Some(way),
+                Road::Own(way) => key = Some(way),
+            }
+            if key.is_none() && !own_ips.contains_key(&n.id) {
+                continue;
+            }
+            let (online, due) = own_ips.entry(n.id).or_default();
+            let (id, often) = (n.id, if n.metered { METERED_IP_EVERY } else { OWN_IP_EVERY });
+            let ip = online.read(due, key, often, move || weather::read_public_ip(&web::get_over(id, IP_HOST, IP_PATH, || !net::is_hidden())?));
+            n.public_ip = ip.filter(|a| a.0).map(|a| a.1);
+        }
+        own_ips.retain(|id, _| new.net.id == *id || new.adapters.iter().any(|n| n.id == *id));
+        let by_usual = usual.is_some();
+        let ip = shared.public_ip.read(&mut ip_due, usual, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get(IP_HOST, IP_PATH)?));
+        if by_usual {
+            new.net.public_ip = ip.filter(|a| a.0).map(|a| a.1);
+        }
 
         new.fried = heat.add(&new, |s| want.part(s, part::TEMPERATURE));
         remember(&want, &mut new);

@@ -134,6 +134,8 @@ fn sample(busy: bool) -> Readings {
             name: Some(if busy { "Home Wi-Fi 5G" } else { "Home" }.into()),
             private_ip: Some("192.168.1.24".into()),
             public_ip: Some("203.0.113.24".into()),
+            in_use: true,
+            ip_of_vpn: false,
         },
         ..Default::default()
     };
@@ -197,7 +199,9 @@ fn readme(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
     dash::draw(art, base, &hot, 2.0, 1.0).pixmap.save_png(folder.join("fried.png")).unwrap();
     let mut m = Menu::new(false);
     m.open = Some(Section::Cpu);
-    m.draw(art, base, calm, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
+    let wifi = Net { id: 2, title: "Wi-Fi".into(), link: Link::Wifi, ..Default::default() };
+    let two = &Readings { adapters: vec![wifi], ..calm.clone() };
+    m.draw(art, base, two, 2.0, 2000.0).save_png(folder.join("menu.png")).unwrap();
 }
 
 fn town(name: &str) -> Town {
@@ -406,6 +410,12 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
         a.tested(now);
         a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    let networks = || vec![(1, "Wi-Fi".into()), (2, "Ethernet".into())];
+    for (name, main, elsewhere) in [("ask-networks", None, false), ("ask-other-network", Some(1), true)] {
+        let mut a = Ask::new(1, None, true, false, false);
+        (a.networks, a.main, a.elsewhere) = (networks(), main, elsewhere);
+        a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
+    }
     let mut wrong = Ask::new(1, None, false, false, true);
     wrong.write(Some("67.5"));
     wrong.focus = Some(Action::UpBox);
@@ -544,7 +554,9 @@ fn main() {
         other(2, "Wi-Fi", Link::Wifi, State::Disconnected),
         Net { down: Some(8.5), up: Some(1234.0), ..other(3, "Tailscale for the office", Link::Vpn, State::Online) },
         other(5, "WireGuard for the whole office", Link::Vpn, State::Disconnected),
-        Net { down: Some(0.0), up: Some(0.0), ..other(4, "VMware Network Adapter VMnet8", Link::Virtual, State::Online) },
+        Net { down: Some(0.0), up: Some(0.0), ..other(4, "VMware Network Adapter VMnet8", Link::Machine, State::Online) },
+        other(6, "Bluetooth Network Connection", Link::Bluetooth, State::Disconnected),
+        other(7, "Network Bridge", Link::Bridge, State::Disconnected),
     ];
     let mut wide = base.clone();
     wide.set_mode(Mode::Nightmare, &sections);
@@ -553,6 +565,16 @@ fn main() {
     }
     save("extras", &wide, &many, 1.0);
     save("smallest", &wide, &many, 0.8);
+
+    // a cable and a hotspot, each with its own public IP
+    let mut both = calm.clone();
+    let hotspot = Net { down: Some(0.1), up: Some(0.0), name: Some("Phone hotspot".into()), ..other(2, "Wi-Fi", Link::Wifi, State::Online) };
+    both.adapters = vec![Net { public_ip: Some("198.51.100.7".into()), ..hotspot }];
+    let mut each = base.clone();
+    each.set_mode(Mode::Nightmare, &sections);
+    each.toggle_section(Section::Adapter(2));
+    each.toggle_detail(Section::Adapter(2), part::FOURTH);
+    save("two-networks", &each, &both, 1.0);
 
     // the internet speed: short, at its longest, and beside a long address
     for (name, speed, ip) in [
@@ -624,11 +646,12 @@ fn main() {
     let kinds =
         [Kind::Unknown, Kind::Ssd, Kind::Nvme, Kind::HardDisk, Kind::External, Kind::Flash, Kind::Card, Kind::Disc, Kind::Network, Kind::Cloud, Kind::Virtual];
     icons.drives = kinds.into_iter().zip('A'..).map(|(kind, letter)| Drive { letter, kind, name: "X".into(), free: 1, size: 2, ..Drive::default() }).collect();
-    icons.adapters = [Link::Ethernet, Link::Wifi, Link::Mobile, Link::Vpn, Link::Virtual, Link::None]
-        .into_iter()
-        .zip(9..)
-        .map(|(l, id)| other(id, l.title(), l, State::Online))
-        .collect();
+    icons.adapters =
+        [Link::Ethernet, Link::Wifi, Link::Mobile, Link::Phone, Link::Vpn, Link::Bluetooth, Link::Machine, Link::Bridge, Link::Virtual, Link::None]
+            .into_iter()
+            .zip(9..)
+            .map(|(l, id)| other(id, l.title(), l, State::Online))
+            .collect();
     let mut noob = Settings::default();
     noob.set_mode(Mode::Noob, &sections);
     icons.sections().into_iter().filter(|s| s.is_extra()).for_each(|s| noob.toggle_section(s));
@@ -700,6 +723,20 @@ fn main() {
     (m.more_drives, m.more_networks, m.adapters, m.help) = (true, true, true, true);
     m.open = Some(Section::Net);
     picture("menu-extras", &mut m, &wide, &many, 2000.0);
+    let mut m = Menu::new(true);
+    m.more_networks = true;
+    m.open = Some(Section::Adapter(2));
+    let mut two = many.clone();
+    (two.net.state, two.automatic, two.adapters[0].state) = (State::Online, 1, State::Online);
+    let mut some = base.clone();
+    some.set_mode(Mode::Nightmare, &sections);
+    some.toggle_section(Section::Adapter(2));
+    some.toggle_detail(Section::Adapter(2), part::FOURTH);
+    picture("menu-networks", &mut m, &some, &two, 2000.0);
+    m.adapters = true;
+    m.open = None;
+    some.use_adapter(Some(2), &two);
+    picture("menu-main-network", &mut m, &some, &two, 2000.0);
     for (name, hat, update) in [("about", false, Update::NotAsked), ("about-hat", true, Update::NotAsked), ("about-no-answer", false, Update::NoAnswer)] {
         about::draw(&mut art, "Windows 11 Pro 26H2, 64-bit", hat, update, None, None, 1.0).0.save_png(folder.join(format!("{name}.png"))).unwrap();
     }

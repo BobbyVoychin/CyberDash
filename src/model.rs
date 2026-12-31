@@ -84,8 +84,8 @@ const DRIVE: Names = &[
     TEMPERATURE,
 ];
 const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Internet speed"), ("public", "Public IP"));
-/// Only the adapter that carries the internet traffic has a public address and an internet speed.
-const ADAPTER: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"));
+/// The internet speed is only known for the main network.
+const ADAPTER: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"), ("public", "Public IP"));
 
 impl Section {
     /// Setting name and label of each detail.
@@ -221,8 +221,8 @@ impl Mode {
         [Icon::Noob, Icon::Player, Icon::Tryhard, Icon::Nightmare][self as usize]
     }
 
-    /// Details this mode leaves out, one bit each. No mode switches the weather on: it goes online,
-    /// so that is up to the user.
+    /// Details this mode leaves out, one bit each. No mode switches on the weather or the public IP
+    /// of another network than the main one: they go online, so that is up to the user.
     pub fn hides(self, s: Section) -> u16 {
         use part::*;
         let bit = |b: u8| 1u16 << b;
@@ -235,6 +235,7 @@ impl Mode {
                 (_, Mode::Noob) => bit(GRAPH) | bit(TEMPERATURE) | bit(FIRST) | bit(SECOND) | second_line,
                 (_, Mode::Player) => bit(GRAPH) | second_line,
                 (_, Mode::Tryhard) => second_line,
+                (Section::Adapter(_), Mode::Nightmare) => bit(FOURTH),
                 (_, Mode::Nightmare) => 0,
             }
     }
@@ -448,8 +449,10 @@ pub struct Settings {
     pub span: Span,
     /// Percent, within `SIZES`.
     pub size: u16,
-    /// The network adapter to show, with its name; nothing to choose by itself.
+    /// The main network, with its name; nothing for the one that is in use.
     pub adapter: Option<(u128, String)>,
+    /// The one that was the main network last; 0 before 1.6.7.
+    pub last_main: u128,
     /// For each network, by the number Windows gave it.
     pub internet: BTreeMap<u128, Internet>,
     /// Names of the VPN adapters on the dashboard. Some are gone while the VPN is off, and are
@@ -481,6 +484,7 @@ impl Default for Settings {
             span: Span::Minute,
             size: 100,
             adapter: None,
+            last_main: 0,
             internet: BTreeMap::new(),
             vpns: BTreeMap::new(),
             asked: false,
@@ -724,6 +728,54 @@ impl Settings {
     pub fn wants_public_ip(&self) -> bool {
         self.shows(Section::Net, part::FOURTH)
     }
+
+    /// Makes `to` the main network: always when it is given with a name, else for as long as it is
+    /// the one in use. `from` is the main one until now.
+    pub fn set_main(&mut self, from: u128, to: u128, always: Option<String>) {
+        self.adapter = always.map(|name| (to, name));
+        self.last_main = to;
+        self.swap_main(from, to);
+    }
+
+    /// A choice in the menu or on the first start; nothing for the one in use.
+    pub fn use_adapter(&mut self, id: Option<u128>, now: &crate::readings::Readings) {
+        let title = id.and_then(|id| Some(now.network(id)?.title.clone()));
+        // two choices can come between two readings
+        let from = if self.last_main == 0 { now.net.id } else { self.last_main };
+        self.set_main(from, id.filter(|_| title.is_some()).unwrap_or(now.automatic), title);
+    }
+
+    /// The same networks stay on the dashboard when one that was there already becomes the main one.
+    fn swap_main(&mut self, from: u128, to: u128) {
+        if from == to || !self.has(Section::Adapter(to)) {
+            return;
+        }
+        let left_out = if self.has(Section::Net) { Section::Adapter(from) } else { Section::Net };
+        if from != 0 && !self.has(left_out) {
+            self.toggle_section(left_out);
+        }
+    }
+
+    /// When the main network is the one in use, it changes by itself, for example as a cable is
+    /// plugged in. The same networks stay on the dashboard then. True when there is something to save.
+    pub fn follow_main(&mut self, now: &crate::readings::Readings) -> bool {
+        use crate::readings::State;
+        let to = now.net.id;
+        if self.adapter.is_some() || to == 0 || to == self.last_main || now.net.state != State::Online {
+            return false;
+        }
+        let from = match self.last_main {
+            // before 1.6.7 it was the Wi-Fi, even when a cable was in use
+            0 => {
+                let all = [&now.net].into_iter().chain(&now.adapters);
+                all.filter(|n| n.link.is_physical() && n.state == State::Online).min_by_key(|n| n.link).map_or(0, |n| n.id)
+            }
+            last => last,
+        };
+        self.last_main = to;
+        self.swap_main(from, to);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -878,14 +930,56 @@ mod tests {
         assert!(!s.has(Section::Extra('G')) && !s.shown.contains_key(&Section::Extra('G')));
         s.toggle_section(Section::Extra('G'));
         assert_eq!(s.count(Section::Extra('G')), 10);
-        assert_eq!(Section::Adapter(7).details().len(), 8, "no public address of its own");
         s.toggle_section(Section::Adapter(7));
         for (mode, count) in [(Mode::Noob, 4), (Mode::Player, 6), (Mode::Tryhard, 7), (Mode::Nightmare, 8)] {
             s.set_mode(mode, &all);
             assert_eq!(s.count(Section::Adapter(7)), count, "link speed only in Nightmare, {mode:?}");
+            assert!(!s.shows(Section::Adapter(7), part::FOURTH), "no mode asks for the public IP, {mode:?}");
         }
+        s.toggle_detail(Section::Adapter(7), part::FOURTH);
+        assert!(s.shows(Section::Adapter(7), part::FOURTH));
         s.set_mode(Mode::Noob, &all);
         assert_eq!(s.count(Section::Extra('G')), 4);
+    }
+
+    fn networks(main: u128, others: &[u128]) -> crate::readings::Readings {
+        use crate::readings::*;
+        let one = |id| Net { id, link: if id == 1 { Link::Wifi } else { Link::Ethernet }, state: State::Online, ..Default::default() };
+        Readings { net: one(main), adapters: others.iter().map(|id| one(*id)).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn the_same_networks_stay_when_another_becomes_the_main_one() {
+        let (net, wifi, cable) = (Section::Net, Section::Adapter(1), Section::Adapter(2));
+        let on = |s: &Settings, main: u128| [1, 2].map(|id| s.has(if id == main { net } else { Section::Adapter(id) }));
+        // 1.6.6 had the Wi-Fi as the main one, with the cable beside it; now it is the cable
+        let mut s = Settings::default();
+        s.toggle_section(cable);
+        assert!(s.follow_main(&networks(2, &[1])) && !s.follow_main(&networks(2, &[1])));
+        assert_eq!(on(&s, 2), [true, true]);
+        // unplugged, and plugged in again
+        assert!(s.follow_main(&networks(1, &[2])));
+        assert_eq!(on(&s, 1), [true, true]);
+        assert!(s.follow_main(&networks(2, &[1])));
+        assert_eq!(on(&s, 2), [true, true]);
+        // with only the main one shown, it stays one
+        let mut s = Settings::default();
+        assert!(s.follow_main(&networks(2, &[1])) && s.follow_main(&networks(1, &[2])));
+        assert!(!s.has(wifi) && !s.has(cable) && s.has(net));
+        // chosen in the menu
+        let mut s = Settings::default();
+        s.toggle_section(cable);
+        s.set_main(1, 2, Some("Ethernet".into()));
+        assert_eq!((on(&s, 2), s.adapter.clone()), ([true, true], Some((2, "Ethernet".into()))));
+        assert!(!s.follow_main(&networks(2, &[1])), "a chosen one stays");
+        s.set_main(2, 1, None);
+        assert_eq!((on(&s, 1), s.adapter.clone()), ([true, true], None));
+        // the main one was hidden, the other one not: it still shows
+        let mut s = Settings::default();
+        s.toggle_section(net);
+        s.toggle_section(cable);
+        s.set_main(1, 2, Some("Ethernet".into()));
+        assert_eq!(on(&s, 2), [false, true]);
     }
 
     #[test]
