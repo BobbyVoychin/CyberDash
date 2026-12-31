@@ -615,6 +615,20 @@ impl Readings {
         own.or_else(|| Some((used?.network?, Way::Usual)))
     }
 
+    /// Where a test comes out on the internet: a number for that network or VPN, and its public IP
+    /// where it is known. Networks with the same one share what Cloudflare allows.
+    pub fn way_out(&self, way: Way) -> Option<(u128, Option<String>)> {
+        let net = match way {
+            Way::Usual => match self.vpn_in_use {
+                Some(id) => self.network(id)?,
+                None => [&self.net].into_iter().chain(&self.adapters).find(|n| n.in_use)?,
+            },
+            Way::Over(id) => self.network(id)?,
+            Way::None => return None,
+        };
+        Some((net.network.unwrap_or(net.id), net.public_ip.clone()))
+    }
+
     pub fn drive(&self, s: Section) -> Option<&Drive> {
         s.letter().and_then(|l| self.drives.iter().find(|d| d.letter == l))
     }

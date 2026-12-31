@@ -229,6 +229,7 @@ calls cyberdash.exe: kernel32.dll GetStringTypeW
 calls cyberdash.exe: kernel32.dll GetSystemFirmwareTable
 calls cyberdash.exe: kernel32.dll GetSystemTime
 calls cyberdash.exe: kernel32.dll GetSystemTimeAsFileTime
+calls cyberdash.exe: kernel32.dll GetSystemTimePreciseAsFileTime
 calls cyberdash.exe: kernel32.dll GetTickCount64
 calls cyberdash.exe: kernel32.dll GetTimeFormatEx
 calls cyberdash.exe: kernel32.dll GetUserDefaultUILanguage

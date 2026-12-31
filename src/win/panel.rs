@@ -7,7 +7,7 @@ use super::speedtest::Test;
 use super::spoken::Wish;
 use super::store;
 use super::*;
-use crate::speedtest::Progress;
+use crate::speedtest::{Progress, Trouble};
 use crate::ui::about;
 use crate::ui::canvas::{Area, Art, Canvas, Rgb};
 use crate::ui::menu::{self, After, Menu, Step};
@@ -264,6 +264,7 @@ impl App {
         if let Some(p) = &mut self.dialog {
             p.beside = true;
         }
+        self.look_at_wait();
         self.draw_speed();
         match &self.dialog {
             Some(p) if first => unsafe { _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE) },
@@ -271,7 +272,18 @@ impl App {
         }
     }
 
+    /// Whether a test is allowed now, and the minutes left if not. Says if the panel must be drawn.
+    pub fn look_at_wait(&mut self) -> bool {
+        let Some(ask) = self.dialog.as_mut().and_then(Panel::ask) else { return false };
+        let wait = self.now.way_out(ask.way).and_then(|out| self.waits.minutes(&out, Instant::now()));
+        std::mem::replace(&mut ask.wait, wait) != wait
+    }
+
     fn start_test(&mut self) {
+        self.look_at_wait();
+        if self.dialog.as_mut().and_then(Panel::ask).is_some_and(|a| a.wait.is_some()) {
+            return self.draw_speed();
+        }
         let over = match self.dialog.as_mut().and_then(Panel::ask).map(|a| a.way) {
             Some(Way::Usual) => None,
             Some(Way::Over(id)) => Some(id),
@@ -286,7 +298,7 @@ impl App {
         let test = Test::start(self.dash, over);
         let Some(p) = &mut self.dialog else { return };
         p.test = test;
-        let now = p.test.as_ref().map_or(Progress::Failed, Test::progress);
+        let now = p.test.as_ref().map_or(Progress::Failed(Trouble::NoAnswer), Test::progress);
         if let Some(a) = p.ask() {
             a.tested(Some(now));
         }
@@ -305,13 +317,20 @@ impl App {
     pub fn test_moved(&mut self) {
         let Some(p) = &mut self.dialog else { return };
         // a late message of a test that was stopped
-        let Some(now) = p.test.as_ref().map(Test::progress) else { return };
-        if matches!(now, Progress::Done(_) | Progress::Failed) {
+        let Some((mut now, busy)) = p.test.as_ref().map(|t| (t.progress(), t.busy())) else { return };
+        if matches!(now, Progress::Done(_) | Progress::Failed(_)) {
             p.test = None;
+        }
+        if now == Progress::Failed(Trouble::NotReached) && self.now.way_out(Way::Usual).is_none() {
+            now = Progress::Failed(Trouble::NoInternet);
         }
         if let Some(a) = p.ask() {
             a.tested(Some(now));
+            if let Some((seconds, out)) = busy.zip(self.now.way_out(a.way)) {
+                self.waits.add(out, seconds, Instant::now());
+            }
         }
+        self.look_at_wait();
         self.draw_speed();
     }
 
@@ -326,7 +345,7 @@ impl App {
         self.show_update(self.reader.update());
     }
 
-    fn draw_speed(&mut self) {
+    pub fn draw_speed(&mut self) {
         let Some(p) = &mut self.dialog else { return };
         let Kind::Speed(a) = &mut p.kind else { return };
         let picture = a.draw(&mut self.art, p.scale);
@@ -686,6 +705,7 @@ impl App {
                 if ask.way != before && self.dialog.as_ref().is_some_and(Panel::is_testing) {
                     self.stop_test();
                 }
+                self.look_at_wait();
                 self.tell_reader();
                 self.draw();
                 self.save_soon();

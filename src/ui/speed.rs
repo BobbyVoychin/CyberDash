@@ -9,7 +9,7 @@ use super::text::Weight::*;
 use super::widgets::*;
 use crate::model::Internet;
 use crate::readings::{self, Way};
-use crate::speedtest::Progress;
+use crate::speedtest::{Progress, Trouble};
 use tiny_skia::Pixmap;
 
 pub const WIDTH: f32 = 316.0;
@@ -22,7 +22,7 @@ const HOW: &str = "Give your internet speed once and CyberDash shows how much of
 const QUICK: &str = "All of it is optional. With your internet speed, CyberDash shows how much of it you are using.";
 const ITS: &str = "Give the speed of this network once and CyberDash shows how much of it you are using.";
 const WHERE: &str = "Or type it: it is on your broadband contract.";
-const TEST: &str = "About 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
+const TEST: &str = "5 to 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
 const ELSEWHERE: &str = "A test cannot go over this network alone now, or it would go around a VPN or a proxy. Please type its speed.";
 const METERED: &str = "This connection is metered and a test can use up to 300 MB. It is better to type it.";
 
@@ -40,6 +40,8 @@ pub struct Ask {
     pub main: Option<u128>,
     /// How a test would go.
     pub way: Way,
+    /// Cloudflare allows no more tests for now: the minutes left, 0 when nobody knows.
+    pub wait: Option<u32>,
     /// Its name, when it is not the main network.
     pub name: Option<String>,
     known: Option<Internet>,
@@ -79,6 +81,7 @@ impl Ask {
             networks: Vec::new(),
             main: None,
             way: Way::Usual,
+            wait: None,
             name: None,
             known,
             down,
@@ -103,7 +106,16 @@ impl Ask {
                 [self.down, self.up] = speeds.map(|v| v.to_string());
                 (self.note, self.good) = ("Measured. Press Save to use it.", true);
             }
-            Some(Progress::Failed) => self.note = "No good answer. Try again later, or type it.",
+            Some(Progress::Failed(why)) => {
+                self.note = match why {
+                    // said beside the button, with the time that is left
+                    Trouble::Busy(_) => "",
+                    Trouble::NoInternet => "No internet now. Try again later, or type it.",
+                    Trouble::NotReached => "Cloudflare did not answer. Try later.",
+                    Trouble::NoAnswer => "No good answer. Try again later, or type it.",
+                    Trouble::Stopped => "The network changed. Please measure again.",
+                }
+            }
             running => self.test = running,
         }
         // the button and "Stop" take each other's place
@@ -167,19 +179,30 @@ impl Ask {
             art.fonts.wrap(&text, Regular, 12.0, W)
         });
         let button = 46.0 + how.len() as f32 * LINE + 9.0;
+        let busy = self.wait.filter(|_| !self.hat && self.way != Way::None && self.test.is_none());
+        let left = |hour: &str, minute: &str| match busy {
+            Some(m @ 91..) => format!("{} {hour}", m.div_ceil(60)),
+            Some(1) => format!("1 {}", minute.trim_end_matches('s')),
+            Some(m) => format!("{m} {minute}"),
+            None => String::new(),
+        };
+        let again = if busy == Some(0) { "in a while".into() } else { format!("in {}", left("hours", "minutes")) };
         let about = art.fonts.wrap(
-            match () {
-                _ if self.way == Way::None => ELSEWHERE,
-                _ if self.metered => METERED,
-                _ => TEST,
+            &match () {
+                _ if self.way == Way::None => ELSEWHERE.into(),
+                _ if busy.is_some() => format!("Cloudflare allows only so many tests. Try again {again}, or type it."),
+                _ if self.metered => METERED.into(),
+                _ => String::from(TEST),
             },
             Regular,
             12.0,
             W,
         );
         let off = match () {
-            _ if self.hat => Some("off: Tinfoil hat"),
-            _ if self.way == Way::None => Some("off: not possible"),
+            _ if self.hat => Some("off: Tinfoil hat".to_string()),
+            _ if self.way == Way::None => Some("off: not possible".into()),
+            _ if busy == Some(0) => Some("off for now".into()),
+            _ if busy.is_some() => Some(format!("off: {}", left("hours", "min"))),
             _ => None,
         };
         let below = button + 37.0 + about.len() as f32 * 15.0 + 12.0;
@@ -234,15 +257,15 @@ impl Ask {
             );
             c.icon(Icon::Speed, X + 9.0, button + 6.0, 18.0, if off.is_some() { DIM } else { GOLD });
             c.text(label, X + 35.0, button + 7.0, 13.5, Medium, if off.is_some() { DIM } else { BRIGHT });
-            if let Some(off) = off {
+            if let Some(off) = &off {
                 c.text_right(off, X + W - 11.0, button + 8.5, 12.0, Regular, DIM);
-                widgets.push(Widget::new(Action::Measure, Role::Text, format!("{label}, {off}"), area));
+                widgets.push(Widget::new(Action::Measure, Role::Text, format!("{label}, {off}. {}", about.join(" ")), area));
             } else {
                 widgets.push(Widget::new(Action::Measure, Role::Button, format!("{label}. {}", about.join(" ")), area));
             }
         }
         for (i, line) in about.iter().enumerate() {
-            c.text(line, X, button + 37.0 + i as f32 * 15.0, 12.0, Regular, if self.metered { AMBER.alpha(1.0) } else { DIM.alpha(1.0) });
+            c.text(line, X, button + 37.0 + i as f32 * 15.0, 12.0, Regular, if self.metered || busy.is_some() { AMBER.alpha(1.0) } else { DIM.alpha(1.0) });
         }
         let w = (W - 12.0) / 2.0;
         for (i, (a, label, text)) in [(Action::DownBox, "Download", &self.down), (Action::UpBox, "Upload", &self.up)].into_iter().enumerate() {
@@ -342,9 +365,34 @@ mod tests {
         a.tested(Some(Progress::Done([512, 48])));
         assert_eq!(a.save(), Some(Answer::Speed(Internet::new([512, 48]).unwrap())));
         let mut b = Ask::new(1, Internet::new([500, 50]), false, false, false);
-        b.tested(Some(Progress::Failed));
-        assert!(!b.note.is_empty());
+        for why in [Trouble::NoInternet, Trouble::NotReached, Trouble::NoAnswer, Trouble::Stopped] {
+            b.tested(Some(Progress::Failed(why)));
+            assert!(!b.note.is_empty(), "{why:?}");
+        }
         assert_eq!(b.save(), Some(Answer::Speed(Internet::new([500, 50]).unwrap())), "what was there stays");
+    }
+
+    #[test]
+    fn a_refusal_says_when_to_try_again() {
+        let mut art = Art::new();
+        let known = Internet::new([500, 50]);
+        for (wait, words) in [
+            (Some(32), "Measure again, off: 32 min. Cloudflare allows only so many tests. Try again in 32 minutes, or type it."),
+            (Some(1), "Measure again, off: 1 min. Cloudflare allows only so many tests. Try again in 1 minute, or type it."),
+            (Some(121), "Measure again, off: 3 hours. Cloudflare allows only so many tests. Try again in 3 hours, or type it."),
+            (Some(0), "Measure again, off for now. Cloudflare allows only so many tests. Try again in a while, or type it."),
+        ] {
+            let mut a = Ask::new(1, known, false, false, false);
+            a.tested(Some(Progress::Failed(Trouble::Busy(None))));
+            a.wait = wait;
+            a.draw(&mut art, 1.0);
+            let button = a.widgets.iter().find(|w| w.action == Action::Measure).unwrap();
+            assert_eq!((button.role, button.label.as_str()), (Role::Text, words));
+            assert_eq!(a.save(), Some(Answer::Speed(known.unwrap())), "what was there stays");
+            a.wait = None;
+            a.draw(&mut art, 1.0);
+            assert!(a.widgets.iter().any(|w| w.action == Action::Measure && w.role == Role::Button), "and it comes back by itself");
+        }
     }
 
     #[test]
@@ -355,7 +403,7 @@ mod tests {
             let mut a = Ask::new(1, None, true, hat, false);
             a.draw(&mut art, 1.0);
             assert_eq!(has(&a), !hat);
-            for now in [None, Some(Progress::Up(None)), Some(Progress::Done([5, 5])), Some(Progress::Failed)] {
+            for now in [None, Some(Progress::Up(None)), Some(Progress::Done([5, 5])), Some(Progress::Failed(Trouble::NoAnswer))] {
                 a.tested(now);
                 a.draw(&mut art, 1.0);
                 assert!(all_differ(&a.widgets), "{now:?}");
@@ -376,6 +424,14 @@ mod tests {
         // the speed belongs to the chosen one, and a test measures that one or is not there
         assert_eq!((now.speed_of(2), now.speed_of(1), now.speed_of(3)), (Some((12, Way::Usual)), Some((11, Way::None)), Some((12, Way::Usual))));
         now.adapters[2].alone = true;
+        // where a test comes out: its own network, or the VPN on top of the one in use
+        now.net.public_ip = Some("192.0.2.1".into());
+        let out = |now: &Readings, way| now.way_out(way).map(|o| o.0);
+        assert_eq!(now.way_out(Way::Usual), Some((12, Some("192.0.2.1".into()))));
+        assert_eq!([Way::Over(1), Way::Over(99), Way::None].map(|w| out(&now, w)), [Some(11), None, None]);
+        now.vpn_in_use = Some(4);
+        assert_eq!((out(&now, Way::Usual), out(&now, Way::Over(1))), (Some(4), Some(11)));
+        now.vpn_in_use = None;
         assert_eq!((now.speed_of(2), now.speed_of(1)), (Some((12, Way::Usual)), Some((11, Way::Over(1)))));
         let mut art = Art::new();
         let mut a = Ask::new(12, None, true, false, false);

@@ -8,7 +8,7 @@
 
 use cyberdash::model::*;
 use cyberdash::readings::*;
-use cyberdash::speedtest::Progress;
+use cyberdash::speedtest::{Progress, Trouble};
 use cyberdash::ui::canvas::{Art, Canvas};
 use cyberdash::ui::menu::Menu;
 use cyberdash::ui::speed::Ask;
@@ -402,10 +402,11 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
         Ask::new(1, known, first, false, false).draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
     for (name, hat, now) in [
+        ("ask-lost", false, Some(Progress::Failed(Trouble::NotReached))),
         ("ask-hat", true, None),
         ("ask-down", false, Some(Progress::Down(Some(487)))),
         ("ask-done", false, Some(Progress::Done([512, 48]))),
-        ("ask-failed", false, Some(Progress::Failed)),
+        ("ask-failed", false, Some(Progress::Failed(Trouble::NoAnswer))),
     ] {
         let mut a = Ask::new(1, None, true, hat, false);
         a.tested(now);
@@ -417,6 +418,9 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
         (a.networks, a.main, a.way) = (networks(), main, way);
         a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    let mut busy = Ask::new(1, speed, false, false, false);
+    busy.wait = Some(32);
+    busy.draw(art, 1.5).save_png(folder.join("ask-busy.png")).unwrap();
     let mut own = Ask::new(1, None, false, false, false);
     (own.way, own.name) = (Way::Over(1), Some("Wi-Fi".into()));
     own.draw(art, 1.5).save_png(folder.join("ask-one-network.png")).unwrap();

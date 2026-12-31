@@ -4,6 +4,7 @@
 //! Everything that goes online: one small question to a web service, or the traffic of the speed
 //! test. Always over HTTPS, through Windows' own web functions.
 
+use crate::speedtest::{Trouble, turned_away, wait as seconds};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -168,12 +169,35 @@ impl Question {
 
     /// Waits for the start of the answer. Anything but "200, here it is" is refused.
     fn answered(&mut self) -> Result<()> {
-        self.step(|r, _| unsafe { WinHttpReceiveResponse(r, std::ptr::null_mut()) })?;
-        let (mut status, mut size) = (0u32, 4);
-        let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-        let request = self.request.as_ref().ok_or_else(refused)?;
-        unsafe { WinHttpQueryHeaders(request.0, what, PCWSTR::null(), Some(&mut status as *mut _ as _), &mut size, std::ptr::null_mut())? };
-        if status == 200 { Ok(()) } else { Err(refused()) }
+        self.answered_while(&|_| true)
+    }
+
+    /// `meanwhile` as in `write`.
+    fn answered_while(&mut self, meanwhile: &dyn Fn(Option<u64>) -> bool) -> Result<()> {
+        (self.may)()?;
+        let request = self.request.as_ref().ok_or_else(refused)?.0;
+        unsafe { WinHttpReceiveResponse(request, std::ptr::null_mut())? };
+        self.wait_while(meanwhile)?;
+        if self.header(WINHTTP_QUERY_STATUS_CODE).as_deref() == Some("200") { Ok(()) } else { Err(refused()) }
+    }
+
+    /// One short line from the head of the answer.
+    fn header(&self, what: u32) -> Option<String> {
+        let mut text = [0u16; 64];
+        let mut size = size_of_val(&text) as u32;
+        let request = self.request.as_ref()?.0;
+        unsafe { WinHttpQueryHeaders(request, what, PCWSTR::null(), Some(text.as_mut_ptr() as _), &mut size, std::ptr::null_mut()) }.ok()?;
+        Some(String::from_utf16_lossy(text.get(..size as usize / 2)?))
+    }
+
+    /// Why `answered` was not good.
+    fn trouble(&self, e: Error) -> Trouble {
+        match self.header(WINHTTP_QUERY_STATUS_CODE).as_deref() {
+            _ if e.code() == E_ACCESSDENIED => Trouble::Stopped,
+            Some("429") => Trouble::Busy(self.header(WINHTTP_QUERY_RETRY_AFTER).and_then(|t| seconds(&t, now()))),
+            Some(_) => Trouble::NoAnswer,
+            None => Trouble::NotReached,
+        }
     }
 
     /// The next part of the answer; nothing when it is over.
@@ -182,16 +206,18 @@ impl Question {
         Ok(&self.part[..n.min(self.part.len())])
     }
 
+    /// `meanwhile` hears how much the other side has confirmed, and says whether to go on.
+    fn wait_while(&self, meanwhile: &dyn Fn(Option<u64>) -> bool) -> Result<()> {
+        wait(&self.done, self.until, &|| if meanwhile(self.confirmed()) { (self.may)() } else { Err(refused()) })?;
+        Ok(())
+    }
+
     /// Sends the first `n` bytes of `part`. `meanwhile` is called while Windows takes them.
-    fn write(&mut self, n: usize, meanwhile: &dyn Fn(Option<u64>)) -> Result<()> {
+    fn write(&mut self, n: usize, meanwhile: &dyn Fn(Option<u64>) -> bool) -> Result<()> {
         (self.may)()?;
         let request = self.request.as_ref().ok_or_else(refused)?.0;
         unsafe { WinHttpWriteData(request, Some(self.part[..n].as_ptr() as _), n as u32, std::ptr::null_mut())? };
-        wait(&self.done, self.until, &|| {
-            meanwhile(self.confirmed());
-            (self.may)()
-        })?;
-        Ok(())
+        self.wait_while(meanwhile)
     }
 
     /// Bytes the other side has confirmed over this connection, from Windows' own statistics;
@@ -207,6 +233,23 @@ impl Question {
 fn refused() -> Error {
     Error::from_hresult(E_FAIL)
 }
+
+/// Seconds since 1970.
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs())
+}
+
+/// Before there was any answer.
+fn lost(e: Error) -> Trouble {
+    if e.code() == E_ACCESSDENIED { Trouble::Stopped } else { Trouble::NotReached }
+}
+
+/// After it had begun.
+fn broke(e: Error) -> Trouble {
+    if e.code() == E_ACCESSDENIED { Trouble::Stopped } else { Trouble::NoAnswer }
+}
+
+type Tested<T = ()> = std::result::Result<T, Trouble>;
 
 fn ask(host: &str, path: &str) -> Result<String> {
     let mut question = Question::new(w!("GET"), host, path, 8192)?;
@@ -372,12 +415,12 @@ fn body(answer: &str) -> Option<&str> {
 
 /// For the speed test only: takes an answer and throws it away. `count` hears how much came and
 /// says whether to go on.
-pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
-    let mut question = Question::new(w!("GET"), host, path, 64 * 1024)?;
-    question.send(0)?;
-    question.answered()?;
+pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> Tested {
+    let mut question = Question::new(w!("GET"), host, path, 64 * 1024).map_err(lost)?;
+    question.send(0).map_err(lost)?;
+    question.answered().map_err(|e| question.trouble(e))?;
     loop {
-        let n = question.read()?.len();
+        let n = question.read().map_err(broke)?.len();
         if n == 0 || !count(n) {
             return Ok(());
         }
@@ -385,49 +428,62 @@ pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> 
 }
 
 /// For the speed test only: sends that many zeros. `count` hears how much was given to Windows,
-/// `arrived` how many of all these bytes are on the other side.
-pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool, arrived: &dyn Fn(u64)) -> Result<()> {
-    let mut question = Question::new(w!("POST"), host, path, 64 * 1024)?;
-    question.send(bytes)?;
+/// `arrived` how many of all these bytes are on the other side; both say whether to go on.
+pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool, arrived: &dyn Fn(u64) -> bool) -> Tested {
+    let mut question = Question::new(w!("POST"), host, path, 64 * 1024).map_err(lost)?;
+    question.send(bytes).map_err(lost)?;
     // the first words of the connection do not count
     let before = question.confirmed();
     let mut left = bytes as usize;
     while left > 0 {
         let n = left.min(64 * 1024);
         let given = (bytes as usize - left) as u64;
-        question.write(n, &|now| arrived(now.zip(before).map_or(given, |(all, b)| all.saturating_sub(b).min(given + n as u64))))?;
+        let sent = question.write(n, &|now| arrived(now.zip(before).map_or(given, |(all, b)| all.saturating_sub(b).min(given + n as u64))));
+        if let Err(e) = sent {
+            // the test is over, or it may have said why before it hung up
+            let answer = question.answered_while(&|_| arrived(0));
+            return Err(match answer.map_err(|e| question.trouble(e)) {
+                Err(Trouble::Busy(wait)) => Trouble::Busy(wait),
+                _ => broke(e),
+            });
+        }
         left -= n;
         if !count(n) {
             return Ok(());
         }
     }
-    question.answered()
+    // Windows may have taken all of it at once, so it is still on its way
+    let all = |now: Option<u64>| now.zip(before).is_none_or(|(all, b)| arrived(all.saturating_sub(b).min(bytes as u64)));
+    question.answered_while(&all).map_err(|e| question.trouble(e))?;
+    arrived(bytes as u64);
+    Ok(())
 }
 
 /// The first part of an answer, up to where its content starts, must say "200, here it is".
-fn begun(line: &Line, from: &DataReader, part: &mut [u8]) -> Result<usize> {
+fn begun(line: &Line, from: &DataReader, part: &mut [u8]) -> Tested<usize> {
     let mut all = Vec::new();
     loop {
-        let more = line.read(from, part)?;
+        let more = line.read(from, part).map_err(lost)?;
         all.extend_from_slice(more);
         if let Some(at) = all.windows(4).position(|w| w == b"\r\n\r\n") {
-            let good = std::str::from_utf8(&all[..at + 4]).ok().and_then(body).is_some();
-            return if good { Ok(all.len() - at - 4) } else { Err(refused()) };
+            let head = std::str::from_utf8(&all[..at + 4]).unwrap_or_default();
+            return if body(head).is_some() { Ok(all.len() - at - 4) } else { Err(turned_away(head, now())) };
         }
         if more.is_empty() || all.len() > MOST {
-            return Err(refused());
+            return Err(Trouble::NoAnswer);
         }
     }
 }
 
 /// As `receive`, over this adapter and no other.
-pub fn receive_over(id: u128, host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool, may: &dyn Fn() -> bool) -> Result<()> {
-    let line = Line::over(GUID::from_u128(id), host, None, may)?;
-    line.write(&line.writer()?, head("GET", host, path, "").as_bytes())?;
-    let (from, mut part) = (line.reader()?, vec![0; 64 * 1024]);
+pub fn receive_over(id: u128, host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool, may: &dyn Fn() -> bool) -> Tested {
+    let line = Line::over(GUID::from_u128(id), host, None, may).map_err(lost)?;
+    let ask = head("GET", host, path, "");
+    line.writer().and_then(|to| line.write(&to, ask.as_bytes())).map_err(lost)?;
+    let (from, mut part) = (line.reader().map_err(lost)?, vec![0; 64 * 1024]);
     let mut n = begun(&line, &from, &mut part)?;
     while count(n) {
-        n = line.read(&from, &mut part)?.len();
+        n = line.read(&from, &mut part).map_err(broke)?.len();
         if n == 0 {
             break;
         }
@@ -446,23 +502,30 @@ pub fn send_over(
     path: &str,
     bytes: u32,
     count: &mut dyn FnMut(usize) -> bool,
-    arrived: &dyn Fn(u64),
+    arrived: &dyn Fn(u64) -> bool,
     may: &dyn Fn() -> bool,
-) -> Result<()> {
-    let line = Line::over(GUID::from_u128(id), host, Some(WAITS), may)?;
-    let to = line.writer()?;
-    line.write(&to, head("POST", host, path, &format!("Content-Length: {bytes}\r\n")).as_bytes())?;
+) -> Tested {
+    let line = Line::over(GUID::from_u128(id), host, Some(WAITS), may).map_err(lost)?;
+    let to = line.writer().map_err(lost)?;
+    line.write(&to, head("POST", host, path, &format!("Content-Length: {bytes}\r\n")).as_bytes()).map_err(lost)?;
+    let answer = || begun(&line, &line.reader().map_err(broke)?, &mut [0; 8192]);
     let (zeros, mut given) = (vec![0; 64 * 1024], 0);
     while given < bytes {
         let n = (bytes - given).min(zeros.len() as u32);
-        line.write(&to, &zeros[..n as usize])?;
+        if let Err(e) = line.write(&to, &zeros[..n as usize]) {
+            // it may have said why before it hung up
+            return Err(match answer() {
+                Err(Trouble::Busy(wait)) => Trouble::Busy(wait),
+                _ => broke(e),
+            });
+        }
         given += n;
         arrived(given.saturating_sub(WAITS) as u64);
         if !count(n as usize) {
             return Ok(());
         }
     }
-    begun(&line, &line.reader()?, &mut [0; 8192])?;
+    answer()?;
     arrived(bytes as u64);
     Ok(())
 }
@@ -479,11 +542,11 @@ mod tests {
             let from = Instant::now();
             assert_eq!(ask(host, "/").unwrap_err().code(), E_ACCESSDENIED, "{host}");
             let mut none = |_| panic!("{host} got something through");
-            assert_eq!(receive(host, "/", &mut none).unwrap_err().code(), E_ACCESSDENIED);
-            assert_eq!(send(host, "/", 9, &mut none, &|_| ()).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(receive(host, "/", &mut none), Err(Trouble::Stopped));
+            assert_eq!(send(host, "/", 9, &mut none, &|_| true), Err(Trouble::Stopped));
             let never = || -> bool { panic!("the gate comes first") };
-            assert_eq!(receive_over(1, host, "/", &mut none, &never).unwrap_err().code(), E_ACCESSDENIED);
-            assert_eq!(send_over(1, host, "/", 9, &mut none, &|_| (), &never).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(receive_over(1, host, "/", &mut none, &never), Err(Trouble::Stopped));
+            assert_eq!(send_over(1, host, "/", 9, &mut none, &|_| true, &never), Err(Trouble::Stopped));
             assert_eq!(ask_over(GUID::zeroed(), host, "/", &|| panic!("the gate comes first")).unwrap_err().code(), E_ACCESSDENIED);
             assert!(get(host, "/").is_none() && from.elapsed() < Duration::from_millis(50), "{host} was looked up");
         }

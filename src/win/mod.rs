@@ -19,6 +19,7 @@ mod web;
 use crate::model::{SIZES, Section, Settings, part};
 use crate::readings::{Held, Link, Readings, State, Way};
 use crate::settings;
+use crate::speedtest::Waits;
 use crate::ui::canvas::Art;
 use crate::ui::dash;
 use crate::ui::menu::LOOKING;
@@ -271,6 +272,8 @@ struct App {
     /// The About box or the question about the internet speed; one at a time.
     dialog: Option<Panel>,
     held_speed: Held,
+    /// Where Cloudflare allows no more speed tests for now.
+    waits: Waits,
     /// When the last alarm for heat started, while its light still moves.
     alarm: Option<Instant>,
     /// The cities Windows knows by itself, while the menu is open.
@@ -310,6 +313,7 @@ impl App {
             menu: None,
             dialog: None,
             held_speed: Held::default(),
+            waits: Waits::default(),
             alarm: None,
             cities: Vec::new(),
             tray: tray::Tray::new(dash),
@@ -575,6 +579,9 @@ impl App {
         }
         if menu_changes {
             self.draw_menu();
+        }
+        if self.look_at_wait() {
+            self.draw_speed();
         }
         let ready = self.now.net.network.is_some() && self.now.net.state == State::Online && self.settings.has(Section::Net);
         if ready && !self.settings.asked && !covered && self.held.is_none() && self.menu.is_none() && self.dialog.is_none() {

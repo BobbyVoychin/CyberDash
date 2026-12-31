@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.8
+# CyberDash: plan for version 1.6.9
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -63,7 +63,9 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
     - For the main network it measures the connection Windows uses for the internet, so with a VPN on, that of the VPN.
     - **Each real network can have its own speed** (1.6.8): in the menu under Networks, in the part that opens below it. It counts for its percentage and stands in the place of the link speed. A test goes over that adapter and no other, as its public IP does, and only on a click there. While a VPN or a proxy would be gone around, the button is off and says why; one that comes on during a test ends it within a quarter of a second. Virtual networks and VPNs have none.
     - A faster speed that is seen later corrects only that of the main network. Saving a new speed forgets one that was seen.
-    - After several tests in a row Cloudflare refuses for a while (seen on 31 December 2026). Then the panel says to try again later, or to type it.
+    - **After several tests in a row Cloudflare refuses for a while** (31 December 2026, version 1.6.9): "429 Too Many Requests", with the time to wait. The button is then off with the minutes left, for every network with the same way out to the internet, until that time or until the app ends. Without a time it is off for 5 minutes. The time comes from outside: nonsense counts as unknown, and nothing is longer than a day. CyberDash does not try again by itself and does not look for a way around it.
+    - A line that is refused or breaks ends the test, because the others alone look slower than they are. What was measured before counts only when it was 2 seconds or more; otherwise there is no result and the speed known before stays.
+    - **It asks for less** (1.6.9): one small request of 1 MB shows how much is worth asking for, as in Cloudflare's own test, and each way ends after 2.5 seconds when the last three half seconds were within a tenth of each other. A steady line of 50 Mbps uses about 33 MB, 300 Mbps 192 MB, 1000 Mbps 282 MB; an uneven one more, never above 300 MB. Which requests Cloudflare counts is not in its public code or documents.
     - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. Chosen knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
   - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
   - **The main network** (31 December 2026, version 1.6.7) is the one Windows sends the internet traffic through, also a made-up one that carries it, such as a Hyper-V switch. Below a VPN it is the real connection with the cheapest way out. Without any way out: one with internet, then a connected one, Wi-Fi first. Or always one network picked by the user.
@@ -382,10 +384,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7. 11. A speed test that does not flatter, for each network, 1.6.8.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7. 11. A speed test that does not flatter, for each network, 1.6.8. 12. It says when Cloudflare refuses, and uses less, 1.6.9.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.8.
+Not built yet, and nothing here holds up 1.6.9.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.
