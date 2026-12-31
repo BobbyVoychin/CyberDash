@@ -461,6 +461,8 @@ pub struct Settings {
     pub vpns: BTreeMap<u128, String>,
     /// The adapters of this PC that are a VPN. Not saved.
     pub tunnels: BTreeSet<u128>,
+    /// The first start, and nothing chosen yet: until then nothing may go online.
+    pub fresh: bool,
     /// The first start asked for the internet speed, and the user answered or skipped it.
     pub asked: bool,
     /// The tinfoil hat: CyberDash sends nothing over the network.
@@ -491,6 +493,7 @@ impl Default for Settings {
             internet: BTreeMap::new(),
             vpns: BTreeMap::new(),
             tunnels: BTreeSet::new(),
+            fresh: false,
             asked: false,
             hat: false,
             clear: 15,

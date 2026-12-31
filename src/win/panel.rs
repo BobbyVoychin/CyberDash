@@ -275,7 +275,7 @@ impl App {
             return;
         }
         // pressing it is a choice, so from now on the app may go online
-        self.fresh = false;
+        self.settings.fresh = false;
         self.set_gate();
         let test = Test::start(self.dash);
         let Some(p) = &mut self.dialog else { return };
@@ -444,7 +444,7 @@ impl App {
         } else if self.dialog.take().is_some_and(|mut p| p.is_first_question()) {
             // answered or skipped: it never asks by itself again
             self.settings.asked = true;
-            self.fresh = false;
+            self.settings.fresh = false;
             self.set_gate();
             self.save_soon();
         }
@@ -546,7 +546,7 @@ impl App {
             After::Changed => self.changed(),
             After::Redraw => {}
             After::FindTown(name) => {
-                self.fresh = false;
+                self.settings.fresh = false;
                 self.set_gate();
                 let language = weather::language(&name, &system::languages());
                 self.reader.find_town(name, language);
@@ -639,13 +639,14 @@ impl App {
             Action::GetHelp => self.write_mail(false),
             Action::CopyDetails => system::copy(&about::details(&system::windows_name())),
             Action::CheckUpdate if !self.settings.hat => {
-                self.fresh = false;
+                self.settings.fresh = false;
                 self.set_gate();
                 self.show_update(Update::Asking);
                 self.reader.find_update();
             }
+            Action::GetUpdate if self.settings.hat => {}
             Action::GetUpdate if store::package().is_none() => system::open_page(about::RELEASES),
-            Action::GetUpdate if !self.settings.hat => {
+            Action::GetUpdate => {
                 let Some(window) = self.dialog.as_ref().map(|p| p.hwnd) else { return };
                 self.show_update(Update::Installing);
                 self.reader.install_update(window);

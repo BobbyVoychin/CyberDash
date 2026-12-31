@@ -57,6 +57,8 @@ pub struct Menu {
     pub more_graphics: bool,
     pub more_drives: bool,
     pub more_networks: bool,
+    /// Also those that are not connected or made by software.
+    pub quiet_networks: bool,
     pub help: bool,
 }
 
@@ -136,6 +138,7 @@ impl Menu {
             more_graphics: false,
             more_drives: false,
             more_networks: false,
+            quiet_networks: false,
             help: false,
         }
     }
@@ -311,6 +314,10 @@ impl Menu {
             }
             Action::More(Group::Networks) => {
                 self.more_networks = !self.more_networks;
+                return After::Redraw;
+            }
+            Action::More(Group::Quiet) => {
+                self.quiet_networks = !self.quiet_networks;
                 return After::Redraw;
             }
             Action::Help => {
@@ -616,7 +623,8 @@ impl Page<'_, '_> {
     }
 
     /// A line that opens when clicked, with a note and an arrow at the right side.
-    fn opens(&mut self, a: Action, icon: (Icon, Colour), [label, note]: [&str; 2], say: String, (dim, open): (f32, bool), area: Area) {
+    /// A mark such as "Main" stands beside the label, which gives way to it.
+    fn opens(&mut self, a: Action, icon: (Icon, Colour), [label, note, mark]: [&str; 3], say: String, (dim, open): (f32, bool), area: Area) {
         self.add(Widget::new(a, Role::Button, say, area).expanded(open), true);
         let y = area.y - 1.5;
         self.icon(icon.0, X + 5.0, y + 5.5, 20.0, icon.1);
@@ -625,9 +633,14 @@ impl Page<'_, '_> {
             c.text_right(note, right, y + 8.2, 11.5, Regular, DIM.alpha(dim));
             let turn = if open { 90.0 } else { 0.0 };
             c.icon_with(Icon::Chev, right + 6.0, y + 8.5, 14.0, DIM.alpha(dim), Some(2.5), turn);
-            let room = right - c.width(note, Regular, 11.5) - 8.0 - (X + 35.0);
+            let w = if mark.is_empty() { 0.0 } else { c.width(mark, Medium, 10.5) + 12.0 };
+            let room = right - c.width(note, Regular, 11.5) - 8.0 - (X + 35.0) - if w > 0.0 { w + 8.0 } else { 0.0 };
             let label = c.art.fonts.fit(label, Regular, 13.5, room);
-            c.text(&label, X + 35.0, y + 6.7, 13.5, Regular, BRIGHT.alpha(dim));
+            let end = c.text(&label, X + 35.0, y + 6.7, 13.5, Regular, BRIGHT.alpha(dim));
+            if w > 0.0 {
+                c.fill(Area::new(end + 8.0, y + 7.5, w, 16.0), 8.0, GOLD.alpha(0.18 * dim));
+                c.text(mark, end + 14.0, y + 9.2, 10.5, Medium, GOLD.alpha(dim));
+            }
         }
     }
 
@@ -644,8 +657,10 @@ impl Page<'_, '_> {
         // choosing a town is also how the second clock is switched on
         let has_place = s == Section::Second || on && s == Section::Clock;
         let typing = has_place && self.m.placing() == Some(s);
+        let mut whole = false;
         let note = if on {
             let (all, shown) = s.listed().fold((0, 0), |(all, shown), d| (all + 1, shown + self.s.shows(s, d) as usize));
+            whole = shown == all;
             format!("{shown} of {all}")
         } else if network.is_some_and(|n| s.is_extra() && kind.is_empty() && n.state == State::Disconnected) {
             "not connected".into()
@@ -660,11 +675,13 @@ impl Page<'_, '_> {
         } else {
             "hidden".into()
         };
-        let note = if main { format!("main, {note}") } else { note };
+        let heard = if main { format!("main, {note}") } else { note.clone() };
+        // a number only says something when a part is hidden
+        let note = if whole { "" } else { &note };
         let go = Area::new(X, y + 1.5, W - 42.0, 28.0);
-        let say = if kind.is_empty() || label == kind { format!("{label}, {note}") } else { format!("{label}, {kind}, {note}") };
+        let say = if kind.is_empty() || label == kind { format!("{label}, {heard}") } else { format!("{label}, {kind}, {heard}") };
         let dim = if on { 1.0 } else { 0.5 };
-        let shown = if has_place { [if typing { "" } else { &label }, ""] } else { [label.as_str(), &note] };
+        let shown = if has_place { [if typing { "" } else { &label }, "", ""] } else { [label.as_str(), note, if main { "Main" } else { "" }] };
         self.opens(Action::Open(s), (icon, spectrum(s).alpha(dim)), shown, say, (dim, open), go);
         if has_place {
             self.place(s, &label, y, typing, dim);
@@ -692,19 +709,50 @@ impl Page<'_, '_> {
             Group::Graphics => ("Other GPUs", Icon::Gpu, spectrum(list[0]), self.m.more_graphics),
             Group::Drives => ("Other drives", Icon::Drive, spectrum(list[0]), self.m.more_drives),
             Group::Networks => ("Networks", Icon::Networks, spectrum(Section::Net), self.m.more_networks),
+            Group::Quiet => return self.quiet(&list, y),
         };
         let on = list.iter().filter(|s| self.s.has(**s)).count();
         let note = if on == 0 { list.len().to_string() } else { format!("{on} of {} shown", list.len()) };
         let dim = if on > 0 { 1.0 } else { 0.5 };
         let area = Area::new(X, y + 1.5, W, 28.0);
-        self.opens(Action::More(group), (icon, colour.alpha(dim)), [label, &note], format!("{label}, {note}"), (dim, open), area);
+        self.opens(Action::More(group), (icon, colour.alpha(dim)), [label, &note, ""], format!("{label}, {note}"), (dim, open), area);
         y += 31.0;
         if open {
             if group == Group::Networks {
                 y = self.main_network(y);
             }
-            for s in list {
+            let (quiet, usual): (Vec<_>, Vec<_>) = list.into_iter().partition(|s| self.is_quiet(*s));
+            for s in usual {
                 y = self.section(s, y);
+            }
+            y = self.more(Group::Quiet, quiet.iter(), y);
+        }
+        y
+    }
+
+    /// A network that few look for: not on the dashboard, and not connected or made by software.
+    fn is_quiet(&self, s: Section) -> bool {
+        let Section::Adapter(id) = s else { return false };
+        let usual = |n: &readings::Net| n.state != State::Disconnected && (n.link.is_physical() || n.link == readings::Link::Vpn);
+        self.s.section(s).off && self.s.adapter.as_ref().is_none_or(|a| a.0 != id) && !self.now.adapter(s).is_some_and(usual)
+    }
+
+    fn quiet(&mut self, list: &[Section], mut y: f32) -> f32 {
+        let open = self.m.quiet_networks;
+        let label = if open { "Show fewer".into() } else { format!("Show {} more", list.len()) };
+        let area = Area::new(X, y + 1.5, W, 28.0);
+        self.add(
+            Widget::new(Action::More(Group::Quiet), Role::Button, format!("{label}, networks that are not connected or virtual"), area).expanded(open),
+            true,
+        );
+        if let Some(c) = &mut self.c {
+            let end = c.text(&label, X + 35.0, y + 6.7, 13.0, Regular, DIM);
+            c.icon_with(Icon::Chev, end + 4.0, y + 8.5, 13.0, DIM.alpha(1.0), Some(2.5), if open { 270.0 } else { 90.0 });
+        }
+        y += 31.0;
+        if open {
+            for s in list {
+                y = self.section(*s, y);
             }
         }
         y
@@ -1115,7 +1163,7 @@ impl Page<'_, '_> {
         let note = self.c.as_ref().map_or(note.clone(), |c| c.art.fonts.fit(&note, Regular, 11.5, 110.0));
         let area = Area::new(X, y + 1.5, W, 28.0);
         let say = format!("Main network, {note}");
-        self.opens(Action::Adapters, (Icon::Pin, DIM.alpha(1.0)), ["Main network", &note], say, (1.0, open), area);
+        self.opens(Action::Adapters, (Icon::Star, DIM.alpha(1.0)), ["Main network", &note, ""], say, (1.0, open), area);
         let mut y = y + 31.0;
         if !open {
             return y;
@@ -1243,6 +1291,7 @@ mod tests {
             Action::More(Group::Graphics),
             Action::More(Group::Drives),
             Action::More(Group::Networks),
+            Action::More(Group::Quiet),
             Action::Help,
             Action::Theme(Theme::Custom),
         ];
@@ -1298,8 +1347,27 @@ mod tests {
         m.act(&Action::More(Group::Networks), &mut s, &now);
         m.draw(&mut art, &s, &now, 1.0, 5000.0);
         let rows = |m: &Menu| m.widgets.iter().filter(|w| matches!(w.action, Action::Section(s) if s.is_net())).map(|w| w.label.clone()).collect::<Vec<_>>();
-        // Wi-Fi on top, also when the cable is the main one
-        assert_eq!(rows(&m), ["Show Wi-Fi", "Show Ethernet", "Show Tailscale", "Show Office", "Show Bluetooth", "Show VMware VMnet8"]);
+        // what is connected and real stands there at once, the rest behind a line of its own
+        assert_eq!(rows(&m), ["Show Ethernet", "Show Tailscale"]);
+        let more = Action::More(Group::Quiet);
+        assert!(m.find(&more).unwrap().label.starts_with("Show 4 more"));
+        m.act(&more, &mut s, &now);
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
+        assert_eq!(rows(&m), ["Show Ethernet", "Show Tailscale", "Show Wi-Fi", "Show Office", "Show Bluetooth", "Show VMware VMnet8"]);
+        assert!(m.find(&more).unwrap().label.starts_with("Show fewer"));
+        m.act(&more, &mut s, &now);
+        // also what is on the dashboard, connected or not, and Wi-Fi on top when the cable is the main one
+        let mut some = s.clone();
+        some.toggle_section(Section::Adapter(1));
+        some.toggle_section(Section::Adapter(5));
+        m.draw(&mut art, &some, &now, 1.0, 5000.0);
+        assert_eq!(rows(&m), ["Show Wi-Fi", "Show Ethernet", "Show Tailscale", "Show VMware VMnet8"]);
+        some.adapter = Some((4, String::new()));
+        some.toggle_section(Section::Adapter(7));
+        m.draw(&mut art, &some, &now, 1.0, 5000.0);
+        assert!(m.find(&more).is_none() && rows(&m).len() == 6, "no line with nothing behind it");
+        m.quiet_networks = true;
+        m.draw(&mut art, &s, &now, 1.0, 5000.0);
         assert_eq!(m.find(&Action::Open(Section::Net)).unwrap().label, "Ethernet, main, 6 of 9");
         // another one becomes the main one
         m.act(&Action::Adapters, &mut s, &now);

@@ -71,6 +71,8 @@ pub enum Group {
     Graphics,
     Drives,
     Networks,
+    /// Networks few look for: not connected, or made by software.
+    Quiet,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

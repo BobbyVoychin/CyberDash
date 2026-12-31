@@ -566,15 +566,26 @@ fn main() {
     save("extras", &wide, &many, 1.0);
     save("smallest", &wide, &many, 0.8);
 
-    // a cable and a hotspot, each with its own public IP
+    // a cable and Wi-Fi, each with its own public IP
     let mut both = calm.clone();
-    let hotspot = Net { down: Some(0.1), up: Some(0.0), name: Some("Phone hotspot".into()), ..other(2, "Wi-Fi", Link::Wifi, State::Online) };
-    both.adapters = vec![Net { public_ip: Some("198.51.100.7".into()), ..hotspot }];
+    let second = Net { down: Some(0.1), up: Some(0.0), name: Some("Maple 5G".into()), ..other(2, "Wi-Fi", Link::Wifi, State::Online) };
+    both.adapters = vec![Net { public_ip: Some("198.51.100.7".into()), ..second }];
     let mut each = base.clone();
     each.set_mode(Mode::Nightmare, &sections);
     each.toggle_section(Section::Adapter(2));
     each.toggle_detail(Section::Adapter(2), part::FOURTH);
     save("two-networks", &each, &both, 1.0);
+
+    // a VPN that carries the internet traffic shows the address, and the network below it none
+    let mut tunnel = calm.clone();
+    (tunnel.net.public_ip, tunnel.net.ip_of_vpn, tunnel.vpn_in_use) = (None, true, Some(3));
+    let vpn = Net { down: Some(8.4), up: Some(1.1), private_ip: Some("10.64.0.2".into()), ..other(3, "Windscribe", Link::Vpn, State::Online) };
+    tunnel.adapters = vec![Net { public_ip: Some("198.51.100.7".into()), ..vpn }];
+    let mut through = base.clone();
+    through.set_mode(Mode::Nightmare, &sections);
+    through.keep_vpns([(3, "Windscribe")].into_iter());
+    through.toggle_section(Section::Adapter(3));
+    save("vpn", &through, &tunnel, 1.0);
 
     // the internet speed: short, at its longest, and beside a long address
     for (name, speed, ip) in [
@@ -733,6 +744,9 @@ fn main() {
     some.toggle_section(Section::Adapter(2));
     some.toggle_detail(Section::Adapter(2), part::FOURTH);
     picture("menu-networks", &mut m, &some, &two, 2000.0);
+    m.quiet_networks = true;
+    picture("menu-all-networks", &mut m, &some, &two, 2000.0);
+    m.quiet_networks = false;
     m.adapters = true;
     m.open = None;
     some.use_adapter(Some(2), &two);

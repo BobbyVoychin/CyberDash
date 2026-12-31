@@ -4,9 +4,10 @@
 //! Everything that goes online: one small question to a web service, or the traffic of the speed
 //! test. Always over HTTPS, through Windows' own web functions.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 use windows::Networking::Connectivity::{NetworkAdapter, NetworkInformation};
 use windows::Networking::HostName;
@@ -47,7 +48,7 @@ pub fn is_open() -> bool {
     ALLOWED.load(SeqCst)
 }
 
-/// Asked before every step, so a request under way ends at the next one.
+/// Asked before every step and while waiting for it, so a request under way ends at once.
 fn gate() -> Result<()> {
     if is_open() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) }
 }
@@ -57,59 +58,133 @@ pub fn get(host: &str, path: &str) -> Option<String> {
     ask(host, path).ok()
 }
 
-/// One question under way. The parts are let go in this order.
+/// How long Windows may take to let go of a request that was given up.
+const LET_GO: Duration = Duration::from_secs(5);
+
+/// One question under way. Windows works on it by itself and says when a step is done, so the
+/// wait for it can end at any moment, also while Windows still looks for the other side.
 struct Question {
-    request: Handle,
+    request: Option<Handle>,
     _server: Handle,
     _session: Handle,
+    /// Where Windows says that a step is done, as the number it passes on to `heard`.
+    tell: usize,
+    done: Receiver<Result<usize>>,
+    /// What Windows reads into and writes from.
+    part: Vec<u8>,
+    until: Instant,
+    may: fn() -> Result<()>,
+}
+
+const HEARD: u32 = WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING
+    | WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE
+    | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE
+    | WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE
+    | WINHTTP_CALLBACK_STATUS_READ_COMPLETE
+    | WINHTTP_CALLBACK_STATUS_REQUEST_ERROR;
+
+/// Windows says here how a step went. `to` is where to pass it on, and is let go with the request.
+unsafe extern "system" fn heard(_: *mut c_void, to: usize, what: u32, info: *mut c_void, size: u32) {
+    if to == 0 {
+        return; // not about a request
+    }
+    let to = to as *mut Sender<Result<usize>>;
+    unsafe {
+        let step = match what {
+            // the last word about it
+            WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING => return drop(Box::from_raw(to)),
+            WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE | WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE | WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE => Ok(0),
+            WINHTTP_CALLBACK_STATUS_READ_COMPLETE => Ok(size as usize),
+            WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
+                let error = (info as *const WINHTTP_ASYNC_RESULT).as_ref().map_or(0, |e| e.dwError);
+                Err(Error::from_hresult(windows::Win32::Foundation::WIN32_ERROR(error).to_hresult()))
+            }
+            _ => return,
+        };
+        _ = (*to).send(step);
+    }
+}
+
+impl Drop for Question {
+    /// Ends what is under way. Until Windows has let go, it may still write into `part`.
+    fn drop(&mut self) {
+        drop(self.request.take());
+        let until = Instant::now() + LET_GO;
+        loop {
+            match self.done.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => return std::mem::forget(std::mem::take(&mut self.part)),
+            }
+        }
+    }
 }
 
 impl Question {
-    fn new(verb: PCWSTR, host: &str, path: &str) -> Result<Self> {
-        gate()?;
+    fn new(verb: PCWSTR, host: &str, path: &str, room: usize) -> Result<Self> {
+        Self::to(verb, host, INTERNET_DEFAULT_HTTPS_PORT, path, room, gate)
+    }
+
+    fn to(verb: PCWSTR, host: &str, port: u16, path: &str, room: usize, may: fn() -> Result<()>) -> Result<Self> {
+        may()?;
         unsafe {
-            let session = Handle::new(WinHttpOpen(w!("CyberDash"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+            let session = Handle::new(WinHttpOpen(w!("CyberDash"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, WINHTTP_FLAG_ASYNC))?;
+            if WinHttpSetStatusCallback(session.0, Some(heard), HEARD, 0).is_some_and(|f| f as usize == usize::MAX) {
+                return Err(Error::from_thread());
+            }
             WinHttpSetTimeouts(session.0, 10_000, 10_000, 10_000, 10_000)?;
-            let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), INTERNET_DEFAULT_HTTPS_PORT, 0))?;
+            let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
             let request = Handle::new(WinHttpOpenRequest(server.0, verb, &HSTRING::from(path), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
             // no cookies, no sign-in and no way to be sent somewhere else; and the connection ends
             // with the answer, or Windows keeps it open for another minute
             let off = (WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_KEEP_ALIVE).to_ne_bytes();
             WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off))?;
-            Ok(Question { request, _server: server, _session: session })
+            let (tell, done) = channel();
+            let tell = Box::into_raw(Box::new(tell)) as usize;
+            if let Err(e) = WinHttpSetOption(Some(request.0), WINHTTP_OPTION_CONTEXT_VALUE, Some(&tell.to_ne_bytes())) {
+                drop(Box::from_raw(tell as *mut Sender<Result<usize>>));
+                return Err(e);
+            }
+            // from here on the request holds `tell`
+            let until = Instant::now() + LONGEST;
+            Ok(Question { request: Some(request), _server: server, _session: session, tell, done, part: vec![0; room], until, may })
         }
+    }
+
+    /// Starts one step and waits until it is done.
+    fn step(&mut self, start: impl FnOnce(*mut c_void, &mut [u8]) -> Result<()>) -> Result<usize> {
+        (self.may)()?;
+        start(self.request.as_ref().map_or(std::ptr::null_mut(), |r| r.0), &mut self.part)?;
+        wait(&self.done, self.until, &self.may)
     }
 
     /// `body` is how much will be written after this.
-    fn send(&self, body: u32) -> Result<()> {
-        gate()?;
-        unsafe { WinHttpSendRequest(self.request.0, None, None, 0, body, 0) }
+    fn send(&mut self, body: u32) -> Result<()> {
+        let tell = self.tell;
+        self.step(|r, _| unsafe { WinHttpSendRequest(r, None, None, 0, body, tell) })?;
+        Ok(())
     }
 
     /// Waits for the start of the answer. Anything but "200, here it is" is refused.
-    fn answered(&self) -> Result<()> {
-        gate()?;
+    fn answered(&mut self) -> Result<()> {
+        self.step(|r, _| unsafe { WinHttpReceiveResponse(r, std::ptr::null_mut()) })?;
         let (mut status, mut size) = (0u32, 4);
-        unsafe {
-            WinHttpReceiveResponse(self.request.0, std::ptr::null_mut())?;
-            let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-            WinHttpQueryHeaders(self.request.0, what, PCWSTR::null(), Some(&mut status as *mut _ as _), &mut size, std::ptr::null_mut())?;
-        }
+        let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+        let request = self.request.as_ref().ok_or_else(refused)?;
+        unsafe { WinHttpQueryHeaders(request.0, what, PCWSTR::null(), Some(&mut status as *mut _ as _), &mut size, std::ptr::null_mut())? };
         if status == 200 { Ok(()) } else { Err(refused()) }
     }
 
     /// The next part of the answer; nothing when it is over.
-    fn read(&self, part: &mut [u8]) -> Result<usize> {
-        gate()?;
-        let mut n = 0;
-        unsafe { WinHttpReadData(self.request.0, part.as_mut_ptr() as _, part.len() as u32, &mut n)? };
-        Ok(n as usize)
+    fn read(&mut self) -> Result<&[u8]> {
+        let n = self.step(|r, part| unsafe { WinHttpReadData(r, part.as_mut_ptr() as _, part.len() as u32, std::ptr::null_mut()) })?;
+        Ok(&self.part[..n.min(self.part.len())])
     }
 
-    fn write(&self, part: &[u8]) -> Result<()> {
-        gate()?;
-        let mut n = 0;
-        unsafe { WinHttpWriteData(self.request.0, Some(part.as_ptr() as _), part.len() as u32, &mut n) }
+    /// Sends the first `n` bytes of `part`.
+    fn write(&mut self, n: usize) -> Result<()> {
+        self.step(|r, part| unsafe { WinHttpWriteData(r, Some(part[..n].as_ptr() as _), n as u32, std::ptr::null_mut()) })?;
+        Ok(())
     }
 }
 
@@ -118,19 +193,17 @@ fn refused() -> Error {
 }
 
 fn ask(host: &str, path: &str) -> Result<String> {
-    let start = Instant::now();
-    let question = Question::new(w!("GET"), host, path)?;
+    let mut question = Question::new(w!("GET"), host, path, 8192)?;
     question.send(0)?;
     question.answered()?;
     let mut all = Vec::new();
-    let mut part = [0u8; 8192];
     loop {
-        let n = question.read(&mut part)?;
-        if n == 0 {
+        let part = question.read()?;
+        if part.is_empty() {
             return String::from_utf8(all).map_err(|_| refused());
         }
-        all.extend_from_slice(&part[..n]);
-        if all.len() > MOST || start.elapsed() > LONGEST {
+        all.extend_from_slice(part);
+        if all.len() > MOST {
             return Err(refused());
         }
     }
@@ -147,14 +220,15 @@ impl Drop for Line {
     }
 }
 
-/// Waits for Windows, but no longer than that, and not after the gate has closed.
-fn wait<T>(answer: &Receiver<Result<T>>, until: Instant) -> Result<T> {
+/// Waits for Windows, but no longer than that, and only while it may.
+fn wait<T>(answer: &Receiver<Result<T>>, until: Instant, may: &dyn Fn() -> Result<()>) -> Result<T> {
     loop {
-        gate()?;
+        may()?;
         match answer.recv_timeout(Duration::from_millis(50)) {
-            Ok(v) => return v,
+            // an answer in small drops does not go on for ever either
+            Ok(v) if Instant::now() < until => return v,
             Err(RecvTimeoutError::Timeout) if Instant::now() < until => {}
-            Err(_) => return Err(refused()),
+            _ => return Err(refused()),
         }
     }
 }
@@ -173,6 +247,15 @@ pub fn get_over(id: u128, host: &str, path: &str, may: impl Fn() -> bool) -> Opt
 
 fn ask_over(id: GUID, host: &str, path: &str, may: &dyn Fn() -> bool) -> Result<String> {
     let may = || gate().and_then(|_| if may() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) });
+    // the gate all the time, and the longer look at the network a few times a second
+    let looked = Cell::new(Instant::now());
+    let still = || {
+        if looked.get().elapsed() < Duration::from_millis(250) {
+            return gate();
+        }
+        looked.set(Instant::now());
+        may()
+    };
     may()?;
     let until = Instant::now() + LONGEST;
     let over = adapter(id).ok_or_else(refused)?;
@@ -180,7 +263,7 @@ fn ask_over(id: GUID, host: &str, path: &str, may: &dyn Fn() -> bool) -> Result<
     let name = HostName::CreateHostName(&HSTRING::from(host))?;
     let (tell, done) = channel();
     line.0.ConnectWithProtectionLevelAndAdapterAsync(&name, h!("443"), SocketProtectionLevel::Tls12, &over)?.when(move |r| _ = tell.send(r))?;
-    wait(&done, until)?;
+    wait(&done, until, &still)?;
     // Windows promises to try this adapter, so it is checked before anything is asked
     if line.0.Information()?.LocalAddress()?.IPInformation()?.NetworkAdapter()?.NetworkAdapterId()? != id {
         return Err(refused());
@@ -190,14 +273,14 @@ fn ask_over(id: GUID, host: &str, path: &str, may: &dyn Fn() -> bool) -> Result<
     to.WriteBytes(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CyberDash\r\nConnection: close\r\n\r\n").as_bytes())?;
     let (tell, done) = channel();
     to.StoreAsync()?.when(move |r| _ = tell.send(r))?;
-    wait(&done, until)?;
+    wait(&done, until, &still)?;
     let from = DataReader::CreateDataReader(&line.0.InputStream()?)?;
     from.SetInputStreamOptions(InputStreamOptions::Partial)?;
     let mut all = Vec::new();
     loop {
         let (tell, done) = channel();
         from.LoadAsync(8192)?.when(move |r| _ = tell.send(r))?;
-        let n = wait(&done, until)? as usize;
+        let n = wait(&done, until, &still)? as usize;
         if n == 0 {
             break;
         }
@@ -223,12 +306,11 @@ fn body(answer: &str) -> Option<&str> {
 /// For the speed test only: takes an answer and throws it away. `count` hears how much came and
 /// says whether to go on.
 pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
-    let question = Question::new(w!("GET"), host, path)?;
+    let mut question = Question::new(w!("GET"), host, path, 64 * 1024)?;
     question.send(0)?;
     question.answered()?;
-    let mut part = vec![0u8; 64 * 1024];
     loop {
-        let n = question.read(&mut part)?;
+        let n = question.read()?.len();
         if n == 0 || !count(n) {
             return Ok(());
         }
@@ -237,13 +319,12 @@ pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> 
 
 /// For the speed test only: sends that many zeros.
 pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
-    let question = Question::new(w!("POST"), host, path)?;
+    let mut question = Question::new(w!("POST"), host, path, 64 * 1024)?;
     question.send(bytes)?;
-    let part = vec![0u8; 64 * 1024];
     let mut left = bytes as usize;
     while left > 0 {
-        let n = left.min(part.len());
-        question.write(&part[..n])?;
+        let n = left.min(64 * 1024);
+        question.write(n)?;
         left -= n;
         if !count(n) {
             return Ok(());
@@ -269,6 +350,34 @@ mod tests {
             assert_eq!(ask_over(GUID::zeroed(), host, "/", &|| panic!("the gate comes first")).unwrap_err().code(), E_ACCESSDENIED);
             assert!(get(host, "/").is_none() && from.elapsed() < Duration::from_millis(50), "{host} was looked up");
         }
+    }
+
+    /// The other side takes the call and then says nothing: the hat must not have to wait for it.
+    #[test]
+    fn a_gate_that_closes_ends_what_is_under_way() {
+        static OPEN: AtomicBool = AtomicBool::new(true);
+        let may = || if OPEN.load(SeqCst) { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) };
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let taken = std::thread::spawn(move || {
+            use std::io::Read;
+            let (mut line, _) = silent.accept().unwrap();
+            // it is under way: the first words of a secure connection are here
+            let heard = line.read(&mut [0; 999]).unwrap();
+            OPEN.store(false, SeqCst);
+            let closed = Instant::now();
+            line.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            // what comes after that is only the end
+            let rest = line.read(&mut [0; 999]).unwrap_or(0);
+            (heard, closed, rest)
+        });
+        let mut question = Question::to(w!("GET"), "127.0.0.1", port, "/", 99, may).unwrap();
+        assert_eq!(question.send(0).unwrap_err().code(), E_ACCESSDENIED);
+        drop(question);
+        let ended = Instant::now();
+        let (heard, closed, rest) = taken.join().unwrap();
+        assert!(heard > 0 && rest == 0, "{heard} {rest}");
+        assert!(ended - closed < Duration::from_secs(1), "{:?}", ended - closed);
     }
 
     #[test]

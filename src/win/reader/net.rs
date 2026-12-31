@@ -11,18 +11,25 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Instant;
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::NetworkManagement::Ndis::*;
 use windows::Win32::Networking::NetworkListManager::*;
+use windows::Win32::Networking::WinHttp::{
+    WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_CURRENT_USER_IE_PROXY_CONFIG, WINHTTP_PROXY_INFO, WinHttpGetDefaultProxyConfiguration,
+    WinHttpGetIEProxyConfigForCurrentUser,
+};
 use windows::Win32::Networking::WinSock::*;
 use windows::Win32::System::Com::*;
-use windows::core::{GUID, Interface};
+use windows::core::{GUID, Interface, PWSTR};
 
 /// Windows tells when an adapter or an address changes, so this look is only for safety. Seconds.
 const LOOK_EVERY: u32 = 120;
 /// Seconds between two questions about which adapters reach the internet.
 const ASK_EVERY: u32 = 15;
+/// Seconds in which it is asked each second after a change, as Windows takes a moment to know the
+/// new network.
+const ASK_AGAIN: u32 = 6;
 /// Seconds Windows has to keep its way before one of two equally good networks takes over.
 const STEADY: u32 = 10;
 
@@ -80,6 +87,12 @@ pub struct Net {
     routes: Routes,
     /// The addresses in use, and since how many looks the way is the same.
     used: [Option<String>; 2],
+    /// The number of the network in use, the last one that was known.
+    network: Option<u128>,
+    /// What Windows sends web requests through instead of asking itself. Empty without one.
+    proxy: String,
+    /// Looks left in which Windows is asked about the networks each time.
+    again: u32,
     steady: u32,
     /// The one that was in use last.
     main: u128,
@@ -148,9 +161,46 @@ impl Routes {
     }
 }
 
+/// The proxies in the settings of Windows: a script, one of the user and one of the whole PC. Some
+/// programs that hide a PC set one and leave the routes alone. Empty without any. One that the
+/// network itself hands out is not in there.
+fn proxy() -> String {
+    let take = |text: PWSTR| {
+        if text.is_null() {
+            return String::new();
+        }
+        let read = String::from_utf16_lossy(unsafe { text.as_wide() });
+        _ = unsafe { GlobalFree(Some(HGLOBAL(text.0 as _))) };
+        read.trim().to_string()
+    };
+    let (mut user, mut machine) = (WINHTTP_CURRENT_USER_IE_PROXY_CONFIG::default(), WINHTTP_PROXY_INFO::default());
+    let mut all = Vec::new();
+    if unsafe { WinHttpGetIEProxyConfigForCurrentUser(&mut user) }.is_ok() {
+        all.extend([take(user.lpszAutoConfigUrl), take(user.lpszProxy)]);
+        take(user.lpszProxyBypass);
+    }
+    if unsafe { WinHttpGetDefaultProxyConfiguration(&mut machine) }.is_ok() {
+        let name = take(machine.lpszProxy);
+        take(machine.lpszProxyBypass);
+        all.extend((machine.dwAccessType == WINHTTP_ACCESS_TYPE_NAMED_PROXY).then_some(name));
+    }
+    all.retain(|t| !t.is_empty());
+    all.join("\n")
+}
+
+/// Windows' own web requests know no SOCKS and go around such a proxy, while a browser uses it.
+/// Each line is a setting of its own, and one is enough: it is not certain which Windows takes.
+fn only_socks(proxy: &str) -> bool {
+    proxy.to_lowercase().lines().any(|setting| {
+        let each = || setting.split([';', ' ']).filter(|p| !p.is_empty());
+        let usable = |p: &str| !p.contains("socks") && (!p.contains('=') || p.starts_with("https="));
+        each().any(|p| p.contains("socks")) && !each().any(usable)
+    })
+}
+
 /// Asked right before something goes out over one adapter, and before its answer is shown.
 pub fn is_hidden() -> bool {
-    Routes::now().are_hidden(&look())
+    !proxy().is_empty() || Routes::now().are_hidden(&look())
 }
 
 /// What the way to the internet over this adapter costs; nothing when it has none.
@@ -211,7 +261,8 @@ fn kind(what: u32, real: bool, bluetooth: bool, driver: &str) -> Option<Link> {
         243 | 244 => Some(Link::Mobile),
         // made by software: WireGuard, OpenVPN, dial-up and other tunnels
         23 | 53 => Some(Link::Vpn),
-        _ if known == Some(Link::Phone) => known,
+        // some VPNs say that there is hardware behind them
+        _ if matches!(known, Some(Link::Phone | Link::Vpn)) => known,
         _ if real => Some(Link::Ethernet),
         _ if bluetooth => Some(Link::Bluetooth),
         _ => known.or(Some(Link::Virtual)),
@@ -352,6 +403,12 @@ fn in_use(all: &[Adapter], route: Option<u32>, before: u128, steady: bool) -> Op
     all.iter().find(same).filter(|_| !steady).or(Some(best))
 }
 
+/// Whether this is another network than the last one that was known. Windows needs a moment to
+/// find out which one it is, and that alone is no change.
+fn another(last: &mut Option<u128>, now: Option<u128>) -> bool {
+    now.is_some_and(|n| last.replace(n).is_some_and(|l| l != n))
+}
+
 /// How the public IP of a network can be asked for.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Road {
@@ -363,11 +420,12 @@ pub enum Road {
 }
 
 /// `below` is for the main network when a VPN on top of it has no place of its own for its address.
-fn road(all: &[Adapter], routes: Routes, id: u128, below: bool, changes: u32) -> Road {
+fn road(all: &[Adapter], routes: Routes, proxy: &str, id: u128, below: bool, changes: u32) -> Road {
     let Some(a) = all.iter().find(|a| a.id == id) else { return Road::Closed };
     match routes.carrier(all) {
+        _ if only_socks(proxy) => Road::Closed,
         Some(c) if c.id == id || below && c.link == Link::Vpn && a.link != Link::Vpn => Road::Usual(changes.to_string()),
-        _ if routes.are_hidden(all) || !a.link.is_physical() || a.cost.is_none() => Road::Closed,
+        _ if !proxy.is_empty() || routes.are_hidden(all) || !a.link.is_physical() || a.cost.is_none() => Road::Closed,
         _ => Road::Own(format!("{:?} {:?}", a.network, a.ip)),
     }
 }
@@ -393,7 +451,12 @@ impl Net {
         if vpn.is_none() {
             CAME_OR_WENT.store(false, Relaxed);
         }
-        if moved || sign || address != self.used {
+        let proxy = proxy();
+        // the next network may give this PC the very same address
+        let network = used.and_then(|a| Some(a.network.as_ref()?.0));
+        let other = another(&mut self.network, network);
+        if moved || sign || other || address != self.used || proxy != self.proxy {
+            self.proxy = proxy;
             self.sign = Some(self.tick);
             (self.used, self.changes) = (address, self.changes.wrapping_add(1));
         }
@@ -438,7 +501,7 @@ impl Net {
     /// internet shows what websites see, also when that is a VPN, and nothing goes out beside a VPN.
     /// The main network shows the address of a VPN on top of it when that has no place of its own.
     pub fn road(&self, n: &readings::Net, below: bool) -> Road {
-        if n.state == State::Online { road(&self.adapters, self.routes, n.id, below, self.changes) } else { Road::Closed }
+        if n.state == State::Online { road(&self.adapters, self.routes, &self.proxy, n.id, below, self.changes) } else { Road::Closed }
     }
 
     /// Asked once an answer is there: whether Windows still goes the way it went before.
@@ -464,6 +527,10 @@ impl Net {
         let mut ask = shown && self.tick.is_multiple_of(ASK_EVERY);
         if CHANGED.swap(false, Relaxed) || moved || self.tick.is_multiple_of(LOOK_EVERY) {
             self.look();
+            self.again = ASK_AGAIN;
+        }
+        if self.again > 0 {
+            self.again -= 1;
             ask = true;
         }
         if let Some(list) = &self.list {
@@ -604,7 +671,7 @@ mod tests {
         let cable = costs(25, one(2, Link::Ethernet, true, true));
         let vpn = |link| costs(5, one(3, link, true, true));
         let all = [wifi, cable, one(4, Link::Machine, true, false), one(5, Link::Bridge, true, false), one(6, Link::Bluetooth, true, false)];
-        let go = |all: &[Adapter], v4: u32, v6: Option<u32>, id: u128, main: bool| match road(all, over(v4, v6), id, main, 7) {
+        let go = |all: &[Adapter], v4: u32, v6: Option<u32>, id: u128, main: bool| match road(all, over(v4, v6), "", id, main, 7) {
             Road::Closed => "nothing",
             Road::Usual(_) => "usual",
             Road::Own(_) => "own",
@@ -612,6 +679,24 @@ mod tests {
         assert_eq!((go(&all, 2, None, 2, true), go(&all, 2, None, 1, false)), ("usual", "own"));
         // fixed to the Wi-Fi while the cable is in use: never the address of the cable
         assert_eq!((go(&all, 2, None, 1, true), go(&all, 2, None, 2, false)), ("own", "usual"));
+        // a proxy may hide this PC too, and going over one adapter would go around it
+        let behind = [(1, false), (2, false), (2, true)].map(|(id, main)| road(&all, over(2, None), "10.0.0.1:8080", id, main, 7));
+        assert_eq!(behind, [Road::Closed, Road::Usual("7".into()), Road::Usual("7".into())]);
+        // the usual way would go around this one as well
+        assert_eq!([1, 2].map(|id| road(&all, over(2, None), "socks=127.0.0.1:1080", id, true, 7)), [Road::Closed, Road::Closed]);
+        for (text, only) in [
+            ("", false),
+            ("a:1", false),
+            ("http=a:1;https=a:1;socks=b:2", false),
+            ("http=a:1;socks=b:2", true),
+            ("SOCKS=b:2", true),
+            ("socks5://b:2", true),
+            ("https://x/a.pac\nsocks=b:2", true),
+            ("socks=b:2\na:1", true),
+            ("a:1\nhttps=c:3;socks=b:2", false),
+        ] {
+            assert_eq!(only_socks(text), only, "{text}");
+        }
         // made-up ones have none, and neither has one without a way to the internet
         assert_eq!([4, 5, 6, 8].map(|id| go(&all, 2, None, id, false)), ["nothing"; 4]);
         assert_eq!(go(&all, 2, None, 4, true), "nothing", "a virtual one that was chosen shows no address of another");
@@ -642,8 +727,8 @@ mod tests {
         let vpn = |id| costs(5, one(id, Link::Vpn, true, true));
         // Windscribe and Tailscale
         let all = [wifi, vpn(3), vpn(4)];
-        let is = |routes: Routes, id: u128, below: bool| matches!(road(&all, routes, id, below, 0), Road::Usual(_));
-        let closed = |routes: Routes| [1, 3, 4].map(|id| road(&all, routes, id, true, 0)) == [Road::Closed, Road::Closed, Road::Closed];
+        let is = |routes: Routes, id: u128, below: bool| matches!(road(&all, routes, "", id, below, 0), Road::Usual(_));
+        let closed = |routes: Routes| [1, 3, 4].map(|id| road(&all, routes, "", id, true, 0)) == [Road::Closed, Road::Closed, Road::Closed];
         // both on, everything over the first
         let full = over(3, None);
         assert!(is(full, 3, false) && !is(full, 4, false) && !is(full, 4, true), "a VPN never has that of another");
@@ -668,7 +753,7 @@ mod tests {
         let high = |a: &&&str| a.parse::<std::net::Ipv4Addr>().unwrap().octets()[0] >= 128;
         assert_eq!(FAR.iter().filter(high).count(), 2);
         // a VPN that went away between two looks
-        assert!(over(1, None) != full && matches!(road(&all[..1], full, 1, true, 0), Road::Closed));
+        assert!(over(1, None) != full && matches!(road(&all[..1], full, "", 1, true, 0), Road::Closed));
     }
 
     #[test]
@@ -700,6 +785,14 @@ mod tests {
     }
 
     #[test]
+    fn another_network_with_the_same_address_counts() {
+        let mut last = None;
+        // found out, unknown for a moment, the same one again, another one
+        let all = [None, Some(1), None, Some(1), None, Some(2), Some(2)].map(|n| another(&mut last, n));
+        assert_eq!(all, [false, false, false, false, false, true, false]);
+    }
+
+    #[test]
     fn kinds_come_from_windows() {
         assert_eq!(kind(6, true, false, "Realtek PCIe GbE Family Controller"), Some(Link::Ethernet));
         assert_eq!(kind(6, false, false, "Something new"), Some(Link::Virtual), "not known for sure");
@@ -719,6 +812,9 @@ mod tests {
             (Link::Vpn, "Cisco AnyConnect Virtual Miniport Adapter for Windows x64"),
         ] {
             assert_eq!(kind(6, false, false, driver), Some(link), "{driver}");
+            if link == Link::Vpn {
+                assert_eq!(kind(6, true, false, driver), Some(link), "{driver} that says it is hardware");
+            }
         }
         for real in [false, true] {
             assert_eq!(kind(6, real, false, "Apple Mobile Device Ethernet"), Some(Link::Phone));

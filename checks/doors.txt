@@ -1,0 +1,618 @@
+# Every way in and out of CyberDash and its helper that was looked at and approved: what the built
+# programs ask of Windows ("calls"), names of files, places and hosts in them ("holds") and in the
+# code ("text"), libraries, rights, and how much unsafe code each file has.
+# checks\after-change.ps1 compares it with what is built. A line is added by hand, after a look at what
+# it is for, and the commit that adds it says why.
+calls cyberdash-helper.exe: advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorW
+calls cyberdash-helper.exe: advapi32.dll RegisterServiceCtrlHandlerExW
+calls cyberdash-helper.exe: advapi32.dll SetServiceStatus
+calls cyberdash-helper.exe: advapi32.dll StartServiceCtrlDispatcherW
+calls cyberdash-helper.exe: api-ms-win-core-synch-l1-2-0.dll WaitOnAddress
+calls cyberdash-helper.exe: api-ms-win-core-synch-l1-2-0.dll WakeByAddressAll
+calls cyberdash-helper.exe: api-ms-win-core-synch-l1-2-0.dll WakeByAddressSingle
+calls cyberdash-helper.exe: kernel32.dll AddVectoredExceptionHandler
+calls cyberdash-helper.exe: kernel32.dll CloseHandle
+calls cyberdash-helper.exe: kernel32.dll CompareStringW
+calls cyberdash-helper.exe: kernel32.dll CreateEventW
+calls cyberdash-helper.exe: kernel32.dll CreateFileMappingW
+calls cyberdash-helper.exe: kernel32.dll CreateFileW
+calls cyberdash-helper.exe: kernel32.dll CreateMutexA
+calls cyberdash-helper.exe: kernel32.dll CreateMutexW
+calls cyberdash-helper.exe: kernel32.dll DeleteCriticalSection
+calls cyberdash-helper.exe: kernel32.dll DeviceIoControl
+calls cyberdash-helper.exe: kernel32.dll EncodePointer
+calls cyberdash-helper.exe: kernel32.dll EnterCriticalSection
+calls cyberdash-helper.exe: kernel32.dll ExitProcess
+calls cyberdash-helper.exe: kernel32.dll FindClose
+calls cyberdash-helper.exe: kernel32.dll FindFirstFileExW
+calls cyberdash-helper.exe: kernel32.dll FindNextFileW
+calls cyberdash-helper.exe: kernel32.dll FlsAlloc
+calls cyberdash-helper.exe: kernel32.dll FlsFree
+calls cyberdash-helper.exe: kernel32.dll FlsGetValue
+calls cyberdash-helper.exe: kernel32.dll FlsSetValue
+calls cyberdash-helper.exe: kernel32.dll FlushFileBuffers
+calls cyberdash-helper.exe: kernel32.dll FormatMessageW
+calls cyberdash-helper.exe: kernel32.dll FreeEnvironmentStringsW
+calls cyberdash-helper.exe: kernel32.dll FreeLibrary
+calls cyberdash-helper.exe: kernel32.dll GetACP
+calls cyberdash-helper.exe: kernel32.dll GetCPInfo
+calls cyberdash-helper.exe: kernel32.dll GetCommandLineA
+calls cyberdash-helper.exe: kernel32.dll GetCommandLineW
+calls cyberdash-helper.exe: kernel32.dll GetConsoleMode
+calls cyberdash-helper.exe: kernel32.dll GetConsoleOutputCP
+calls cyberdash-helper.exe: kernel32.dll GetCurrentDirectoryW
+calls cyberdash-helper.exe: kernel32.dll GetCurrentProcess
+calls cyberdash-helper.exe: kernel32.dll GetCurrentProcessId
+calls cyberdash-helper.exe: kernel32.dll GetCurrentThread
+calls cyberdash-helper.exe: kernel32.dll GetCurrentThreadId
+calls cyberdash-helper.exe: kernel32.dll GetEnvironmentStringsW
+calls cyberdash-helper.exe: kernel32.dll GetEnvironmentVariableW
+calls cyberdash-helper.exe: kernel32.dll GetFileInformationByHandle
+calls cyberdash-helper.exe: kernel32.dll GetFileInformationByHandleEx
+calls cyberdash-helper.exe: kernel32.dll GetFileType
+calls cyberdash-helper.exe: kernel32.dll GetFullPathNameW
+calls cyberdash-helper.exe: kernel32.dll GetLastError
+calls cyberdash-helper.exe: kernel32.dll GetModuleFileNameW
+calls cyberdash-helper.exe: kernel32.dll GetModuleHandleA
+calls cyberdash-helper.exe: kernel32.dll GetModuleHandleExW
+calls cyberdash-helper.exe: kernel32.dll GetModuleHandleW
+calls cyberdash-helper.exe: kernel32.dll GetOEMCP
+calls cyberdash-helper.exe: kernel32.dll GetProcAddress
+calls cyberdash-helper.exe: kernel32.dll GetProcessHeap
+calls cyberdash-helper.exe: kernel32.dll GetStartupInfoW
+calls cyberdash-helper.exe: kernel32.dll GetStdHandle
+calls cyberdash-helper.exe: kernel32.dll GetStringTypeW
+calls cyberdash-helper.exe: kernel32.dll GetSystemTimeAsFileTime
+calls cyberdash-helper.exe: kernel32.dll GetTickCount64
+calls cyberdash-helper.exe: kernel32.dll HeapAlloc
+calls cyberdash-helper.exe: kernel32.dll HeapFree
+calls cyberdash-helper.exe: kernel32.dll HeapReAlloc
+calls cyberdash-helper.exe: kernel32.dll HeapSize
+calls cyberdash-helper.exe: kernel32.dll InitializeCriticalSectionEx
+calls cyberdash-helper.exe: kernel32.dll InitializeSListHead
+calls cyberdash-helper.exe: kernel32.dll IsDebuggerPresent
+calls cyberdash-helper.exe: kernel32.dll IsProcessorFeaturePresent
+calls cyberdash-helper.exe: kernel32.dll IsValidCodePage
+calls cyberdash-helper.exe: kernel32.dll LCMapStringW
+calls cyberdash-helper.exe: kernel32.dll LeaveCriticalSection
+calls cyberdash-helper.exe: kernel32.dll LoadLibraryA
+calls cyberdash-helper.exe: kernel32.dll LoadLibraryExW
+calls cyberdash-helper.exe: kernel32.dll MapViewOfFile
+calls cyberdash-helper.exe: kernel32.dll MultiByteToWideChar
+calls cyberdash-helper.exe: kernel32.dll QueryPerformanceCounter
+calls cyberdash-helper.exe: kernel32.dll QueryPerformanceFrequency
+calls cyberdash-helper.exe: kernel32.dll RaiseException
+calls cyberdash-helper.exe: kernel32.dll ReleaseMutex
+calls cyberdash-helper.exe: kernel32.dll RtlCaptureContext
+calls cyberdash-helper.exe: kernel32.dll RtlLookupFunctionEntry
+calls cyberdash-helper.exe: kernel32.dll RtlPcToFileHeader
+calls cyberdash-helper.exe: kernel32.dll RtlUnwindEx
+calls cyberdash-helper.exe: kernel32.dll RtlVirtualUnwind
+calls cyberdash-helper.exe: kernel32.dll SetDefaultDllDirectories
+calls cyberdash-helper.exe: kernel32.dll SetEnvironmentVariableW
+calls cyberdash-helper.exe: kernel32.dll SetEvent
+calls cyberdash-helper.exe: kernel32.dll SetFilePointerEx
+calls cyberdash-helper.exe: kernel32.dll SetLastError
+calls cyberdash-helper.exe: kernel32.dll SetStdHandle
+calls cyberdash-helper.exe: kernel32.dll SetThreadStackGuarantee
+calls cyberdash-helper.exe: kernel32.dll SetUnhandledExceptionFilter
+calls cyberdash-helper.exe: kernel32.dll TerminateProcess
+calls cyberdash-helper.exe: kernel32.dll UnhandledExceptionFilter
+calls cyberdash-helper.exe: kernel32.dll VirtualProtect
+calls cyberdash-helper.exe: kernel32.dll WaitForMultipleObjects
+calls cyberdash-helper.exe: kernel32.dll WaitForSingleObject
+calls cyberdash-helper.exe: kernel32.dll WaitForSingleObjectEx
+calls cyberdash-helper.exe: kernel32.dll WideCharToMultiByte
+calls cyberdash-helper.exe: kernel32.dll WriteConsoleW
+calls cyberdash-helper.exe: kernel32.dll WriteFile
+calls cyberdash-helper.exe: kernel32.dll lstrlenW
+calls cyberdash-helper.exe: ntdll.dll NtQueryVolumeInformationFile
+calls cyberdash-helper.exe: ntdll.dll NtReadFile
+calls cyberdash-helper.exe: ntdll.dll NtWriteFile
+calls cyberdash-helper.exe: ntdll.dll RtlNtStatusToDosError
+calls cyberdash.exe: Windows.ApplicationModel.StartupTask
+calls cyberdash.exe: Windows.Foundation.Collections.IIterable
+calls cyberdash.exe: Windows.Foundation.Collections.IIterator
+calls cyberdash.exe: Windows.Networking.Connectivity.NetworkInformation
+calls cyberdash.exe: Windows.Networking.HostName
+calls cyberdash.exe: Windows.Networking.Sockets.StreamSocket
+calls cyberdash.exe: Windows.Services.Store.StoreContext
+calls cyberdash.exe: Windows.Storage.Streams.DataReader
+calls cyberdash.exe: Windows.Storage.Streams.DataWriter
+calls cyberdash.exe: advapi32.dll EnumDynamicTimeZoneInformation
+calls cyberdash.exe: advapi32.dll RegDeleteKeyValueW
+calls cyberdash.exe: advapi32.dll RegGetValueW
+calls cyberdash.exe: advapi32.dll RegSetKeyValueW
+calls cyberdash.exe: api-ms-win-core-synch-l1-2-0.dll WaitOnAddress
+calls cyberdash.exe: api-ms-win-core-synch-l1-2-0.dll WakeByAddressAll
+calls cyberdash.exe: api-ms-win-core-synch-l1-2-0.dll WakeByAddressSingle
+calls cyberdash.exe: api-ms-win-core-winrt-l1-1-0.dll RoGetActivationFactory
+calls cyberdash.exe: bcryptprimitives.dll ProcessPrng
+calls cyberdash.exe: combase.dll CoCreateFreeThreadedMarshaler
+calls cyberdash.exe: combase.dll CoIncrementMTAUsage
+calls cyberdash.exe: combase.dll CoTaskMemFree
+calls cyberdash.exe: dwmapi.dll DwmGetWindowAttribute
+calls cyberdash.exe: dxcore.dll DXCoreCreateAdapterFactory
+calls cyberdash.exe: dxgi.dll CreateDXGIFactory1
+calls cyberdash.exe: gdi32.dll CombineRgn
+calls cyberdash.exe: gdi32.dll CreateCompatibleDC
+calls cyberdash.exe: gdi32.dll CreateDIBSection
+calls cyberdash.exe: gdi32.dll CreateFontW
+calls cyberdash.exe: gdi32.dll CreateRectRgnIndirect
+calls cyberdash.exe: gdi32.dll D3DKMTCloseAdapter
+calls cyberdash.exe: gdi32.dll D3DKMTOpenAdapterFromLuid
+calls cyberdash.exe: gdi32.dll D3DKMTQueryAdapterInfo
+calls cyberdash.exe: gdi32.dll DeleteDC
+calls cyberdash.exe: gdi32.dll DeleteObject
+calls cyberdash.exe: gdi32.dll GdiFlush
+calls cyberdash.exe: gdi32.dll GetTextExtentPoint32W
+calls cyberdash.exe: gdi32.dll GetTextMetricsW
+calls cyberdash.exe: gdi32.dll SelectObject
+calls cyberdash.exe: gdi32.dll SetBkMode
+calls cyberdash.exe: gdi32.dll SetTextColor
+calls cyberdash.exe: gdi32.dll TextOutW
+calls cyberdash.exe: iphlpapi.dll GetAdaptersAddresses
+calls cyberdash.exe: iphlpapi.dll GetBestInterfaceEx
+calls cyberdash.exe: iphlpapi.dll GetBestRoute2
+calls cyberdash.exe: iphlpapi.dll GetIfEntry2
+calls cyberdash.exe: iphlpapi.dll GetIpInterfaceEntry
+calls cyberdash.exe: iphlpapi.dll NotifyIpInterfaceChange
+calls cyberdash.exe: iphlpapi.dll NotifyRouteChange2
+calls cyberdash.exe: iphlpapi.dll NotifyUnicastIpAddressChange
+calls cyberdash.exe: kernel32.dll AddVectoredExceptionHandler
+calls cyberdash.exe: kernel32.dll CloseHandle
+calls cyberdash.exe: kernel32.dll CompareStringW
+calls cyberdash.exe: kernel32.dll CopyFileExW
+calls cyberdash.exe: kernel32.dll CreateDirectoryW
+calls cyberdash.exe: kernel32.dll CreateEventW
+calls cyberdash.exe: kernel32.dll CreateFileW
+calls cyberdash.exe: kernel32.dll CreateMutexA
+calls cyberdash.exe: kernel32.dll CreateMutexW
+calls cyberdash.exe: kernel32.dll CreateThread
+calls cyberdash.exe: kernel32.dll CreateWaitableTimerExW
+calls cyberdash.exe: kernel32.dll DeleteCriticalSection
+calls cyberdash.exe: kernel32.dll DeviceIoControl
+calls cyberdash.exe: kernel32.dll EncodePointer
+calls cyberdash.exe: kernel32.dll EnterCriticalSection
+calls cyberdash.exe: kernel32.dll ExitProcess
+calls cyberdash.exe: kernel32.dll FindClose
+calls cyberdash.exe: kernel32.dll FindFirstFileExW
+calls cyberdash.exe: kernel32.dll FindNextFileW
+calls cyberdash.exe: kernel32.dll FlsAlloc
+calls cyberdash.exe: kernel32.dll FlsFree
+calls cyberdash.exe: kernel32.dll FlsGetValue
+calls cyberdash.exe: kernel32.dll FlsSetValue
+calls cyberdash.exe: kernel32.dll FlushFileBuffers
+calls cyberdash.exe: kernel32.dll FormatMessageW
+calls cyberdash.exe: kernel32.dll FreeEnvironmentStringsW
+calls cyberdash.exe: kernel32.dll FreeLibrary
+calls cyberdash.exe: kernel32.dll GetACP
+calls cyberdash.exe: kernel32.dll GetActiveProcessorGroupCount
+calls cyberdash.exe: kernel32.dll GetCPInfo
+calls cyberdash.exe: kernel32.dll GetCommandLineA
+calls cyberdash.exe: kernel32.dll GetCommandLineW
+calls cyberdash.exe: kernel32.dll GetConsoleMode
+calls cyberdash.exe: kernel32.dll GetConsoleOutputCP
+calls cyberdash.exe: kernel32.dll GetCurrentDirectoryW
+calls cyberdash.exe: kernel32.dll GetCurrentPackageFamilyName
+calls cyberdash.exe: kernel32.dll GetCurrentProcess
+calls cyberdash.exe: kernel32.dll GetCurrentProcessId
+calls cyberdash.exe: kernel32.dll GetCurrentThread
+calls cyberdash.exe: kernel32.dll GetCurrentThreadId
+calls cyberdash.exe: kernel32.dll GetDateFormatEx
+calls cyberdash.exe: kernel32.dll GetDevicePowerState
+calls cyberdash.exe: kernel32.dll GetDiskFreeSpaceExW
+calls cyberdash.exe: kernel32.dll GetDriveTypeW
+calls cyberdash.exe: kernel32.dll GetEnvironmentStringsW
+calls cyberdash.exe: kernel32.dll GetEnvironmentVariableW
+calls cyberdash.exe: kernel32.dll GetFileInformationByHandle
+calls cyberdash.exe: kernel32.dll GetFileInformationByHandleEx
+calls cyberdash.exe: kernel32.dll GetFileType
+calls cyberdash.exe: kernel32.dll GetFinalPathNameByHandleW
+calls cyberdash.exe: kernel32.dll GetFullPathNameW
+calls cyberdash.exe: kernel32.dll GetLastError
+calls cyberdash.exe: kernel32.dll GetLocalTime
+calls cyberdash.exe: kernel32.dll GetLocaleInfoEx
+calls cyberdash.exe: kernel32.dll GetLogicalDrives
+calls cyberdash.exe: kernel32.dll GetLogicalProcessorInformationEx
+calls cyberdash.exe: kernel32.dll GetModuleFileNameW
+calls cyberdash.exe: kernel32.dll GetModuleHandleA
+calls cyberdash.exe: kernel32.dll GetModuleHandleExW
+calls cyberdash.exe: kernel32.dll GetModuleHandleW
+calls cyberdash.exe: kernel32.dll GetOEMCP
+calls cyberdash.exe: kernel32.dll GetPhysicallyInstalledSystemMemory
+calls cyberdash.exe: kernel32.dll GetProcAddress
+calls cyberdash.exe: kernel32.dll GetProcessHeap
+calls cyberdash.exe: kernel32.dll GetStartupInfoW
+calls cyberdash.exe: kernel32.dll GetStdHandle
+calls cyberdash.exe: kernel32.dll GetStringTypeW
+calls cyberdash.exe: kernel32.dll GetSystemFirmwareTable
+calls cyberdash.exe: kernel32.dll GetSystemTime
+calls cyberdash.exe: kernel32.dll GetSystemTimeAsFileTime
+calls cyberdash.exe: kernel32.dll GetTickCount64
+calls cyberdash.exe: kernel32.dll GetTimeFormatEx
+calls cyberdash.exe: kernel32.dll GetUserDefaultUILanguage
+calls cyberdash.exe: kernel32.dll GetVolumeInformationW
+calls cyberdash.exe: kernel32.dll GetWindowsDirectoryW
+calls cyberdash.exe: kernel32.dll GlobalAlloc
+calls cyberdash.exe: kernel32.dll GlobalFree
+calls cyberdash.exe: kernel32.dll GlobalLock
+calls cyberdash.exe: kernel32.dll GlobalMemoryStatusEx
+calls cyberdash.exe: kernel32.dll GlobalSize
+calls cyberdash.exe: kernel32.dll GlobalUnlock
+calls cyberdash.exe: kernel32.dll HeapAlloc
+calls cyberdash.exe: kernel32.dll HeapFree
+calls cyberdash.exe: kernel32.dll HeapReAlloc
+calls cyberdash.exe: kernel32.dll HeapSize
+calls cyberdash.exe: kernel32.dll InitializeCriticalSectionEx
+calls cyberdash.exe: kernel32.dll InitializeSListHead
+calls cyberdash.exe: kernel32.dll IsDebuggerPresent
+calls cyberdash.exe: kernel32.dll IsProcessorFeaturePresent
+calls cyberdash.exe: kernel32.dll IsThreadAFiber
+calls cyberdash.exe: kernel32.dll IsValidCodePage
+calls cyberdash.exe: kernel32.dll LCIDToLocaleName
+calls cyberdash.exe: kernel32.dll LCMapStringW
+calls cyberdash.exe: kernel32.dll LeaveCriticalSection
+calls cyberdash.exe: kernel32.dll LoadLibraryA
+calls cyberdash.exe: kernel32.dll LoadLibraryExA
+calls cyberdash.exe: kernel32.dll LoadLibraryExW
+calls cyberdash.exe: kernel32.dll MapViewOfFile
+calls cyberdash.exe: kernel32.dll MoveFileExW
+calls cyberdash.exe: kernel32.dll MultiByteToWideChar
+calls cyberdash.exe: kernel32.dll OpenEventW
+calls cyberdash.exe: kernel32.dll OpenFileMappingW
+calls cyberdash.exe: kernel32.dll OpenProcess
+calls cyberdash.exe: kernel32.dll QueryDosDeviceW
+calls cyberdash.exe: kernel32.dll QueryFullProcessImageNameW
+calls cyberdash.exe: kernel32.dll QueryPerformanceCounter
+calls cyberdash.exe: kernel32.dll QueryPerformanceFrequency
+calls cyberdash.exe: kernel32.dll RaiseException
+calls cyberdash.exe: kernel32.dll RegisterApplicationRestart
+calls cyberdash.exe: kernel32.dll ReleaseMutex
+calls cyberdash.exe: kernel32.dll RtlCaptureContext
+calls cyberdash.exe: kernel32.dll RtlLookupFunctionEntry
+calls cyberdash.exe: kernel32.dll RtlPcToFileHeader
+calls cyberdash.exe: kernel32.dll RtlUnwindEx
+calls cyberdash.exe: kernel32.dll RtlVirtualUnwind
+calls cyberdash.exe: kernel32.dll SetDefaultDllDirectories
+calls cyberdash.exe: kernel32.dll SetEnvironmentVariableW
+calls cyberdash.exe: kernel32.dll SetErrorMode
+calls cyberdash.exe: kernel32.dll SetEvent
+calls cyberdash.exe: kernel32.dll SetFileInformationByHandle
+calls cyberdash.exe: kernel32.dll SetFilePointerEx
+calls cyberdash.exe: kernel32.dll SetFileTime
+calls cyberdash.exe: kernel32.dll SetLastError
+calls cyberdash.exe: kernel32.dll SetStdHandle
+calls cyberdash.exe: kernel32.dll SetThreadStackGuarantee
+calls cyberdash.exe: kernel32.dll SetUnhandledExceptionFilter
+calls cyberdash.exe: kernel32.dll SetWaitableTimer
+calls cyberdash.exe: kernel32.dll Sleep
+calls cyberdash.exe: kernel32.dll SwitchToThread
+calls cyberdash.exe: kernel32.dll SystemTimeToFileTime
+calls cyberdash.exe: kernel32.dll SystemTimeToTzSpecificLocalTimeEx
+calls cyberdash.exe: kernel32.dll TerminateProcess
+calls cyberdash.exe: kernel32.dll UnhandledExceptionFilter
+calls cyberdash.exe: kernel32.dll UnmapViewOfFile
+calls cyberdash.exe: kernel32.dll VirtualProtect
+calls cyberdash.exe: kernel32.dll WaitForSingleObject
+calls cyberdash.exe: kernel32.dll WaitForSingleObjectEx
+calls cyberdash.exe: kernel32.dll WideCharToMultiByte
+calls cyberdash.exe: kernel32.dll WriteConsoleW
+calls cyberdash.exe: kernel32.dll WriteFile
+calls cyberdash.exe: kernel32.dll lstrlenW
+calls cyberdash.exe: ntdll.dll NtQuerySystemInformation
+calls cyberdash.exe: ntdll.dll NtQuerySystemInformationEx
+calls cyberdash.exe: ntdll.dll NtQueryVolumeInformationFile
+calls cyberdash.exe: ntdll.dll NtReadFile
+calls cyberdash.exe: ntdll.dll NtWriteFile
+calls cyberdash.exe: ntdll.dll RtlNtStatusToDosError
+calls cyberdash.exe: ole32.dll CoCreateInstance
+calls cyberdash.exe: ole32.dll CoInitializeEx
+calls cyberdash.exe: oleaut32.dll GetErrorInfo
+calls cyberdash.exe: oleaut32.dll SafeArrayCreateVector
+calls cyberdash.exe: oleaut32.dll SafeArrayPutElement
+calls cyberdash.exe: oleaut32.dll SetErrorInfo
+calls cyberdash.exe: oleaut32.dll SysAllocStringLen
+calls cyberdash.exe: oleaut32.dll SysFreeString
+calls cyberdash.exe: oleaut32.dll SysStringLen
+calls cyberdash.exe: oleaut32.dll VariantClear
+calls cyberdash.exe: pdh.dll PdhAddEnglishCounterW
+calls cyberdash.exe: pdh.dll PdhCloseQuery
+calls cyberdash.exe: pdh.dll PdhCollectQueryData
+calls cyberdash.exe: pdh.dll PdhGetFormattedCounterArrayW
+calls cyberdash.exe: pdh.dll PdhGetFormattedCounterValue
+calls cyberdash.exe: pdh.dll PdhGetRawCounterArrayW
+calls cyberdash.exe: pdh.dll PdhOpenQueryW
+calls cyberdash.exe: shell32.dll SHGetKnownFolderPath
+calls cyberdash.exe: shell32.dll ShellExecuteW
+calls cyberdash.exe: shell32.dll Shell_NotifyIconW
+calls cyberdash.exe: uiautomationcore.dll UiaClientsAreListening
+calls cyberdash.exe: uiautomationcore.dll UiaDisconnectAllProviders
+calls cyberdash.exe: uiautomationcore.dll UiaHostProviderFromHwnd
+calls cyberdash.exe: uiautomationcore.dll UiaRaiseAutomationEvent
+calls cyberdash.exe: uiautomationcore.dll UiaRaiseAutomationPropertyChangedEvent
+calls cyberdash.exe: uiautomationcore.dll UiaRaiseNotificationEvent
+calls cyberdash.exe: uiautomationcore.dll UiaRaiseStructureChangedEvent
+calls cyberdash.exe: uiautomationcore.dll UiaReturnRawElementProvider
+calls cyberdash.exe: user32.dll AllowSetForegroundWindow
+calls cyberdash.exe: user32.dll CloseClipboard
+calls cyberdash.exe: user32.dll CreateWindowExW
+calls cyberdash.exe: user32.dll DefWindowProcW
+calls cyberdash.exe: user32.dll DestroyWindow
+calls cyberdash.exe: user32.dll DispatchMessageW
+calls cyberdash.exe: user32.dll EmptyClipboard
+calls cyberdash.exe: user32.dll FindWindowExW
+calls cyberdash.exe: user32.dll GetClassNameW
+calls cyberdash.exe: user32.dll GetClipboardData
+calls cyberdash.exe: user32.dll GetCursorPos
+calls cyberdash.exe: user32.dll GetDoubleClickTime
+calls cyberdash.exe: user32.dll GetDpiForWindow
+calls cyberdash.exe: user32.dll GetForegroundWindow
+calls cyberdash.exe: user32.dll GetKeyState
+calls cyberdash.exe: user32.dll GetKeyboardLayout
+calls cyberdash.exe: user32.dll GetKeyboardLayoutList
+calls cyberdash.exe: user32.dll GetMessageW
+calls cyberdash.exe: user32.dll GetMonitorInfoW
+calls cyberdash.exe: user32.dll GetPropW
+calls cyberdash.exe: user32.dll GetSystemMetrics
+calls cyberdash.exe: user32.dll GetTopWindow
+calls cyberdash.exe: user32.dll GetWindow
+calls cyberdash.exe: user32.dll GetWindowLongPtrW
+calls cyberdash.exe: user32.dll GetWindowRect
+calls cyberdash.exe: user32.dll GetWindowThreadProcessId
+calls cyberdash.exe: user32.dll IsIconic
+calls cyberdash.exe: user32.dll IsWindowVisible
+calls cyberdash.exe: user32.dll KillTimer
+calls cyberdash.exe: user32.dll LoadCursorW
+calls cyberdash.exe: user32.dll LoadIconW
+calls cyberdash.exe: user32.dll LoadImageW
+calls cyberdash.exe: user32.dll MonitorFromPoint
+calls cyberdash.exe: user32.dll OpenClipboard
+calls cyberdash.exe: user32.dll PostMessageW
+calls cyberdash.exe: user32.dll PostQuitMessage
+calls cyberdash.exe: user32.dll RegisterClassW
+calls cyberdash.exe: user32.dll RegisterWindowMessageW
+calls cyberdash.exe: user32.dll ReleaseCapture
+calls cyberdash.exe: user32.dll SetCapture
+calls cyberdash.exe: user32.dll SetClipboardData
+calls cyberdash.exe: user32.dll SetCursor
+calls cyberdash.exe: user32.dll SetFocus
+calls cyberdash.exe: user32.dll SetForegroundWindow
+calls cyberdash.exe: user32.dll SetPropW
+calls cyberdash.exe: user32.dll SetTimer
+calls cyberdash.exe: user32.dll SetWinEventHook
+calls cyberdash.exe: user32.dll SetWindowPos
+calls cyberdash.exe: user32.dll ShowWindow
+calls cyberdash.exe: user32.dll SystemParametersInfoW
+calls cyberdash.exe: user32.dll TrackMouseEvent
+calls cyberdash.exe: user32.dll TranslateMessage
+calls cyberdash.exe: user32.dll UpdateLayeredWindow
+calls cyberdash.exe: winhttp.dll WinHttpCloseHandle
+calls cyberdash.exe: winhttp.dll WinHttpConnect
+calls cyberdash.exe: winhttp.dll WinHttpGetDefaultProxyConfiguration
+calls cyberdash.exe: winhttp.dll WinHttpGetIEProxyConfigForCurrentUser
+calls cyberdash.exe: winhttp.dll WinHttpOpen
+calls cyberdash.exe: winhttp.dll WinHttpOpenRequest
+calls cyberdash.exe: winhttp.dll WinHttpQueryHeaders
+calls cyberdash.exe: winhttp.dll WinHttpReadData
+calls cyberdash.exe: winhttp.dll WinHttpReceiveResponse
+calls cyberdash.exe: winhttp.dll WinHttpSendRequest
+calls cyberdash.exe: winhttp.dll WinHttpSetOption
+calls cyberdash.exe: winhttp.dll WinHttpSetStatusCallback
+calls cyberdash.exe: winhttp.dll WinHttpSetTimeouts
+calls cyberdash.exe: winhttp.dll WinHttpWriteData
+holds cyberdash-helper.exe: D:(A;;GA;;;WD)
+holds cyberdash-helper.exe: D:P(A;;GA;;;SY)(A;;0x2;;;IU)
+holds cyberdash-helper.exe: D:P(A;;GA;;;SY)(A;;0x4;;;IU)
+holds cyberdash-helper.exe: Global\Access_PCI
+holds cyberdash-helper.exe: Global\CyberDash.CpuTemperature
+holds cyberdash-helper.exe: Global\CyberDash.Wake
+holds cyberdash-helper.exe: NTDLL.DLL
+holds cyberdash-helper.exe: ms-BN
+holds cyberdash-helper.exe: ms-MY
+holds cyberdash-helper.exe: ms-bn
+holds cyberdash-helper.exe: ms-my
+holds cyberdash-helper.exe: mscoree.dll
+holds cyberdash.exe: Global\CyberDash.CpuTemperature
+holds cyberdash.exe: Global\CyberDash.Wake
+holds cyberdash.exe: NTDLL.DLL
+holds cyberdash.exe: SOFTWARE\Microsoft\Windows NT\CurrentVersion
+holds cyberdash.exe: Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+holds cyberdash.exe: Software\Microsoft\Windows\CurrentVersion\Run
+holds cyberdash.exe: icu.dll
+holds cyberdash.exe: ms-BN
+holds cyberdash.exe: ms-MY
+holds cyberdash.exe: ms-bn
+holds cyberdash.exe: ms-my
+holds cyberdash.exe: mscoree.dll
+library adler2 2.0.1 320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa
+library adler32furious 0.1.2 5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc
+library arrayref 0.3.9 76a2e8124351fda1ef8aaaa3bbd7ebbcb486bbcd4225aca0aa0d84bb2db8fecb
+library arrayvec 0.7.9 47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d
+library bitflags 2.13.3 3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6
+library bytemuck 1.25.2 95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797
+library cfg-if 1.0.5 4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600
+library crc32fast 1.5.6 fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945
+library equivalent 1.0.3 00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826
+library fdeflate 0.3.7 1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c
+library flate2 1.2.0 975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7
+library hashbrown 0.17.2 735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc
+library indexmap 2.15.0 79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78
+library log 0.4.35 5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c
+library miniz_oxide 0.8.9 1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316
+library miniz_oxide 0.9.1 b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c
+library png 0.18.1 60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61
+library proc-macro2 1.0.113 00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229
+library quote 1.0.47 1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001
+library serde_core 1.0.230 10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28
+library serde_derive 1.0.230 b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e
+library serde_spanned 1.1.3 9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782
+library simd-adler32 0.3.10 3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea
+library sirocco 0.4.3 fe0bb60b4d32f2b470fe03345e9595395ea33f6ae1e41d2b2d83a8d7efe03fab
+library strict-num 0.1.1 6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731
+library syn 2.0.119 872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297
+library syn 3.0.12 b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5
+library tiny-skia 0.12.0 47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea
+library tiny-skia-path 0.12.0 edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9
+library toml 1.2.3+spec-1.1.0 26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073
+library toml_datetime 1.1.3+spec-1.1.0 173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49
+library toml_parser 1.1.7+spec-1.1.0 0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a
+library toml_writer 1.2.0+spec-1.1.0 009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a
+library ttf-parser 0.25.1 d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31
+library unicode-ident 1.0.27 a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563
+library version_check 0.9.5 0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a
+library windows 0.101.0 fa86febe1d5f623619e56067e9c6f84c368cf94f9f36df738875a0dc5affd752
+library windows-collections 0.101.0 c988c3f56b2a0cf740d2837950f25c43539ea6c004a5244085ce6749e1c61f29
+library windows-core 0.101.0 27abecb0bac0f1602c4e0d0c885aca58e9a2a25d852135b96e4d0f9daf989aac
+library windows-future 0.101.0 6c1de418ec955682054a08c9a2925719c76af9408397fd89fc7c2418bd3b2551
+library windows-implement 0.101.0 33a7f9008fbe08b219a4d9b2db1ceff71b9ed7f0e02472a3bf2046a2b258f933
+library windows-interface 0.101.0 67d1b654cf5aa8120c8c796fe6c88f0e0407512c341e83ea7bb65b933b596474
+library windows-link 0.101.0 f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4
+library windows-numerics 0.101.0 5d54e417b9761be91da0ab663a5e393e9e54820e55fa9a1d902b978bda3a71ba
+library windows-reference 0.101.0 f0a017bb8eab108f37103deaa4eaad24ce324c30c6f72628a59250be24c87466
+library windows-result 0.101.0 a02baed928b12dbc90e3a37d1504af179d275e13427510f6bcded0607c9251a7
+library windows-strings 0.101.0 3301e29c2a308301e0e84fe4242684b1310864f3e15aba65b4ae41f1a44f7f95
+library windows-threading 0.101.0 4e1e41d72a0564ebe2cbb9487ed918acfc71d541683b84816a424dc3c7939592
+library windows-time 0.101.0 186ef23b1710095987bf5281bd19e3669934d4353946f24cbdcfd0ed4f2deff6
+library winnow 1.0.5 8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef
+library winresource 0.1.34 a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b
+library zlib-rs 0.6.10 7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14
+rights .github/ISSUE_TEMPLATE/config.yml: url: https://github.com/BobbyVoychin/CyberDash#help-and-ideas
+rights .github/ISSUE_TEMPLATE/config.yml: url: https://github.com/BobbyVoychin/CyberDash/security/advisories/new
+rights .github/workflows/checks.yml: - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+rights .github/workflows/checks.yml: - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+rights .github/workflows/checks.yml: - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+rights .github/workflows/checks.yml: - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+rights .github/workflows/checks.yml: contents: read
+rights .github/workflows/checks.yml: permissions:
+rights .github/workflows/release.yml: - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+rights .github/workflows/release.yml: - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+rights .github/workflows/release.yml: - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+rights .github/workflows/release.yml: attestations: write
+rights .github/workflows/release.yml: contents: read
+rights .github/workflows/release.yml: contents: write
+rights .github/workflows/release.yml: id-token: write
+rights .github/workflows/release.yml: permissions:
+rights .github/workflows/release.yml: uses: ./.github/workflows/checks.yml
+rights .github/workflows/scan.yml: - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+rights .github/workflows/scan.yml: - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+rights .github/workflows/scan.yml: - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+rights .github/workflows/scan.yml: contents: read
+rights .github/workflows/scan.yml: permissions:
+rights installer/cyberdash.iss: AppPublisherURL=https://github.com/BobbyVoychin/CyberDash
+rights installer/cyberdash.iss: AppSupportURL=https://github.com/BobbyVoychin/CyberDash/issues
+rights installer/cyberdash.iss: Exec(ExpandConstant('{app}\CyberDash.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Description: "Start CyberDash"; Flags: nowait postinstall skipifsilent
+rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; Description: "Start CyberDash"; Flags: nowait postinstall skipifsilent
+rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; RunOnceId: "Quit"
+rights installer/cyberdash.iss: Name: "{autoprograms}\{#Name}"; Filename: "{app}\CyberDash.exe"
+rights installer/cyberdash.iss: PrivilegesRequired=lowest
+rights installer/cyberdash.iss: Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+rights installer/cyberdash.iss: Source: "..\LICENSE-ADDITIONS.md"; DestDir: "{app}"; DestName: "LICENSE-ADDITIONS.txt"; Flags: ignoreversion
+rights installer/cyberdash.iss: Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/cyberdash.iss: Source: "..\assets\fonts\UFL.txt"; DestDir: "{app}"; DestName: "Ubuntu-font-licence.txt"; Flags: ignoreversion
+rights installer/cyberdash.iss: Source: "..\target\release\cyberdash.exe"; DestDir: "{app}"; DestName: "CyberDash.exe"; Flags: ignoreversion
+rights installer/fetch.ps1: # the compiler, a general tool with its own page: https://github.com/compuphase/pawn
+rights installer/fetch.ps1: @{ Name = 'PawnIO_setup.exe'; From = 'https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe'
+rights installer/fetch.ps1: @{ Name = 'modules.zip'; From = 'https://github.com/namazso/PawnIO.Modules/releases/download/0.2.12/release_0_2_12.zip'
+rights installer/fetch.ps1: git -C $s.To fetch --quiet --depth 1 "https://github.com/namazso/$($s.Repo)" $s.Commit
+rights installer/store-check.ps1: $who = New-SelfSignedCertificate -Type Custom -Subject $manifest.Package.Identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+rights installer/store.ps1: if (-not $all -or ($all | Where-Object Extension -ne '.png')) { throw 'Not a folder of icons' }
+rights installer/store.xml: </Extensions>
+rights installer/store.xml: </desktop:Extension>
+rights installer/store.xml: <Application Id="CyberDash" Executable="CyberDash.exe" EntryPoint="Windows.FullTrustApplication">
+rights installer/store.xml: <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+rights installer/store.xml: <Extensions>
+rights installer/store.xml: <desktop:Extension Category="windows.startupTask" Executable="CyberDash.exe" EntryPoint="Windows.FullTrustApplication">
+rights installer/temperature.iss: AppPublisherURL=https://github.com/BobbyVoychin/CyberDash
+rights installer/temperature.iss: Exec('>', Command, '', SW_HIDE, ewWaitUntilTerminated, Code);
+rights installer/temperature.iss: PrivilegesRequired=admin
+rights installer/temperature.iss: Result := Exec(ExpandConstant('{tmp}\PawnIO_setup.exe'), '-install -silent', '', SW_HIDE, ewWaitUntilTerminated, Code) and ((Code = 0) or (Code = 3010));
+rights installer/temperature.iss: Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\LICENSE-ADDITIONS.md"; DestDir: "{app}"; DestName: "LICENSE-ADDITIONS.txt"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\target\parts\PawnIO-source.zip"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\target\parts\modules\AMDFamily17.bin"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\target\parts\modules\COPYING"; DestDir: "{app}"; DestName: "PawnIO-modules-licence.txt"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\target\parts\modules\IntelMSR.bin"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "..\target\release\cyberdash-helper.exe"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: Source: "PAWNIO.txt"; DestDir: "{app}"; Flags: ignoreversion
+rights installer/temperature.iss: if not Exec(ExpandConstant('{sys}\sc.exe'), Words, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+rights installer/test.ps1: Check 'the helper keeps two rights only' ((sc.exe qprivs CyberDashHelper | Select-String 'Se\w+Privilege').Count -eq 2)
+text src/json.rs: \u
+text src/settings.rs: hide.clock
+text src/settings.rs: hide.weather
+text src/speedtest.rs: /__up
+text src/speedtest.rs: speed.cloudflare.com
+text src/ui/about.rs: Open-Meteo.com
+text src/ui/about.rs: cyberdash@voychin.pro
+text src/ui/about.rs: https://github.com/BobbyVoychin/CyberDash
+text src/ui/about.rs: https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE
+text src/ui/about.rs: https://github.com/BobbyVoychin/CyberDash/releases/latest
+text src/ui/about.rs: https://open-meteo.com/
+text src/ui/about.rs: mailto:{SUPPORT}?subject={}&body={}
+text src/update.rs: /repos/BobbyVoychin/CyberDash/releases/latest
+text src/update.rs: api.github.com
+text src/weather.rs: api.open-meteo.com
+text src/weather.rs: geocoding-api.open-meteo.com
+text src/win/helper.rs: AMDFamily17.bin
+text src/win/helper.rs: D:(A;;GA;;;WD)
+text src/win/helper.rs: D:P(A;;GA;;;SY)(A;;0x2;;;IU)
+text src/win/helper.rs: D:P(A;;GA;;;SY)(A;;0x4;;;IU)
+text src/win/helper.rs: Global\Access_PCI
+text src/win/helper.rs: Global\CyberDash.CpuTemperature
+text src/win/helper.rs: Global\CyberDash.Wake
+text src/win/helper.rs: IntelMSR.bin
+text src/win/helper.rs: \\?\GLOBALROOT\Device\PawnIO
+text src/win/mod.rs: --quit
+text src/win/mod.rs: --settings
+text src/win/mod.rs: Local\CyberDash
+text src/win/panel.rs: LICENSE.txt
+text src/win/reader.rs: /cdn-cgi/trace
+text src/win/reader.rs: 1.1.1.1
+text src/win/reader/apps.rs: .exe
+text src/win/reader/apps.rs: ms-teams
+text src/win/reader/cpu.rs: ntdll.dll
+text src/win/reader/drives.rs: \\.\{letter}:
+text src/win/reader/net.rs: 1.1.1.1
+text src/win/reader/net.rs: 193.0.14.129
+text src/win/reader/net.rs: 198.41.0.4
+text src/win/reader/net.rs: 2001:503:ba3e::2:30
+text src/win/reader/net.rs: 2001:7fd::1
+text src/win/reader/net.rs: 2606:4700:4700::1111
+text src/win/reader/net.rs: 2620:fe::fe
+text src/win/reader/net.rs: 9.9.9.9
+text src/win/store.rs: settings.txt
+text src/win/system.rs: SOFTWARE\Microsoft\Windows NT\CurrentVersion
+text src/win/system.rs: SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{id}
+text src/win/system.rs: Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+text src/win/system.rs: Software\Microsoft\Windows\CurrentVersion\Run
+text src/win/system.rs: \\?\
+text src/win/system.rs: \\?\UNC\
+text src/win/system.rs: https://
+text src/win/system.rs: icu.dll
+text src/win/system.rs: mailto:
+text src/win/system.rs: ms-settings:startupapps
+text src/win/system.rs: settings.txt
+unsafe src/win/desktop.rs: 11
+unsafe src/win/helper.rs: 12
+unsafe src/win/letters.rs: 5
+unsafe src/win/mod.rs: 31
+unsafe src/win/panel.rs: 10
+unsafe src/win/reader.rs: 2
+unsafe src/win/reader/apps.rs: 3
+unsafe src/win/reader/counters.rs: 8
+unsafe src/win/reader/cpu.rs: 3
+unsafe src/win/reader/drives.rs: 9
+unsafe src/win/reader/firmware.rs: 1
+unsafe src/win/reader/gpu.rs: 6
+unsafe src/win/reader/heat.rs: 4
+unsafe src/win/reader/net.rs: 23
+unsafe src/win/reader/ram.rs: 2
+unsafe src/win/speedtest.rs: 1
+unsafe src/win/spoken.rs: 8
+unsafe src/win/store.rs: 2
+unsafe src/win/surface.rs: 4
+unsafe src/win/system.rs: 20
+unsafe src/win/tray.rs: 3
+unsafe src/win/web.rs: 9

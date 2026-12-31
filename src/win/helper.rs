@@ -100,8 +100,8 @@ fn rights(who: PCWSTR) -> windows::core::Result<SECURITY_ATTRIBUTES> {
 
 fn serve(stop: HANDLE) -> windows::core::Result<()> {
     unsafe {
-        // Windows lets only services and administrators make shared memory with a global name,
-        // so nobody else can put a false one in its place
+        // Windows lets programs of a signed-in user make shared memory with a global name only as
+        // an administrator, so none of them can put a false one in its place
         let memory = CreateFileMappingW(INVALID_HANDLE_VALUE, Some(&rights(WHO_READS)?), PAGE_READWRITE, 0, size_of::<u64>() as u32, NUMBER)?;
         let view = MapViewOfFile(memory, FILE_MAP_WRITE, 0, 0, size_of::<u64>());
         if view.Value.is_null() {

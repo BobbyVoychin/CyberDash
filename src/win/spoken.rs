@@ -9,7 +9,7 @@
 use super::WM_SPOKEN;
 use crate::model::{Mode, SIZES};
 use crate::ui::widgets::{Action, Role, Widget};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::SAFEARRAY;
@@ -17,7 +17,7 @@ use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-use windows::core::{BOOL, BSTR, HRESULT, IUnknown, Interface, PCWSTR, Result};
+use windows::core::{BOOL, BSTR, ComObject, HRESULT, IUnknown, Interface, PCWSTR, Result};
 use windows_core::{IUnknownImpl, implement};
 
 /// What a screen reader asked for on behalf of the user.
@@ -45,13 +45,37 @@ pub struct Spoken {
     /// Whether anything ever asked about this window.
     asked: AtomicBool,
     now: Mutex<Now>,
+    /// What was handed out. Windows keeps every new object it gets, so the same thing is always
+    /// answered with the same one.
+    given: Mutex<Given>,
+}
+
+/// Goes up when Windows has let go of everything, and with that nothing handed out is any good.
+static ROUND: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Default)]
+struct Given {
+    round: u32,
+    /// The window is gone. A reader that is just asking gets nothing new, which nobody would free.
+    closed: bool,
+    root: Option<ComObject<Root>>,
+    items: Vec<ComObject<Item>>,
 }
 
 pub type Shared = Arc<Spoken>;
 
 impl Spoken {
     pub fn new(window: HWND, name: &'static str) -> Shared {
-        Arc::new(Spoken { window: window.0 as isize, name, asked: AtomicBool::new(false), now: Mutex::default() })
+        Arc::new(Spoken { window: window.0 as isize, name, asked: AtomicBool::new(false), now: Mutex::default(), given: Mutex::default() })
+    }
+
+    fn given(&self) -> MutexGuard<'_, Given> {
+        let mut given = self.given.lock().unwrap_or_else(|e| e.into_inner());
+        let round = ROUND.load(Relaxed);
+        if given.round != round {
+            *given = Given { round, closed: given.closed, ..Default::default() };
+        }
+        given
     }
 
     fn now(&self) -> MutexGuard<'_, Now> {
@@ -81,16 +105,46 @@ pub fn answer(s: &Shared, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     if l.0 as i32 != UiaRootObjectId {
         return None;
     }
-    s.asked.store(true, Relaxed);
-    let root: IRawElementProviderSimple = Root(s.clone()).into();
+    let root: IRawElementProviderSimple = root(s).ok()?.to_interface();
     Some(unsafe { UiaReturnRawElementProvider(s.hwnd(), w, l, &root) })
 }
 
 /// Lets go of what screen readers still hold, just before the window closes.
 pub fn close(s: &Shared) {
     if s.asked.load(Relaxed) {
-        unsafe { UiaReturnRawElementProvider(s.hwnd(), WPARAM(0), LPARAM(0), None) };
+        unsafe {
+            UiaReturnRawElementProvider(s.hwnd(), WPARAM(0), LPARAM(0), None);
+            // those of the other windows too, which then hand out new ones: one by one it takes so
+            // long that the next window would open seconds later
+            _ = UiaDisconnectAllProviders();
+        }
+        ROUND.fetch_add(1, Relaxed);
     }
+    // they hold this and this holds them: ends that circle
+    *s.given() = Given { round: ROUND.load(Relaxed), closed: true, ..Default::default() };
+}
+
+/// What is handed out has to be taken back when the window closes.
+fn give(s: &Shared) -> Result<MutexGuard<'_, Given>> {
+    let given = s.given();
+    if given.closed {
+        return Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into());
+    }
+    s.asked.store(true, Relaxed);
+    Ok(given)
+}
+
+fn root(s: &Shared) -> Result<ComObject<Root>> {
+    Ok(give(s)?.root.get_or_insert_with(|| Root(s.clone()).into()).clone())
+}
+
+fn item(s: &Shared, a: &Action) -> Result<ComObject<Item>> {
+    let items = &mut give(s)?.items;
+    if let Some(i) = items.iter().find(|i| i.a == *a) {
+        return Ok(i.clone());
+    }
+    items.push(Item { s: s.clone(), a: a.clone() }.into());
+    Ok(items[items.len() - 1].clone())
 }
 
 /// Keeps the copy up to date and tells a listening screen reader what changed.
@@ -102,6 +156,7 @@ pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, 
             all.push(w.clone());
         }
     }
+    let count = all.len();
     let old = {
         let mut now = s.now();
         let old = (std::mem::replace(&mut now.widgets, all), std::mem::replace(&mut now.focus, focus.cloned()));
@@ -112,13 +167,15 @@ pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, 
         if !UiaClientsAreListening().as_bool() {
             return;
         }
-        if old.0.len() != widgets.len() {
-            let root: IRawElementProviderSimple = Root(s.clone()).into();
+        if old.0.len() != count {
+            let Ok(root) = root(s) else { return };
+            let root: IRawElementProviderSimple = root.to_interface();
             _ = UiaRaiseStructureChangedEvent(&root, StructureChangeType_ChildrenInvalidated, std::ptr::null_mut(), 0);
         }
         for w in widgets {
             let Some(before) = old.0.iter().find(|o| o.action == w.action) else { continue };
-            let item: IRawElementProviderSimple = Item { s: s.clone(), a: w.action.clone() }.into();
+            let Ok(item) = item(s, &w.action) else { return };
+            let item: IRawElementProviderSimple = item.to_interface();
             let tell = |id, from: VARIANT, to: VARIANT| _ = UiaRaiseAutomationPropertyChangedEvent(&item, id, &from, &to);
             if before.checked != w.checked && matches!(w.role, Role::Switch | Role::Check) {
                 tell(UIA_ToggleToggleStatePropertyId, toggle(before).0.into(), toggle(w).0.into());
@@ -134,7 +191,8 @@ pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, 
             }
         }
         if let Some(a) = focus.filter(|a| old.1.as_ref() != Some(a)) {
-            let item: IRawElementProviderSimple = Item { s: s.clone(), a: a.clone() }.into();
+            let Ok(item) = item(s, a) else { return };
+            let item: IRawElementProviderSimple = item.to_interface();
             _ = UiaRaiseAutomationEvent(&item, UIA_AutomationFocusChangedEventId);
         }
     }
@@ -144,7 +202,8 @@ pub fn update(s: &Shared, widgets: &[Widget], focus: Option<&Action>, at: (f32, 
 pub fn say(s: &Shared, words: &str) {
     unsafe {
         if UiaClientsAreListening().as_bool() {
-            let root: IRawElementProviderSimple = Root(s.clone()).into();
+            let Ok(root) = root(s) else { return };
+            let root: IRawElementProviderSimple = root.to_interface();
             _ = UiaRaiseNotificationEvent(&root, NotificationKind_Other, NotificationProcessing_ImportantAll, &BSTR::from(words), &BSTR::from("heat"));
         }
     }
@@ -173,7 +232,7 @@ struct Root(Shared);
 
 impl Root_Impl {
     fn item(&self, w: Option<&Widget>) -> Result<IRawElementProviderFragment> {
-        w.map_or_else(none, |w| Ok(Item { s: self.0.clone(), a: w.action.clone() }.into()))
+        w.map_or_else(none, |w| Ok(item(&self.0, &w.action)?.to_interface()))
     }
 }
 
@@ -220,7 +279,7 @@ impl IRawElementProviderFragment_Impl for Root_Impl {
         Ok(())
     }
     fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-        Ok(Root(self.0.clone()).into())
+        Ok(root(&self.0)?.to_interface())
     }
 }
 
@@ -320,7 +379,7 @@ impl IRawElementProviderSimple_Impl for Item_Impl {
 impl IRawElementProviderFragment_Impl for Item_Impl {
     fn Navigate(&self, way: NavigateDirection) -> Result<IRawElementProviderFragment> {
         if way == NavigateDirection_Parent {
-            return Ok(Root(self.s.clone()).into());
+            return Ok(root(&self.s)?.to_interface());
         }
         let now = self.s.now();
         let at = now.widgets.iter().position(|w| w.action == self.a);
@@ -329,7 +388,7 @@ impl IRawElementProviderFragment_Impl for Item_Impl {
             NavigateDirection_PreviousSibling => at.and_then(|i| i.checked_sub(1)),
             _ => None,
         };
-        to.and_then(|i| now.widgets.get(i)).map_or_else(none, |w| Ok(Item { s: self.s.clone(), a: w.action.clone() }.into()))
+        to.and_then(|i| now.widgets.get(i)).map_or_else(none, |w| Ok(item(&self.s, &w.action)?.to_interface()))
     }
     fn GetRuntimeId(&self) -> Result<*mut SAFEARRAY> {
         unsafe {
@@ -354,7 +413,7 @@ impl IRawElementProviderFragment_Impl for Item_Impl {
         Ok(())
     }
     fn FragmentRoot(&self) -> Result<IRawElementProviderFragmentRoot> {
-        Ok(Root(self.s.clone()).into())
+        Ok(root(&self.s)?.to_interface())
     }
 }
 
@@ -443,5 +502,53 @@ impl IValueProvider_Impl for Item_Impl {
     }
     fn IsReadOnly(&self) -> Result<BOOL> {
         Ok(false.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::canvas::Area;
+    use windows::core::GUID;
+
+    fn one() -> Shared {
+        let s = Spoken::new(HWND::default(), "x");
+        s.now().widgets.push(Widget::new(Action::Quit, Role::Button, "Quit", Area { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }));
+        s
+    }
+
+    /// Windows keeps every object it gets, and a screen reader asks all the time.
+    #[test]
+    fn the_same_thing_is_always_the_same_object() {
+        let s = one();
+        let first: IRawElementProviderFragment = root(&s).unwrap().to_interface();
+        let button = unsafe { first.Navigate(NavigateDirection_FirstChild) }.unwrap();
+        for _ in 0..3 {
+            let root: IRawElementProviderFragment = root(&s).unwrap().to_interface();
+            assert!(root == first);
+            unsafe {
+                let item = root.Navigate(NavigateDirection_FirstChild).unwrap();
+                assert!(item == button && item.Navigate(NavigateDirection_Parent).unwrap() == first);
+                _ = item.GetRuntimeId().unwrap();
+                _ = item.BoundingRectangle().unwrap();
+                _ = item.FragmentRoot().unwrap();
+                let simple: IRawElementProviderSimple = item.cast().unwrap();
+                _ = simple.GetPropertyValue(UIA_NamePropertyId).unwrap();
+                _ = simple.GetPatternProvider(UIA_InvokePatternId).unwrap();
+                // what Windows asks when it hands one to another program
+                let marshal = GUID::from_u128(0x00000003_0000_0000_c000_000000000046);
+                let mut found = std::ptr::null_mut();
+                assert!(item.query(&marshal, &mut found).is_ok());
+                drop(IUnknown::from_raw(found));
+            }
+        }
+        close(&s);
+        // a reader that is still busy with it gets nothing new to hold
+        unsafe {
+            assert!(first.Navigate(NavigateDirection_FirstChild).is_err() && button.Navigate(NavigateDirection_Parent).is_err());
+        }
+        assert!(root(&s).is_err());
+        drop((first, button));
+        assert_eq!(Arc::strong_count(&s), 1);
     }
 }

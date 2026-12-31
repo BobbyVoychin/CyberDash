@@ -909,7 +909,9 @@ impl<'a> Dash<'a> {
             };
             first = first.min((room - second).max(least));
         }
-        self.cell(&pair[0], x, first, y, colour, muted);
+        // an address has its place on the right, also with nothing beside it
+        let left = if matches!(pair, [Cell::Address(..)]) { RIGHT - first } else { x };
+        self.cell(&pair[0], left, first, y, colour, muted);
         if let Some(c) = pair.get(1) {
             let w = second.min(room - first);
             self.cell(c, RIGHT - w, w, y, colour, muted);

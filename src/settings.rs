@@ -83,6 +83,7 @@ pub fn parse(text: &str) -> Settings {
             "last-main-network" => s.last_main = u128::from_str_radix(value, 16).unwrap_or(0),
             "tinfoil-hat" if value == "no" => off = true,
             "tinfoil-hat" => on = true,
+            "nothing-chosen-yet" => s.fresh = value == "yes",
             "internet-asked" => s.asked = value == "yes",
             "transparency" => s.clear = value.parse::<u8>().map_or(15, |v| v.min(90)),
             "on-top" => s.on_top = value == "yes",
@@ -158,6 +159,10 @@ pub fn write(s: &Settings) -> String {
     }
     if s.last_main != 0 {
         line("last-main-network", &format!("{:x}", s.last_main));
+    }
+    if s.fresh {
+        // the file may be written before anybody answered, such as when the window is moved
+        line("nothing-chosen-yet", "yes");
     }
     line("internet-asked", if s.asked { "yes" } else { "no" });
     line("transparency", &s.clear.to_string());
@@ -329,6 +334,7 @@ mod tests {
         s.toggle_detail(Section::Adapter(0x1235), part::FOURTH);
         (s.adapter, s.last_main) = (Some((0xabcd, "Ethernet 2, spare".into())), 0xabcd);
         s.asked = true;
+        s.fresh = true;
         s.set_internet(0x77, Internet::new([500, 50]));
         s.set_internet(0x78, Some(Internet { typed: [900, 900], seen: [940, 0] }));
         assert_eq!(parse(&write(&s)), s);

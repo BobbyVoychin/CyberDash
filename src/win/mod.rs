@@ -35,7 +35,7 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LOAD_LIBRARY_SEARC
 use windows::Win32::System::Recovery::{RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT, RegisterApplicationRestart};
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
-    WaitForSingleObject,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -198,7 +198,9 @@ pub fn run() {
             app.tray.remove();
             app.save();
         });
-        APP.with(|a| *a.borrow_mut() = None);
+        // All is saved. The usual way out first waits for every part of Windows that is just being
+        // loaded, which took up to five seconds, for example while the antivirus looks at one.
+        _ = TerminateProcess(GetCurrentProcess(), 0);
     }
 }
 
@@ -246,8 +248,6 @@ struct App {
     settings: Settings,
     path: PathBuf,
     unsaved: bool,
-    /// No settings file and nothing chosen yet: until then nothing may go online.
-    fresh: bool,
     now: Readings,
     /// For the moment after a town is chosen; otherwise the readings bring the time.
     clocks: system::Clocks,
@@ -280,7 +280,8 @@ struct App {
 }
 
 impl App {
-    fn new(dash: HWND, settings: Settings, path: PathBuf) -> Self {
+    fn new(dash: HWND, mut settings: Settings, path: PathBuf) -> Self {
+        settings.fresh |= !path.exists();
         App {
             art: {
                 let mut art = Art::new();
@@ -289,7 +290,6 @@ impl App {
             },
             reader: Reader::start(dash),
             settings,
-            fresh: !path.exists(),
             path,
             unsaved: false,
             now: Readings::default(),
@@ -319,7 +319,7 @@ impl App {
 
     /// Opens or closes the one way to the internet.
     fn set_gate(&self) {
-        web::allow(!self.settings.hat && !self.fresh);
+        web::allow(!self.settings.hat && !self.settings.fresh);
     }
 
     fn start(&mut self) {
@@ -415,7 +415,7 @@ impl App {
 
     /// The user changed a setting.
     fn changed(&mut self) {
-        self.fresh = false;
+        self.settings.fresh = false;
         self.set_gate();
         self.tell_reader();
         self.layer();

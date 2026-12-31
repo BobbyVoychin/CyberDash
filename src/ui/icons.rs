@@ -134,6 +134,7 @@ static DROP: &[Shape] = &[
     s(Ink::Tint, "M12 3.500c4 4.700 6 7.700 6 10.500a6 6 0 01-6 6z"),
 ];
 static PIN: &[Shape] = &[s(Ink::Line(1.5), "M9 3.500h6l-1 6 3.500 3.500v2h-11v-2L10 9.500zM12 15v6")];
+static STAR: &[Shape] = &[s(Ink::Line(1.5), "M12 3.600l2.600 5.300 5.800.850-4.200 4.100 1 5.800-5.200-2.750-5.200 2.750 1-5.800-4.200-4.100 5.800-.850z")];
 static POWER: &[Shape] = &[s(Ink::Line(1.5), "M12 3v8.500M6.700 6.500a8 8 0 1010.600 0")];
 static INFO: &[Shape] = &[s(Ink::Line(1.5), "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12Z"), s(Ink::Line(2.0), "M12 11v5.500M12 7.500v.1")];
 static QUIT: &[Shape] = &[s(Ink::Line(1.5), "M6 6l12 12M18 6L6 18")];
@@ -306,10 +307,11 @@ pub enum Icon {
     Hat,
     Flame,
     Place,
+    Star,
 }
 
 impl Icon {
-    pub const COUNT: usize = 47;
+    pub const COUNT: usize = 48;
 
     #[cfg(test)]
     pub const ALL: [Icon; Self::COUNT] = [
@@ -360,6 +362,7 @@ impl Icon {
         Icon::Hat,
         Icon::Flame,
         Icon::Place,
+        Icon::Star,
     ];
 
     pub fn shapes(self) -> &'static [Shape] {
@@ -381,6 +384,7 @@ impl Icon {
             Icon::Size => SIZE,
             Icon::Drop => DROP,
             Icon::Pin => PIN,
+            Icon::Star => STAR,
             Icon::Power => POWER,
             Icon::Info => INFO,
             Icon::Quit => QUIT,

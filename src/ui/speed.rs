@@ -19,6 +19,7 @@ const W: f32 = WIDTH - 2.0 * X;
 const LINE: f32 = 17.0;
 
 const HOW: &str = "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
+const QUICK: &str = "All of it is optional. With your internet speed, CyberDash shows how much of it you are using.";
 const WHERE: &str = "Or type it: it is on your broadband contract.";
 const TEST: &str = "About 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
 const ELSEWHERE: &str = "A test would go over the network in use, which is another one. So please type the speed of this one.";
@@ -150,7 +151,9 @@ impl Ask {
     }
 
     pub fn draw(&mut self, art: &mut Art, scale: f32) -> Pixmap {
-        let how = art.fonts.wrap(HOW, Regular, 12.5, W);
+        // the first time it asks for more than the speed
+        let (title, says) = if self.first { ("Quick setup", QUICK) } else { ("How fast is your internet?", HOW) };
+        let how = art.fonts.wrap(says, Regular, 12.5, W);
         let seen = self.known.filter(Internet::is_corrected).map(|k| {
             let text = format!("In use now: {}, the fastest seen here. Save goes back to your own numbers.", readings::internet(k.speed()));
             art.fonts.wrap(&text, Regular, 12.0, W)
@@ -184,11 +187,12 @@ impl Ask {
         c.fill(area, 14.0, BACK);
         c.outline(area, 14.0, 1.0, Rgb(0xffffff).alpha(0.14));
         c.offset = (MARGIN, MARGIN);
-        c.text("How fast is your internet?", X, 17.0, 16.0, Medium, BRIGHT);
+        c.text(title, X, 17.0, 16.0, Medium, BRIGHT);
         for (i, line) in how.iter().enumerate() {
             c.text(line, X, 46.0 + i as f32 * LINE, 12.5, Regular, SOFT);
         }
-        let mut widgets = vec![Widget::new(Action::InternetSpeed, Role::Text, format!("{HOW} {}", notes.join(" ")), Area::new(X, 46.0, W, button - 56.0))];
+        let mut widgets =
+            vec![Widget::new(Action::InternetSpeed, Role::Text, format!("{title}. {says} {}", notes.join(" ")), Area::new(X, 46.0, W, button - 56.0))];
         let area = Area::new(X, button, W, 30.0);
         if let Some(now) = self.test {
             let (what, speed) = match now {
