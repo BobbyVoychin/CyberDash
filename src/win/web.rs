@@ -15,6 +15,7 @@ use windows::Networking::Sockets::{SocketProtectionLevel, StreamSocket};
 use windows::Storage::Streams::{DataReader, DataWriter, InputStreamOptions};
 use windows::Win32::Foundation::{E_ACCESSDENIED, E_FAIL};
 use windows::Win32::Networking::WinHttp::*;
+use windows::Win32::Networking::WinSock::TCP_INFO_v0;
 use windows::core::{Error, GUID, HSTRING, PCWSTR, Result, h, w};
 
 struct Handle(*mut c_void);
@@ -181,10 +182,25 @@ impl Question {
         Ok(&self.part[..n.min(self.part.len())])
     }
 
-    /// Sends the first `n` bytes of `part`.
-    fn write(&mut self, n: usize) -> Result<()> {
-        self.step(|r, part| unsafe { WinHttpWriteData(r, Some(part[..n].as_ptr() as _), n as u32, std::ptr::null_mut()) })?;
+    /// Sends the first `n` bytes of `part`. `meanwhile` is called while Windows takes them.
+    fn write(&mut self, n: usize, meanwhile: &dyn Fn(Option<u64>)) -> Result<()> {
+        (self.may)()?;
+        let request = self.request.as_ref().ok_or_else(refused)?.0;
+        unsafe { WinHttpWriteData(request, Some(self.part[..n].as_ptr() as _), n as u32, std::ptr::null_mut())? };
+        wait(&self.done, self.until, &|| {
+            meanwhile(self.confirmed());
+            (self.may)()
+        })?;
         Ok(())
+    }
+
+    /// Bytes the other side has confirmed over this connection, from Windows' own statistics;
+    /// nothing before Windows 10 1903. What only waits on this PC or is on its way is not in it.
+    fn confirmed(&self) -> Option<u64> {
+        let (mut info, mut size) = (TCP_INFO_v0::default(), size_of::<TCP_INFO_v0>() as u32);
+        let request = self.request.as_ref()?.0;
+        unsafe { WinHttpQueryOption(request, WINHTTP_OPTION_CONNECTION_STATS_V0, Some(&mut info as *mut _ as _), &mut size) }.ok()?;
+        Some(info.BytesOut.saturating_sub(info.BytesInFlight as u64 + info.BytesRetrans as u64))
     }
 }
 
@@ -211,13 +227,85 @@ fn ask(host: &str, path: &str) -> Result<String> {
 
 /// A connection over one adapter. Windows' own function for secure connections, which checks the
 /// certificate as always, but no proxy is used.
-struct Line(StreamSocket);
+struct Line<'a> {
+    socket: StreamSocket,
+    until: Instant,
+    /// Asked before each step.
+    may: &'a dyn Fn() -> bool,
+    looked: Cell<Instant>,
+}
 
-impl Drop for Line {
+impl Drop for Line<'_> {
     /// Also ends what is still under way.
     fn drop(&mut self) {
-        _ = self.0.Close();
+        _ = self.socket.Close();
     }
+}
+
+impl<'a> Line<'a> {
+    /// Over this adapter or not at all. `waits` is how much may wait on this PC to be sent, or as
+    /// much as Windows likes.
+    fn over(id: GUID, host: &str, waits: Option<u32>, may: &'a dyn Fn() -> bool) -> Result<Self> {
+        may_go(may)?;
+        let adapter = adapter(id).ok_or_else(refused)?;
+        let line = Line { socket: StreamSocket::new()?, until: Instant::now() + LONGEST, may, looked: Cell::new(Instant::now()) };
+        if let Some(most) = waits {
+            line.socket.Control()?.SetOutboundBufferSizeInBytes(most)?;
+        }
+        let name = HostName::CreateHostName(&HSTRING::from(host))?;
+        let (tell, done) = channel();
+        line.socket.ConnectWithProtectionLevelAndAdapterAsync(&name, h!("443"), SocketProtectionLevel::Tls12, &adapter)?.when(move |r| _ = tell.send(r))?;
+        line.wait(&done)?;
+        // Windows promises to try this adapter, so it is checked before anything is asked
+        if line.socket.Information()?.LocalAddress()?.IPInformation()?.NetworkAdapter()?.NetworkAdapterId()? != id {
+            return Err(refused());
+        }
+        may_go(may)?;
+        Ok(line)
+    }
+
+    /// The gate all the time, and the longer look at the network a few times a second.
+    fn wait<T>(&self, done: &Receiver<Result<T>>) -> Result<T> {
+        wait(done, self.until, &|| {
+            if self.looked.get().elapsed() < Duration::from_millis(250) {
+                return gate();
+            }
+            self.looked.set(Instant::now());
+            may_go(self.may)
+        })
+    }
+
+    fn writer(&self) -> Result<DataWriter> {
+        DataWriter::CreateDataWriter(&self.socket.OutputStream()?)
+    }
+
+    fn write(&self, to: &DataWriter, bytes: &[u8]) -> Result<()> {
+        to.WriteBytes(bytes)?;
+        let (tell, done) = channel();
+        to.StoreAsync()?.when(move |r| _ = tell.send(r))?;
+        self.wait(&done)?;
+        Ok(())
+    }
+
+    fn reader(&self) -> Result<DataReader> {
+        let from = DataReader::CreateDataReader(&self.socket.InputStream()?)?;
+        from.SetInputStreamOptions(InputStreamOptions::Partial)?;
+        Ok(from)
+    }
+
+    /// The next part of the answer, no longer than `part`; nothing when it is over.
+    fn read<'p>(&self, from: &DataReader, part: &'p mut [u8]) -> Result<&'p [u8]> {
+        let (tell, done) = channel();
+        from.LoadAsync(part.len() as u32)?.when(move |r| _ = tell.send(r))?;
+        let n = (self.wait(&done)? as usize).min(part.len());
+        from.ReadBytes(&mut part[..n])?;
+        Ok(&part[..n])
+    }
+}
+
+fn may_go(may: &dyn Fn() -> bool) -> Result<()> {
+    gate()?;
+    if may() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) }
 }
 
 /// Waits for Windows, but no longer than that, and only while it may.
@@ -239,6 +327,13 @@ fn adapter(id: GUID) -> Option<NetworkAdapter> {
     all.into_iter().filter_map(|h| h.IPInformation().ok()?.NetworkAdapter().ok()).find(|a| a.NetworkAdapterId().is_ok_and(|i| i == id))
 }
 
+/// The adapter Windows takes for the internet, for a test.
+#[cfg(test)]
+pub fn first_adapter() -> Option<u128> {
+    let used = NetworkInformation::GetInternetConnectionProfile().ok()?;
+    Some(used.NetworkAdapter().ok()?.NetworkAdapterId().ok()?.to_u128())
+}
+
 /// One question that goes out over this adapter or not at all. `may` is asked before each step, and
 /// before the answer is given back. Waits, so never call it from the thread of the windows.
 pub fn get_over(id: u128, host: &str, path: &str, may: impl Fn() -> bool) -> Option<String> {
@@ -246,54 +341,26 @@ pub fn get_over(id: u128, host: &str, path: &str, may: impl Fn() -> bool) -> Opt
 }
 
 fn ask_over(id: GUID, host: &str, path: &str, may: &dyn Fn() -> bool) -> Result<String> {
-    let may = || gate().and_then(|_| if may() { Ok(()) } else { Err(Error::from_hresult(E_ACCESSDENIED)) });
-    // the gate all the time, and the longer look at the network a few times a second
-    let looked = Cell::new(Instant::now());
-    let still = || {
-        if looked.get().elapsed() < Duration::from_millis(250) {
-            return gate();
-        }
-        looked.set(Instant::now());
-        may()
-    };
-    may()?;
-    let until = Instant::now() + LONGEST;
-    let over = adapter(id).ok_or_else(refused)?;
-    let line = Line(StreamSocket::new()?);
-    let name = HostName::CreateHostName(&HSTRING::from(host))?;
-    let (tell, done) = channel();
-    line.0.ConnectWithProtectionLevelAndAdapterAsync(&name, h!("443"), SocketProtectionLevel::Tls12, &over)?.when(move |r| _ = tell.send(r))?;
-    wait(&done, until, &still)?;
-    // Windows promises to try this adapter, so it is checked before anything is asked
-    if line.0.Information()?.LocalAddress()?.IPInformation()?.NetworkAdapter()?.NetworkAdapterId()? != id {
-        return Err(refused());
-    }
-    may()?;
-    let to = DataWriter::CreateDataWriter(&line.0.OutputStream()?)?;
-    to.WriteBytes(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CyberDash\r\nConnection: close\r\n\r\n").as_bytes())?;
-    let (tell, done) = channel();
-    to.StoreAsync()?.when(move |r| _ = tell.send(r))?;
-    wait(&done, until, &still)?;
-    let from = DataReader::CreateDataReader(&line.0.InputStream()?)?;
-    from.SetInputStreamOptions(InputStreamOptions::Partial)?;
-    let mut all = Vec::new();
+    let line = Line::over(id, host, None, may)?;
+    line.write(&line.writer()?, head("GET", host, path, "").as_bytes())?;
+    let (from, mut part, mut all) = (line.reader()?, vec![0; 8192], Vec::new());
     loop {
-        let (tell, done) = channel();
-        from.LoadAsync(8192)?.when(move |r| _ = tell.send(r))?;
-        let n = wait(&done, until, &still)? as usize;
-        if n == 0 {
+        let part = line.read(&from, &mut part)?;
+        if part.is_empty() {
             break;
         }
-        let mut part = vec![0; n];
-        from.ReadBytes(&mut part)?;
-        all.extend(part);
+        all.extend_from_slice(part);
         if all.len() > MOST {
             return Err(refused());
         }
     }
-    may()?;
+    may_go(may)?;
     let all = String::from_utf8(all).map_err(|_| refused())?;
     body(&all).map(String::from).ok_or_else(refused)
+}
+
+fn head(verb: &str, host: &str, path: &str, more: &str) -> String {
+    format!("{verb} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CyberDash\r\n{more}Connection: close\r\n\r\n")
 }
 
 /// What stands below the head of an answer. Anything but "200, here it is" is refused.
@@ -317,20 +384,87 @@ pub fn receive(host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool) -> 
     }
 }
 
-/// For the speed test only: sends that many zeros.
-pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool) -> Result<()> {
+/// For the speed test only: sends that many zeros. `count` hears how much was given to Windows,
+/// `arrived` how many of all these bytes are on the other side.
+pub fn send(host: &str, path: &str, bytes: u32, count: &mut dyn FnMut(usize) -> bool, arrived: &dyn Fn(u64)) -> Result<()> {
     let mut question = Question::new(w!("POST"), host, path, 64 * 1024)?;
     question.send(bytes)?;
+    // the first words of the connection do not count
+    let before = question.confirmed();
     let mut left = bytes as usize;
     while left > 0 {
         let n = left.min(64 * 1024);
-        question.write(n)?;
+        let given = (bytes as usize - left) as u64;
+        question.write(n, &|now| arrived(now.zip(before).map_or(given, |(all, b)| all.saturating_sub(b).min(given + n as u64))))?;
         left -= n;
         if !count(n) {
             return Ok(());
         }
     }
     question.answered()
+}
+
+/// The first part of an answer, up to where its content starts, must say "200, here it is".
+fn begun(line: &Line, from: &DataReader, part: &mut [u8]) -> Result<usize> {
+    let mut all = Vec::new();
+    loop {
+        let more = line.read(from, part)?;
+        all.extend_from_slice(more);
+        if let Some(at) = all.windows(4).position(|w| w == b"\r\n\r\n") {
+            let good = std::str::from_utf8(&all[..at + 4]).ok().and_then(body).is_some();
+            return if good { Ok(all.len() - at - 4) } else { Err(refused()) };
+        }
+        if more.is_empty() || all.len() > MOST {
+            return Err(refused());
+        }
+    }
+}
+
+/// As `receive`, over this adapter and no other.
+pub fn receive_over(id: u128, host: &str, path: &str, count: &mut dyn FnMut(usize) -> bool, may: &dyn Fn() -> bool) -> Result<()> {
+    let line = Line::over(GUID::from_u128(id), host, None, may)?;
+    line.write(&line.writer()?, head("GET", host, path, "").as_bytes())?;
+    let (from, mut part) = (line.reader()?, vec![0; 64 * 1024]);
+    let mut n = begun(&line, &from, &mut part)?;
+    while count(n) {
+        n = line.read(&from, &mut part)?.len();
+        if n == 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// How much may wait on this PC to be sent. Windows tells nothing about what the other side has
+/// confirmed here, and by itself lets this grow during the test, which would count as sent.
+const WAITS: u32 = 1024 * 1024;
+
+/// As `send`, over this adapter and no other.
+pub fn send_over(
+    id: u128,
+    host: &str,
+    path: &str,
+    bytes: u32,
+    count: &mut dyn FnMut(usize) -> bool,
+    arrived: &dyn Fn(u64),
+    may: &dyn Fn() -> bool,
+) -> Result<()> {
+    let line = Line::over(GUID::from_u128(id), host, Some(WAITS), may)?;
+    let to = line.writer()?;
+    line.write(&to, head("POST", host, path, &format!("Content-Length: {bytes}\r\n")).as_bytes())?;
+    let (zeros, mut given) = (vec![0; 64 * 1024], 0);
+    while given < bytes {
+        let n = (bytes - given).min(zeros.len() as u32);
+        line.write(&to, &zeros[..n as usize])?;
+        given += n;
+        arrived(given.saturating_sub(WAITS) as u64);
+        if !count(n as usize) {
+            return Ok(());
+        }
+    }
+    begun(&line, &line.reader()?, &mut [0; 8192])?;
+    arrived(bytes as u64);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -346,7 +480,10 @@ mod tests {
             assert_eq!(ask(host, "/").unwrap_err().code(), E_ACCESSDENIED, "{host}");
             let mut none = |_| panic!("{host} got something through");
             assert_eq!(receive(host, "/", &mut none).unwrap_err().code(), E_ACCESSDENIED);
-            assert_eq!(send(host, "/", 9, &mut none).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(send(host, "/", 9, &mut none, &|_| ()).unwrap_err().code(), E_ACCESSDENIED);
+            let never = || -> bool { panic!("the gate comes first") };
+            assert_eq!(receive_over(1, host, "/", &mut none, &never).unwrap_err().code(), E_ACCESSDENIED);
+            assert_eq!(send_over(1, host, "/", 9, &mut none, &|_| (), &never).unwrap_err().code(), E_ACCESSDENIED);
             assert_eq!(ask_over(GUID::zeroed(), host, "/", &|| panic!("the gate comes first")).unwrap_err().code(), E_ACCESSDENIED);
             assert!(get(host, "/").is_none() && from.elapsed() < Duration::from_millis(50), "{host} was looked up");
         }

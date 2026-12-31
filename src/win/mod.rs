@@ -17,7 +17,7 @@ mod tray;
 mod web;
 
 use crate::model::{SIZES, Section, Settings, part};
-use crate::readings::{Held, Link, Readings, State};
+use crate::readings::{Held, Link, Readings, State, Way};
 use crate::settings;
 use crate::ui::canvas::Art;
 use crate::ui::dash;
@@ -558,8 +558,8 @@ impl App {
             now.clock = self.clocks.of(&self.settings);
         }
         // new drives or a first reading change the menu too
-        let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s))).collect::<Vec<_>>();
-        let menu_changes = self.menu.is_some() && (completed || met || names(&now) != names(&self.now) || now.net.network != self.now.net.network);
+        let names = |r: &Readings| r.sections().into_iter().map(|s| (s, r.label(s), r.adapter(s).and_then(|n| n.network))).collect::<Vec<_>>();
+        let menu_changes = self.menu.is_some() && (completed || met || names(&now) != names(&self.now));
         let same = now == self.now;
         let hot: Vec<_> = now.fried.iter().filter(|s| !self.now.fried.contains(s) && self.settings.shows(**s, part::TEMPERATURE)).copied().collect();
         self.now = now;
@@ -578,7 +578,7 @@ impl App {
         }
         let ready = self.now.net.network.is_some() && self.now.net.state == State::Online && self.settings.has(Section::Net);
         if ready && !self.settings.asked && !covered && self.held.is_none() && self.menu.is_none() && self.dialog.is_none() {
-            self.open_speed(true);
+            self.open_speed(true, Section::Net);
         }
     }
 

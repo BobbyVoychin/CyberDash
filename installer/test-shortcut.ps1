@@ -1,6 +1,6 @@
 # Tries the last page of the installer with its window, on a trial that stands beside the real CyberDash:
-#   iscc /DVersion=1.6.7 /DTrial installer\cyberdash.iss
-#   installer\test-shortcut.ps1 target\installer\CyberDash-trial-1.6.7-windows.exe
+#   iscc /DVersion=1.6.8 /DTrial installer\cyberdash.iss
+#   installer\test-shortcut.ps1 target\installer\CyberDash-trial-1.6.8-windows.exe
 # It clicks through the installer by itself. With -Pictures it keeps a picture of each last page there.
 param([Parameter(Mandatory)][string]$Installer, [string]$Pictures)
 $ErrorActionPreference = 'Stop'

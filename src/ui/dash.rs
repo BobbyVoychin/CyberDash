@@ -645,7 +645,7 @@ impl<'a> Dash<'a> {
                 Section::Net | Section::Adapter(_) => {
                     let Some(net) = n.adapter(section) else { continue };
                     about = if net.title.is_empty() || net.title == kind { kind.into() } else { format!("{}, {kind}", net.title) };
-                    let internet = self.s.internet(net.network).filter(|_| section == Section::Net);
+                    let internet = self.s.internet(net.network);
                     let link = net.speed.filter(|v| *v > 0).map(r::link);
                     // nobody knows how much a tunnel or a made-up adapter could carry
                     bar = net.link.is_physical() || net.link == r::Link::None;
@@ -659,10 +659,12 @@ impl<'a> Dash<'a> {
                             _ => (State::Disconnected.word(), true, "Windows says the adapter of this VPN is not connected"),
                         });
                     }
+                    let of_internet = internet.map(|[down, up]| format!("Share of your internet speed: {down} Mbps down, {up} Mbps up")).unwrap_or_default();
+                    share = of_internet.clone();
                     if section == Section::Net {
                         name = kind.into();
                         share = match (internet, &link) {
-                            (Some([down, up]), _) => format!("Share of your internet speed: {down} Mbps down, {up} Mbps up"),
+                            (Some(_), _) => of_internet.clone(),
                             (None, Some(link)) if net.network.is_some() => {
                                 format!("Share of the link, {link}. For a share of your internet speed, set it in the menu under Settings")
                             }

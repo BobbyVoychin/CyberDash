@@ -62,6 +62,8 @@ pub enum Action {
     DownBox,
     UpBox,
     SaveSpeed,
+    /// The internet speed of a network that is not the main one.
+    SpeedOf(Section),
     Measure,
     StopTest,
 }

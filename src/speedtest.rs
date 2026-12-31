@@ -16,13 +16,17 @@ pub fn down_path() -> String {
 /// Fast lines need more than one connection to be filled.
 pub const LINES: usize = 4;
 /// Bytes for download and for upload. A little stays free for what is on its way when it stops.
-pub const LIMITS: [u64; 2] = [190_000_000, 90_000_000];
+/// Nearly the same for both, or the upload of a fast line is over before it shows what it keeps up.
+pub const LIMITS: [u64; 2] = [155_000_000, 125_000_000];
 /// Seconds for each way.
 pub const SECONDS: f64 = 5.0;
 /// Seconds to wait for the first byte.
 pub const PATIENCE: f64 = 8.0;
 
-/// One way of the test. Counts all bytes so far, at some moments.
+/// Seconds of one slice when the speed is worked out.
+const SLICE: f64 = 0.5;
+
+/// One way of the test: all bytes that had arrived at some moments, not those only on their way.
 #[derive(Default)]
 pub struct Meter(Vec<(f64, u64)>);
 
@@ -33,6 +37,9 @@ impl Meter {
 
     /// Megabits a second. The first second does not count, because a connection starts slowly;
     /// on a line so fast that the limit ends it early, the first part does not count.
+    ///
+    /// What the line keeps up counts, not its best moment: the middle one of all slices when a
+    /// burst makes the average too good, and the average when the line has gaps.
     pub fn speed(&self) -> Option<u32> {
         let (end, all) = *self.0.last()?;
         let skip = if end >= 2.0 { 1.0 } else { end * 0.4 };
@@ -40,8 +47,21 @@ impl Meter {
         if end - from < 0.2 || all <= before {
             return None;
         }
-        let speed = (all - before) as f64 * 8.0 / 1e6 / (end - from);
+        let average = (all - before) as f64 / (end - from);
+        let count = ((end - from) / SLICE + 0.01) as usize;
+        let long = (end - from) / count.max(1) as f64;
+        let mut slices: Vec<f64> = (0..count).map(|i| (self.at(from + (i + 1) as f64 * long) - self.at(from + i as f64 * long)) / long).collect();
+        slices.sort_by(f64::total_cmp);
+        let middle = if count < 3 { average } else { (slices[(count - 1) / 2] + slices[count / 2]) / 2.0 };
+        let speed = average.min(middle) * 8.0 / 1e6;
         Some((speed.round() as u32).clamp(1, crate::model::Internet::MOST))
+    }
+
+    /// Bytes at this moment, also between two looks.
+    fn at(&self, seconds: f64) -> f64 {
+        let next = self.0.partition_point(|p| p.0 < seconds);
+        let (Some(b), Some(a)) = (self.0.get(next).or(self.0.last()), self.0.get(next.saturating_sub(1))) else { return 0.0 };
+        if b.0 <= a.0 { b.1 as f64 } else { a.1 as f64 + (b.1 - a.1) as f64 * (seconds - a.0) / (b.0 - a.0) }
     }
 }
 
@@ -74,6 +94,33 @@ mod tests {
         // ended early by the limit
         assert_eq!(steady(1.5, 0.3, 125e6), Some(1000));
         assert_eq!(steady(5.0, 0.0, 20e3), Some(1), "never zero");
+    }
+
+    /// The speed at each moment, in megabits a second.
+    fn line(speed: impl Fn(f64) -> f64) -> u32 {
+        let (mut m, mut all) = (Meter::default(), 0.0);
+        for i in 0..=100 {
+            let t = i as f64 * 0.05;
+            m.add(t, all as u64);
+            all += speed(t) * 0.05 * 1e6 / 8.0;
+        }
+        m.speed().unwrap()
+    }
+
+    #[test]
+    fn what_a_line_keeps_up_counts_not_its_best_moment() {
+        let near = |got: u32, want: f64| (got as f64 - want).abs() <= want * 0.02 + 1.0;
+        for speed in [2.0, 20.0, 324.0, 2_500.0] {
+            assert!(near(line(|_| speed), speed), "steady {speed}: {}", line(|_| speed));
+            // some lines are faster for the first seconds
+            assert!(near(line(|t| if t < 2.4 { speed * 3.0 } else { speed }), speed), "burst {speed}");
+            // up and down around it
+            let uneven = line(|t| speed * if (t * 4.0) as u32 % 2 == 0 { 1.4 } else { 0.6 });
+            assert!(near(uneven, speed), "uneven {speed}: {uneven}");
+            // half of the time nothing comes, so the average is the truth
+            let gaps = line(|t| if (t * 10.0) as u32 % 10 < 3 { 0.0 } else { speed });
+            assert!(gaps as f64 <= speed * 0.75 + 1.0, "gaps {speed}: {gaps}");
+        }
     }
 
     #[test]

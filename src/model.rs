@@ -84,7 +84,7 @@ const DRIVE: Names = &[
     TEMPERATURE,
 ];
 const NET: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Internet speed"), ("public", "Public IP"));
-/// The internet speed is only known for the main network.
+/// The menu says "Internet speed" here too once that is known.
 const ADAPTER: Names = details!(("speed", "Down and up"), ("name", "Network name"), ("private", "Private IP"), ("link", "Link speed"), ("public", "Public IP"));
 
 impl Section {

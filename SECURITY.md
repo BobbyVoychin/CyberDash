@@ -61,7 +61,7 @@ Only these things, all over an encrypted connection. The weather and your public
 | Weather, of one or both clocks | [Open-Meteo](https://open-meteo.com) | the places of your towns, rounded to about 10 km, and your public IP, as with any website | one request every 30 minutes for both, while Weather or Next 3 days is ticked for a clock with a town; after a failed answer, again a minute later | untick them in the menu, under Clock and Second clock |
 | Search for a town | Open-Meteo | the name you typed and the language it is written in; then the rounded places and time zones of the towns it found, to check their time | when you press Enter or click Find. A big city out of Windows' own list needs no search; its name is sent once if you tick its weather. So is a town set before version 1.6.1, to find its time zone. | do not search, or choose a city that shows while you type |
 | Your public IP | [Cloudflare](https://1.1.1.1) | your public IP | once an hour, and when your network changes; after a failed answer, again a minute later. Only in Nightmare mode, or if you tick it. Never in Noob, Player or Tryhard otherwise. You can also tick it for your other networks, which no mode does by itself. Then each is asked over its own adapter: once an hour, on a metered network once a day, and never around a VPN or a proxy set in Windows. (A proxy that your network hands out by itself, or a SOCKS proxy named inside a proxy script, cannot be seen.) The address of a VPN stands in its own section if you show it there, and only while the VPN carries your internet traffic; Nightmare ticks that by itself. It is the same one request. | untick Public IP under Networks in the menu |
-| Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again" | do not click it, or type your speed |
+| Speed test | [Cloudflare](https://speed.cloudflare.com) | your public IP and made-up data, up to 300 MB in all | when you click "Measure for me" or "Measure again". For a network that is not the main one it goes over that network only, and never around a VPN or a proxy set in Windows | do not click it, or type your speed |
 | Check for updates | [GitHub](https://github.com) | your public IP and the name CyberDash | when you click it in the About window | do not click it |
 | Check for updates, in the CyberDash of the Microsoft Store from version 1.6.4 on | Microsoft, by Windows and not by CyberDash itself | what Windows sends Microsoft for any app of the Store | when you click it in the About window. If there is a new version, "Update now" lets Windows ask you, download and install it. | do not click it |
 
@@ -131,17 +131,17 @@ On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the tw
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.7-windows.exe
+Get-FileHash .\CyberDash-1.6.8-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.7-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way, and open it straight after: it gets admin rights, and until then any program of yours could change a file in your downloads.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.8-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way, and open it straight after: it gets admin rights, and until then any program of yours could change a file in your downloads.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 For a file that GitHub built after this repository became public, [GitHub's own tool](https://cli.github.com) can also check that it was built from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.7-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.8-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 Versions built before that have no such proof, 1.6.1 and 1.6.2 among them. The tool then finds nothing, and the checksum is the way to check.

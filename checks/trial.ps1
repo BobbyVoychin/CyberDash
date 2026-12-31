@@ -20,7 +20,7 @@ $ui = [Windows.Automation.AutomationElement]
 $press = '^(Mode|Open|Section|Detail|Theme|ColourFor|Span|More|UseAdapter)\(.*\)$|^(Adapters|Help|AnyColour|Hat|OnTop)$'
 $slide = @{ Size = 80, 200, 100; Transparency = 0, 90, 15; Shade = 0, 100; Hue = 0, 100 }
 # goes online, opens another program, changes the PC, or only holds text
-$leave = '^(Quit|About|InternetSpeed|StartWithComputer|GetHelp|Suggest|CopyAddress|TownInfo|NoTown|ColourCode)$|^(TownBox|FindTown|Town|Colour)\(.*\)$'
+$leave = '^(Quit|About|InternetSpeed|StartWithComputer|GetHelp|Suggest|CopyAddress|TownInfo|NoTown|ColourCode)$|^(TownBox|FindTown|Town|Colour|SpeedOf)\(.*\)$'
 
 $towns = "first-clock = GMT Standard Time, London, United Kingdom`nfirst-clock-place = 51.5, -0.1`nsecond-clock = FLE Standard Time, Sofia, Bulgaria`nsecond-clock-place = 42.7, 23.3`n"
 $junk = [byte[]]::new(300000); [Random]::new(7).NextBytes($junk)

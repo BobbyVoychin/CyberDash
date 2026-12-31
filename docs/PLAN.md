@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.7
+# CyberDash: plan for version 1.6.8
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -54,11 +54,16 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
     The user gives both speeds, once for each network, by typing or measuring. On the first start a small panel, "Quick setup", asks for them by itself: "All of it is optional. With your internet speed, CyberDash shows how much of it you are using." (31 December 2026; opened from the menu it is still called "How fast is your internet?".) It can be skipped and does not ask again; the menu has it under Settings.
     A faster speed counts when it was held for 5 seconds, is more than 2% above, and is not above the link. Never corrected downwards. Until a speed is typed, the share is that of the link.
     Kept under the number Windows gives the network, never its name.
-  - **"Measure for me"** does it for them, with Cloudflare's public speed test (`speed.cloudflare.com`): four connections, up to 5 seconds each way, never more than 300 MB in all. The first second does not count. The result goes into the two boxes; the user saves it.
+  - **"Measure for me"** does it for them, with Cloudflare's public speed test (`speed.cloudflare.com`): four connections, up to 5 seconds each way, never more than 300 MB in all. The first second does not count. What the line keeps up counts, not its best moment: the average, or the middle one of the half seconds when that is lower. The result goes into the two boxes; the user saves it.
     - One click is one test, the first one too. Never at start, on a timer, after a network change, after sleep or as a retry. A test in the code makes sure nothing else can start it. It can be stopped, and closing the panel stops it.
     - The button is only in the panel, which the menu opens: there it says "Measure again" when a speed is known. On a metered connection the panel advises typing.
     - Refused under the tinfoil hat, also halfway.
-    - It measures the connection Windows uses for the internet, so with a VPN on, that of the VPN. When the user has fixed another network as the main one, the button is off and says why: it would measure the wrong one.
+    - Only what the other side has confirmed counts as uploaded (31 December 2026, version 1.6.8). Before, it was what had been handed to Windows, and up to 14 MB of that was seen still waiting on this PC. Windows' own statistics of the connection tell the difference. Over one adapter it does not give them, so there the part that may wait is kept at a fixed size and left out.
+    - Download may use 155 MB and upload 125 MB, before 190 and 90: the upload of a fast line was over after a second and a half.
+    - For the main network it measures the connection Windows uses for the internet, so with a VPN on, that of the VPN.
+    - **Each real network can have its own speed** (1.6.8): in the menu under Networks, in the part that opens below it. It counts for its percentage and stands in the place of the link speed. A test goes over that adapter and no other, as its public IP does, and only on a click there. While a VPN or a proxy would be gone around, the button is off and says why; one that comes on during a test ends it within a quarter of a second. Virtual networks and VPNs have none.
+    - A faster speed that is seen later corrects only that of the main network. Saving a new speed forgets one that was seen.
+    - After several tests in a row Cloudflare refuses for a while (seen on 31 December 2026). Then the panel says to try again later, or to type it.
     - Cloudflare publishes no rule for or against other apps using this server, and may close it to us. Chosen knowing that (30 December 2026). The address is in one place, `src/speedtest.rs`. Reopen if: Cloudflare objects; then a small server of our own, which their terms do not forbid. M-Lab is out, because it publishes the IP addresses of those who test.
   - VPN and made-up adapters (Tailscale, VMware) have no percentage and no bar, because nobody knows how much they could carry.
   - **The main network** (31 December 2026, version 1.6.7) is the one Windows sends the internet traffic through, also a made-up one that carries it, such as a Hyper-V switch. Below a VPN it is the real connection with the cheapest way out. Without any way out: one with internet, then a connected one, Wi-Fi first. Or always one network picked by the user.
@@ -375,10 +380,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7. 11. A speed test that does not flatter, for each network, 1.6.8.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.7.
+Not built yet, and nothing here holds up 1.6.8.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

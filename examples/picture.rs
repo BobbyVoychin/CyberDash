@@ -136,6 +136,7 @@ fn sample(busy: bool) -> Readings {
             public_ip: Some("203.0.113.24".into()),
             in_use: true,
             ip_of_vpn: false,
+            alone: false,
         },
         ..Default::default()
     };
@@ -411,11 +412,14 @@ fn questions(art: &mut Art, folder: &std::path::Path) {
         a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
     let networks = || vec![(1, "Wi-Fi".into()), (2, "Ethernet".into())];
-    for (name, main, elsewhere) in [("ask-networks", None, false), ("ask-other-network", Some(1), true)] {
+    for (name, main, way) in [("ask-networks", None, Way::Usual), ("ask-other-network", Some(1), Way::None)] {
         let mut a = Ask::new(1, None, true, false, false);
-        (a.networks, a.main, a.elsewhere) = (networks(), main, elsewhere);
+        (a.networks, a.main, a.way) = (networks(), main, way);
         a.draw(art, 1.5).save_png(folder.join(format!("{name}.png"))).unwrap();
     }
+    let mut own = Ask::new(1, None, false, false, false);
+    (own.way, own.name) = (Way::Over(1), Some("Wi-Fi".into()));
+    own.draw(art, 1.5).save_png(folder.join("ask-one-network.png")).unwrap();
     let mut wrong = Ask::new(1, None, false, false, true);
     wrong.write(Some("67.5"));
     wrong.focus = Some(Action::UpBox);
@@ -568,12 +572,20 @@ fn main() {
 
     // a cable and Wi-Fi, each with its own public IP
     let mut both = calm.clone();
-    let second = Net { down: Some(0.1), up: Some(0.0), name: Some("Maple 5G".into()), ..other(2, "Wi-Fi", Link::Wifi, State::Online) };
+    let second = Net {
+        down: Some(0.1),
+        up: Some(0.0),
+        name: Some("Maple 5G".into()),
+        network: Some(9),
+        speed: Some(866_000_000),
+        ..other(2, "Wi-Fi", Link::Wifi, State::Online)
+    };
     both.adapters = vec![Net { public_ip: Some("198.51.100.7".into()), ..second }];
     let mut each = base.clone();
     each.set_mode(Mode::Nightmare, &sections);
     each.toggle_section(Section::Adapter(2));
     each.toggle_detail(Section::Adapter(2), part::FOURTH);
+    each.set_internet(9, Internet::new([90, 20]));
     save("two-networks", &each, &both, 1.0);
 
     // a VPN that carries the internet traffic shows the address, and the network below it none
@@ -743,6 +755,7 @@ fn main() {
     some.set_mode(Mode::Nightmare, &sections);
     some.toggle_section(Section::Adapter(2));
     some.toggle_detail(Section::Adapter(2), part::FOURTH);
+    two.adapters.iter_mut().filter(|n| n.id == 2).for_each(|n| n.network = Some(9));
     picture("menu-networks", &mut m, &some, &two, 2000.0);
     m.quiet_networks = true;
     picture("menu-all-networks", &mut m, &some, &two, 2000.0);

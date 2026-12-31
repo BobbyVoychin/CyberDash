@@ -310,6 +310,19 @@ pub struct Net {
     pub in_use: bool,
     /// The public IP is that of a VPN on top of it, which is what websites see.
     pub ip_of_vpn: bool,
+    /// It has a way to the internet of its own, and nothing hides this PC that would be gone around.
+    pub alone: bool,
+}
+
+/// Which way a speed test goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// The one Windows takes by itself.
+    Usual,
+    /// Over this adapter and no other.
+    Over(u128),
+    /// A test would measure another network.
+    None,
 }
 
 impl Net {
@@ -589,12 +602,17 @@ impl Readings {
         if all.len() > 1 { all } else { Vec::new() }
     }
 
-    /// The network a speed is for when this one is the main one, and whether it can be measured: a
-    /// test goes over the one in use. Without a connection the speed is for the one in use.
-    pub fn speed_of(&self, main: u128) -> Option<(u128, bool)> {
+    /// The network a speed is for when this one is the main one, and how it can be measured.
+    /// Without a connection the speed is for the one in use.
+    pub fn speed_of(&self, main: u128) -> Option<(u128, Way)> {
         let used = [&self.net].into_iter().chain(&self.adapters).find(|n| n.in_use);
-        let own = self.network(main).and_then(|n| Some((n.network?, n.in_use || used.is_none())));
-        own.or_else(|| Some((used?.network?, true)))
+        let way = |n: &Net| match n.alone {
+            _ if n.in_use || used.is_none() => Way::Usual,
+            true => Way::Over(n.id),
+            false => Way::None,
+        };
+        let own = self.network(main).and_then(|n| Some((n.network?, way(n))));
+        own.or_else(|| Some((used?.network?, Way::Usual)))
     }
 
     pub fn drive(&self, s: Section) -> Option<&Drive> {

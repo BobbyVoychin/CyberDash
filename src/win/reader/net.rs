@@ -490,6 +490,9 @@ impl Net {
         }));
         now.in_use = in_use == Some(now.id);
         others.iter_mut().for_each(|n| n.in_use = in_use == Some(n.id));
+        for n in [&mut now].into_iter().chain(&mut others) {
+            n.alone = matches!(self.road(n, false), Road::Own(_));
+        }
         others.sort_by_cached_key(readings::Net::place);
         (new.net, new.adapters) = (now, others);
         if !want.part(Section::Net, part::FIRST) {

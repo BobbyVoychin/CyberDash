@@ -8,7 +8,7 @@ use super::icons::Icon;
 use super::text::Weight::*;
 use super::widgets::*;
 use crate::model::Internet;
-use crate::readings;
+use crate::readings::{self, Way};
 use crate::speedtest::Progress;
 use tiny_skia::Pixmap;
 
@@ -20,9 +20,10 @@ const LINE: f32 = 17.0;
 
 const HOW: &str = "Give your internet speed once and CyberDash shows how much of it you are using; if it ever sees a faster speed, it uses that instead.";
 const QUICK: &str = "All of it is optional. With your internet speed, CyberDash shows how much of it you are using.";
+const ITS: &str = "Give the speed of this network once and CyberDash shows how much of it you are using.";
 const WHERE: &str = "Or type it: it is on your broadband contract.";
 const TEST: &str = "About 10 seconds, up to 300 MB, only when you press it. Cloudflare answers and sees your public IP.";
-const ELSEWHERE: &str = "A test would go over the network in use, which is another one. So please type the speed of this one.";
+const ELSEWHERE: &str = "A test cannot go over this network alone now, or it would go around a VPN or a proxy. Please type its speed.";
 const METERED: &str = "This connection is metered and a test can use up to 300 MB. It is better to type it.";
 
 const AMBER: Rgb = Rgb(0xffb340);
@@ -37,8 +38,10 @@ pub struct Ask {
     pub networks: Vec<(u128, String)>,
     /// The chosen one; nothing for the one in use.
     pub main: Option<u128>,
-    /// What this PC sends goes over another network, so a test would measure that one.
-    pub elsewhere: bool,
+    /// How a test would go.
+    pub way: Way,
+    /// Its name, when it is not the main network.
+    pub name: Option<String>,
     known: Option<Internet>,
     down: String,
     up: String,
@@ -75,7 +78,8 @@ impl Ask {
             hat,
             networks: Vec::new(),
             main: None,
-            elsewhere: false,
+            way: Way::Usual,
+            name: None,
             known,
             down,
             up,
@@ -99,7 +103,7 @@ impl Ask {
                 [self.down, self.up] = speeds.map(|v| v.to_string());
                 (self.note, self.good) = ("Measured. Press Save to use it.", true);
             }
-            Some(Progress::Failed) => self.note = "No good answer. Please type it.",
+            Some(Progress::Failed) => self.note = "No good answer. Try again later, or type it.",
             running => self.test = running,
         }
         // the button and "Stop" take each other's place
@@ -152,7 +156,11 @@ impl Ask {
 
     pub fn draw(&mut self, art: &mut Art, scale: f32) -> Pixmap {
         // the first time it asks for more than the speed
-        let (title, says) = if self.first { ("Quick setup", QUICK) } else { ("How fast is your internet?", HOW) };
+        let (title, says) = match &self.name {
+            _ if self.first => ("Quick setup".into(), QUICK),
+            Some(name) => (format!("How fast is {}?", art.fonts.fit(name, Medium, 16.0, W - 110.0)), ITS),
+            None => ("How fast is your internet?".into(), HOW),
+        };
         let how = art.fonts.wrap(says, Regular, 12.5, W);
         let seen = self.known.filter(Internet::is_corrected).map(|k| {
             let text = format!("In use now: {}, the fastest seen here. Save goes back to your own numbers.", readings::internet(k.speed()));
@@ -161,7 +169,7 @@ impl Ask {
         let button = 46.0 + how.len() as f32 * LINE + 9.0;
         let about = art.fonts.wrap(
             match () {
-                _ if self.elsewhere => ELSEWHERE,
+                _ if self.way == Way::None => ELSEWHERE,
                 _ if self.metered => METERED,
                 _ => TEST,
             },
@@ -171,7 +179,7 @@ impl Ask {
         );
         let off = match () {
             _ if self.hat => Some("off: Tinfoil hat"),
-            _ if self.elsewhere => Some("off: not in use"),
+            _ if self.way == Way::None => Some("off: not possible"),
             _ => None,
         };
         let below = button + 37.0 + about.len() as f32 * 15.0 + 12.0;
@@ -187,7 +195,7 @@ impl Ask {
         c.fill(area, 14.0, BACK);
         c.outline(area, 14.0, 1.0, Rgb(0xffffff).alpha(0.14));
         c.offset = (MARGIN, MARGIN);
-        c.text(title, X, 17.0, 16.0, Medium, BRIGHT);
+        c.text(&title, X, 17.0, 16.0, Medium, BRIGHT);
         for (i, line) in how.iter().enumerate() {
             c.text(line, X, 46.0 + i as f32 * LINE, 12.5, Regular, SOFT);
         }
@@ -365,20 +373,22 @@ mod tests {
         assert_eq!(now.real_networks(), [], "one real adapter: nothing to choose");
         now.adapters.push(Net { network: Some(11), ..net(1, Link::Wifi, false) });
         assert_eq!(now.real_networks(), [(1, "Wi-Fi".into()), (2, "Ethernet".into())]);
-        // the speed belongs to the chosen one, and a test only measures the one in use
-        assert_eq!((now.speed_of(2), now.speed_of(1), now.speed_of(3)), (Some((12, true)), Some((11, false)), Some((12, true))));
+        // the speed belongs to the chosen one, and a test measures that one or is not there
+        assert_eq!((now.speed_of(2), now.speed_of(1), now.speed_of(3)), (Some((12, Way::Usual)), Some((11, Way::None)), Some((12, Way::Usual))));
+        now.adapters[2].alone = true;
+        assert_eq!((now.speed_of(2), now.speed_of(1)), (Some((12, Way::Usual)), Some((11, Way::Over(1)))));
         let mut art = Art::new();
         let mut a = Ask::new(12, None, true, false, false);
         a.draw(&mut art, 1.0);
         let short = a.height;
         a.networks = now.real_networks();
-        for (main, elsewhere) in [(None, false), (Some(1), true)] {
-            (a.main, a.elsewhere) = (main, elsewhere);
+        for (main, way) in [(None, Way::Usual), (Some(1), Way::None), (Some(1), Way::Over(1))] {
+            (a.main, a.way) = (main, way);
             a.draw(&mut art, 1.0);
             assert!(all_differ(&a.widgets) && a.height > short);
             let chosen: Vec<_> = a.widgets.iter().filter(|w| w.role == Role::Radio && w.checked == Some(true)).map(|w| w.action.clone()).collect();
             assert_eq!(chosen, [Action::UseAdapter(main)]);
-            assert_eq!(a.widgets.iter().any(|w| w.action == Action::Measure && w.role == Role::Button), !elsewhere);
+            assert_eq!(a.widgets.iter().any(|w| w.action == Action::Measure && w.role == Role::Button), way != Way::None);
         }
     }
 

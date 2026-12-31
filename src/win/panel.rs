@@ -250,10 +250,12 @@ impl App {
 
     /// Asks for the internet speed beside the dashboard. On the first start it takes nothing away
     /// from what the user is doing: it does not become the window that gets the typing.
-    pub fn open_speed(&mut self, first: bool) {
-        let Some(network) = self.now.net.network else { return };
-        let mut ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat, self.now.net.metered);
-        ask.elsewhere = self.now.speed_of(self.now.net.id).is_some_and(|(_, measured)| !measured);
+    pub fn open_speed(&mut self, first: bool, section: Section) {
+        let Some(net) = self.now.adapter(section) else { return };
+        let Some(network) = net.network else { return };
+        let mut ask = Ask::new(network, self.settings.internet.get(&network).copied(), first, self.settings.hat, net.metered);
+        ask.way = self.now.speed_of(net.id).map_or(Way::None, |s| s.1);
+        ask.name = (section != Section::Net).then(|| net.label());
         if first {
             ask.networks = self.now.real_networks();
             ask.main = self.settings.adapter.as_ref().map(|a| a.0);
@@ -270,14 +272,18 @@ impl App {
     }
 
     fn start_test(&mut self) {
-        let elsewhere = self.dialog.as_mut().and_then(Panel::ask).is_some_and(|a| a.elsewhere);
-        if self.settings.hat || elsewhere || self.dialog.as_ref().is_none_or(Panel::is_testing) {
+        let over = match self.dialog.as_mut().and_then(Panel::ask).map(|a| a.way) {
+            Some(Way::Usual) => None,
+            Some(Way::Over(id)) => Some(id),
+            Some(Way::None) | None => return,
+        };
+        if self.settings.hat || self.dialog.as_ref().is_none_or(Panel::is_testing) {
             return;
         }
         // pressing it is a choice, so from now on the app may go online
         self.settings.fresh = false;
         self.set_gate();
-        let test = Test::start(self.dash);
+        let test = Test::start(self.dash, over);
         let Some(p) = &mut self.dialog else { return };
         p.test = test;
         let now = p.test.as_ref().map_or(Progress::Failed, Test::progress);
@@ -562,9 +568,9 @@ impl App {
                 self.close_menu();
                 return self.open_about();
             }
-            After::AskSpeed => {
+            After::AskSpeed(section) => {
                 self.close_menu();
-                return self.open_speed(false);
+                return self.open_speed(false, section);
             }
             After::Quit => return self.quit(),
         }
@@ -672,10 +678,12 @@ impl App {
                 let speed = self.now.speed_of(self.settings.last_main);
                 let Some(ask) = self.dialog.as_mut().and_then(Panel::ask) else { return };
                 ask.main = *id;
-                if let Some((network, measured)) = speed {
-                    (ask.network, ask.elsewhere) = (network, !measured);
+                let before = ask.way;
+                if let Some((network, way)) = speed {
+                    (ask.network, ask.way) = (network, way);
                 }
-                if ask.elsewhere && self.dialog.as_ref().is_some_and(Panel::is_testing) {
+                // what it measured so far was another network
+                if ask.way != before && self.dialog.as_ref().is_some_and(Panel::is_testing) {
                     self.stop_test();
                 }
                 self.tell_reader();

@@ -107,8 +107,8 @@ pub enum After {
         idea: bool,
     },
     CopyAddress,
-    /// Ask for the internet speed.
-    AskSpeed,
+    /// Ask for the internet speed of this network.
+    AskSpeed(Section),
     About,
     Quit,
 }
@@ -370,7 +370,8 @@ impl Menu {
                 self.start_with_computer = !self.start_with_computer;
                 return After::StartWithComputer(self.start_with_computer);
             }
-            Action::InternetSpeed => return After::AskSpeed,
+            Action::InternetSpeed => return After::AskSpeed(Section::Net),
+            Action::SpeedOf(s) => return After::AskSpeed(*s),
             Action::About => return After::About,
             Action::Quit => return After::Quit,
             _ => return After::Redraw,
@@ -775,8 +776,11 @@ impl Page<'_, '_> {
             self.widgets.push(Widget::new(Action::TownInfo, Role::Text, about.join(" "), area));
         }
         let w = (W - 14.0) / 2.0;
+        let network = self.now.adapter(s).filter(|n| matches!(s, Section::Adapter(_)) && n.link.is_physical()).and_then(|n| n.network);
         for (i, detail) in s.listed().enumerate() {
-            let label = list[detail as usize].1;
+            // the same line shows the one or the other
+            let known = detail == part::THIRD && self.s.internet(network).is_some();
+            let label = if known { "Internet speed" } else { list[detail as usize].1 };
             let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
             let blocked = self.s.is_blocked(s, detail);
@@ -826,7 +830,10 @@ impl Page<'_, '_> {
             end += 16.8;
         }
         end += 6.0;
-        end
+        match network {
+            Some(n) => self.speed_line(Action::SpeedOf(s), n, end) + 4.0,
+            None => end,
+        }
     }
 
     /// The time zone a clock has from its town, and why there is no weather.
@@ -1188,6 +1195,10 @@ impl Page<'_, '_> {
     fn internet(&mut self, y: f32) -> f32 {
         let net = &self.now.net;
         let Some(network) = net.network else { return y };
+        self.speed_line(Action::InternetSpeed, network, y)
+    }
+
+    fn speed_line(&mut self, a: Action, network: u128, y: f32) -> f32 {
         let known = self.s.internet.get(&network);
         let (label, note) = match known {
             Some(v) => ("Internet speed", readings::internet(v.speed())),
@@ -1195,7 +1206,7 @@ impl Page<'_, '_> {
         };
         let area = Area::new(X, y + 1.5, W, 28.0);
         let say = if note.is_empty() { label.into() } else { format!("{label}, {note}") };
-        self.add(Widget::new(Action::InternetSpeed, Role::Button, say, area), true);
+        self.add(Widget::new(a, Role::Button, say, area), true);
         self.line(Icon::Speed, label, y);
         if let Some(c) = &mut self.c {
             c.text_right(&note, X + W - 6.0, y + 8.2, 11.5, Regular, DIM);
@@ -1328,7 +1339,7 @@ mod tests {
     fn all_networks_are_on_one_line_and_none_is_there_twice() {
         use crate::readings::Net;
         let net = |id, title: &str, link, state| Net { id, title: title.into(), link, state, ..Default::default() };
-        let now = Readings {
+        let mut now = Readings {
             net: net(2, "Ethernet", Link::Ethernet, State::Online),
             adapters: vec![
                 net(5, "VMware Network Adapter VMnet8", Link::Machine, State::Online),
@@ -1380,6 +1391,16 @@ mod tests {
             m.open = Some(Section::Adapter(id));
             m.draw(&mut art, &s, &now, 1.0, 5000.0);
             assert!(m.find(&Action::Detail(Section::Adapter(id), part::FOURTH)).is_some(), "{id}");
+        }
+        // each real one has its own speed, and what is made by software has none
+        now.adapters.iter_mut().for_each(|n| n.network = n.link.is_physical().then_some(n.id + 100));
+        s.set_internet(101, crate::model::Internet::new([80, 20]));
+        for (id, line) in [(1, Some("Internet speed, ↓80 ↑20 Mbps")), (4, Some("Set internet speed")), (3, None), (5, None)] {
+            m.open = Some(Section::Adapter(id));
+            m.draw(&mut art, &s, &now, 1.0, 5000.0);
+            let speed = Action::SpeedOf(Section::Adapter(id));
+            assert_eq!(m.find(&speed).map(|w| w.label.as_str()), line, "{id}");
+            assert_eq!(m.act(&speed, &mut s.clone(), &now), After::AskSpeed(Section::Adapter(id)));
         }
         // the only network of a PC needs no list
         let one = Readings { adapters: Vec::new(), ..now };

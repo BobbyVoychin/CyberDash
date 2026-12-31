@@ -6,6 +6,8 @@
 use super::reader::in_background;
 use super::{WM_SPEED_TEST, web};
 use crate::speedtest::*;
+use crate::win::reader::is_hidden;
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,6 +21,8 @@ struct Shared {
     stop: AtomicBool,
     progress: Mutex<Progress>,
     window: isize,
+    /// Over this adapter and no other; nothing for the way Windows goes by itself.
+    over: Option<u128>,
 }
 
 impl Drop for Test {
@@ -28,8 +32,8 @@ impl Drop for Test {
 }
 
 impl Test {
-    pub fn start(window: HWND) -> Option<Self> {
-        let shared = Arc::new(Shared { stop: AtomicBool::new(false), progress: Mutex::new(Progress::Down(None)), window: window.0 as isize });
+    pub fn start(window: HWND, over: Option<u128>) -> Option<Self> {
+        let shared = Arc::new(Shared { stop: AtomicBool::new(false), progress: Mutex::new(Progress::Down(None)), window: window.0 as isize, over });
         let me = shared.clone();
         in_background(move || {
             let speeds = me.one_way(false).and_then(|down| Some([down, me.one_way(true)?]));
@@ -52,7 +56,15 @@ impl Shared {
     }
 
     fn one_way(&self, up: bool) -> Option<u32> {
-        let (bytes, over) = (AtomicU64::new(0), AtomicBool::new(false));
+        // what was given away for the limit, and what is on the other side for the speed
+        let (given, bytes, over) = (AtomicU64::new(0), AtomicU64::new(0), AtomicBool::new(false));
+        // one look for all lines, before anything goes out and four times a second after that
+        let hidden = || self.over.is_some() && is_hidden();
+        if hidden() {
+            return None;
+        }
+        let around = AtomicBool::new(false);
+        let alone = || !around.load(Relaxed);
         let mut meter = Meter::default();
         let progress = |v| if up { Progress::Up(v) } else { Progress::Down(v) };
         self.tell(progress(None));
@@ -60,12 +72,27 @@ impl Shared {
             let line = || {
                 let go_on = || !over.load(Relaxed) && !self.stop.load(Relaxed);
                 let mut count = |n: usize| {
-                    if bytes.fetch_add(n as u64, Relaxed) + n as u64 >= LIMITS[up as usize] {
+                    if !up {
+                        bytes.fetch_add(n as u64, Relaxed);
+                    }
+                    if given.fetch_add(n as u64, Relaxed) + n as u64 >= LIMITS[up as usize] {
                         over.store(true, Relaxed);
                     }
                     go_on()
                 };
-                let mut piece = || if up { web::send(HOST, UP_PATH, PIECE, &mut count) } else { web::receive(HOST, &down_path(), &mut count) };
+                let mut piece = || {
+                    let before = Cell::new(0);
+                    let arrived = |all: u64| {
+                        bytes.fetch_add(all.saturating_sub(before.get()), Relaxed);
+                        before.set(all.max(before.get()));
+                    };
+                    match self.over {
+                        None if up => web::send(HOST, UP_PATH, PIECE, &mut count, &arrived),
+                        None => web::receive(HOST, &down_path(), &mut count),
+                        Some(id) if up => web::send_over(id, HOST, UP_PATH, PIECE, &mut count, &arrived, &alone),
+                        Some(id) => web::receive_over(id, HOST, &down_path(), &mut count, &alone),
+                    }
+                };
                 // a line that gets an error ends; it does not try again
                 while go_on() {
                     if piece().is_err() {
@@ -87,17 +114,21 @@ impl Shared {
                     meter.add(begun.elapsed().as_secs_f64(), all);
                 }
                 let late = if first.is_some() { begun.elapsed().as_secs_f64() >= SECONDS } else { start.elapsed().as_secs_f64() >= PATIENCE };
-                if late || all >= LIMITS[up as usize] || self.stop.load(Relaxed) || lines.iter().all(|l| l.is_finished()) {
+                if late || given.load(Relaxed) >= LIMITS[up as usize] || self.stop.load(Relaxed) || lines.iter().all(|l| l.is_finished()) {
                     break;
                 }
                 if i.is_multiple_of(5) {
+                    if hidden() {
+                        around.store(true, Relaxed);
+                        break;
+                    }
                     self.tell(progress(meter.speed()));
                 }
             }
             over.store(true, Relaxed);
         });
         // a gate that closed or a server that refused halfway gives no half answer
-        if self.stop.load(Relaxed) || !web::is_open() { None } else { meter.speed() }
+        if self.stop.load(Relaxed) || !web::is_open() || around.load(Relaxed) || hidden() { None } else { meter.speed() }
     }
 }
 
@@ -106,15 +137,21 @@ mod tests {
     use super::*;
 
     /// Run with: cargo test --release real_speed -- --ignored --nocapture
+    /// Once the usual way, and once over the adapter in use.
     #[test]
-    #[ignore = "goes online and uses up to 300 MB"]
+    #[ignore = "goes online and uses up to 600 MB"]
     fn real_speed() {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         web::allow(true);
-        let from = Instant::now();
-        let test = Test::start(HWND::default()).unwrap();
-        while !matches!(test.progress(), Progress::Done(_) | Progress::Failed) {
-            std::thread::sleep(Duration::from_millis(500));
-            println!("{:.1} s  {:?}", from.elapsed().as_secs_f32(), test.progress());
+        for over in [None, web::first_adapter()] {
+            let from = Instant::now();
+            let test = Test::start(HWND::default(), over).unwrap();
+            while !matches!(test.progress(), Progress::Done(_) | Progress::Failed) {
+                std::thread::sleep(Duration::from_millis(500));
+                println!("{:.1} s  {:?}", from.elapsed().as_secs_f32(), test.progress());
+            }
+            assert!(matches!(test.progress(), Progress::Done(_)), "over one adapter: {}", over.is_some());
         }
     }
 }

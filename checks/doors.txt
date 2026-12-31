@@ -394,6 +394,7 @@ calls cyberdash.exe: winhttp.dll WinHttpGetIEProxyConfigForCurrentUser
 calls cyberdash.exe: winhttp.dll WinHttpOpen
 calls cyberdash.exe: winhttp.dll WinHttpOpenRequest
 calls cyberdash.exe: winhttp.dll WinHttpQueryHeaders
+calls cyberdash.exe: winhttp.dll WinHttpQueryOption
 calls cyberdash.exe: winhttp.dll WinHttpReadData
 calls cyberdash.exe: winhttp.dll WinHttpReceiveResponse
 calls cyberdash.exe: winhttp.dll WinHttpSendRequest
@@ -615,4 +616,4 @@ unsafe src/win/store.rs: 2
 unsafe src/win/surface.rs: 4
 unsafe src/win/system.rs: 20
 unsafe src/win/tray.rs: 3
-unsafe src/win/web.rs: 9
+unsafe src/win/web.rs: 10

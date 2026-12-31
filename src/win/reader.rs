@@ -11,6 +11,7 @@ mod firmware;
 mod gpu;
 mod heat;
 mod net;
+pub use net::is_hidden;
 mod ram;
 
 use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, zone_of};
