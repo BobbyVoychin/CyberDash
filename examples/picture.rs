@@ -221,9 +221,9 @@ fn typing(art: &mut Art, clock: Section, typed: &str, towns: Vec<Choice>, s: &Se
 fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readings) {
     for (n, (name, there, half, celsius)) in [
         ("Sofia, Bulgaria", "02:24", "2:24 AM", -1.3),
-        ("New York", "19:24", "7:24 PM", 4.0),
+        ("New York, United States", "19:24", "7:24 PM", 4.0),
         ("Kathmandu, Bagmati Province, Nepal", "06:09", "6:09 AM", 8.0),
-        ("San Francisco", "16:24", "4:24 PM", 12.0),
+        ("San Francisco, United States", "16:24", "4:24 PM", 12.0),
         ("Petropavlovsk-Kamchatsky, Russia", "12:24", "12:24 PM", -14.0),
     ]
     .into_iter()
@@ -358,6 +358,23 @@ fn clocks(art: &mut Art, folder: &std::path::Path, base: &Settings, calm: &Readi
         typing(art, clock, typed, all, base, calm).save_png(folder.join(format!("type-{name}.png"))).unwrap();
     };
     save("none", Section::Clock, "", vec![]);
+    // while typing, out of the list of Windows, then after Find
+    let big = |all: Vec<Choice>| all.into_iter().map(|(t, hours)| (Town { spot: Spot::Unknown, ..t }, hours)).collect();
+    save("london", Section::Second, "London", big(found([("London, United Kingdom", "UTC+0")])));
+    save(
+        "london-found",
+        Section::Second,
+        "London",
+        found([
+            ("London, England, United Kingdom", "UTC+0"),
+            ("London, Ontario, Canada", "UTC-5"),
+            ("London, Ohio, United States", "UTC-5"),
+            ("London, Kentucky, United States", "UTC-5"),
+            ("London, Arkansas, United States", "UTC-6"),
+        ]),
+    );
+    let cities = [("Salvador, Brazil", "UTC-3"), ("Samara, Russia", "UTC+4"), ("Samoa", "UTC+13"), ("San Francisco, United States", "UTC-8")];
+    save("big", Section::Clock, "sa", big(found(cities)));
     save("own-letters", Section::Clock, "Лещен", found([("Лещен, Благоевград, България", "UTC+2")]));
     save(
         "same-name",
@@ -443,8 +460,8 @@ fn main() {
     }
     let calm = sample(false);
     let sections = calm.sections();
-    let mut base = Settings { town: Some(town("London")), ..Default::default() };
-    base.set_town(Section::Second, Some(town("Sofia")));
+    let mut base = Settings { town: Some(town("London, United Kingdom")), ..Default::default() };
+    base.set_town(Section::Second, Some(town("Sofia, Bulgaria")));
     [(Section::Clock, part::SKY), (Section::Clock, part::DAYS), (Section::Second, part::THERE)].into_iter().for_each(|(s, d)| base.toggle_detail(s, d));
     if std::env::args().nth(2).is_some_and(|a| a == "readme") {
         return readme(&mut art, &folder, &base, &calm);
@@ -569,7 +586,7 @@ fn main() {
     long.drives[0].response = Some(1240.0);
     long.net.name = Some("水曜日のネットワーク 5G".into());
     let mut far = wide.clone();
-    far.second = Some(town("Petropavlovsk-Kamchatsky"));
+    far.second = Some(town("Petropavlovsk-Kamchatsky, Russia"));
     save("long", &far, &long, 1.0);
     save("long-small", &far, &long, 0.8);
     long.net.name = Some("Guest network of the third floor".into());

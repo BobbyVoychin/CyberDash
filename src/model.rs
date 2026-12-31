@@ -338,7 +338,7 @@ pub struct Shown {
 /// The one place a clock is set to. It gives both the time and the weather, so they never differ.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Town {
-    /// As it was found, such as "Plovdiv, Bulgaria".
+    /// As it was found, such as "Plovdiv, Bulgaria". A few stand without a country, such as "Fiji".
     pub name: String,
     /// The operating system's own name for its time zone. Empty for a town from before 1.6.1, until
     /// that is looked up: then the clock has the time of the PC.
@@ -353,6 +353,13 @@ impl Town {
     /// "Plovdiv" of "Plovdiv, Bulgaria"
     pub fn short(&self) -> &str {
         self.name.split(',').next().unwrap_or_default()
+    }
+
+    /// "Richmond, United Kingdom" of "Richmond, Greater London, England, United Kingdom"
+    pub fn in_country(&self) -> String {
+        // a place may stand behind it, to tell two villages apart
+        let name = self.name.rsplit_once(" (").filter(|(_, place)| place.ends_with("°)")).map_or(self.name.as_str(), |(name, _)| name);
+        name.rsplit_once(',').map_or(name.to_string(), |(_, last)| format!("{}, {}", self.short(), last.trim()))
     }
 
     pub fn place(&self) -> Option<(f32, f32)> {
@@ -714,6 +721,19 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_town_is_written_with_its_country() {
+        for (whole, short) in [
+            ("London, United Kingdom", "London, United Kingdom"),
+            ("Richmond, Greater London, England, United Kingdom", "Richmond, United Kingdom"),
+            ("Berezovka, Smolensk Oblast, Russia (55.0°, 34.3°)", "Berezovka, Russia"),
+            ("Yangon (Rangoon), Myanmar", "Yangon (Rangoon), Myanmar"),
+            ("Fiji", "Fiji"),
+        ] {
+            assert_eq!(Town { name: whole.into(), ..Town::default() }.in_country(), short);
+        }
+    }
 
     const ALL: [Section; 8] =
         [Section::Clock, Section::Second, Section::Cpu, Section::Ram, Section::Gpu, Section::Drive('C'), Section::Drive('D'), Section::Net];

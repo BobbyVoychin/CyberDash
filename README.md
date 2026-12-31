@@ -93,7 +93,7 @@ Covered by another window, it hardly works at all.
 
 ## Questions
 
-**How do I set my town, or a second clock?** Right-click CyberDash and click **Set town** beside **Clock** or **Second clock**. Type a town, press Enter and choose it from the list. The town sets the time. For its weather, open the arrow in the same line and tick **Weather**.
+**How do I set my town, or a second clock?** Right-click CyberDash and click **Set town** beside **Clock** or **Second clock**. Type a town and choose it from the list. If yours is not there, or you mean another one of that name, click **Find**. The town sets the time. For its weather, open the arrow in the same line and tick **Weather**.
 
 **My town is not found?** Try its English name, or add the country or region, as in "Richmond, UK". Names in other alphabets work too, such as "София", though not every town is in the list.
 

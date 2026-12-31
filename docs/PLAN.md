@@ -113,8 +113,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - The second clock does not need the first: it has its weather also while the first has none. Its switch asks for a town when there is none yet, and choosing one switches it on.
   - Choosing a town never switches the weather on. On a new install the weather ticks are off.
   - How far the clocks are apart is not shown (30 December 2026): "+2h" and its tick were built and taken out again, to make room for a bigger second clock.
-- The town button stands in the line of each clock, with a pin and the town, or "Set town". A click turns it into a box in the same line. Big cities are found while typing, in Windows' own list; Enter or "Find" searches for any town. Esc, or a click elsewhere, changes nothing.
+- The town button stands in the line of each clock, with a pin and the town, or "Set town". A click turns it into a box in the same line. Big cities are found while typing, in Windows' own list. Enter takes the first of them; "Find" searches for any town, and a line under the big cities says so. Without a big city Enter searches too. Esc, or a click elsewhere, changes nothing.
   - The results lie over the lines below, so the menu keeps its height. On a small screen it scrolls to them. Each says how far the town is from UTC.
+  - **Every town has its country** (31 December 2026). Windows' list names cities only, so `src/cities.rs` holds the country of each: "London, United Kingdom". Nothing is asked for it, so it also works with the tinfoil hat on.
+    - Countries are written as the search writes them. What is a country or an island itself stands alone, such as "Fiji". A test names any city Windows adds; until then it shows without a country.
+    - Its weather is still looked up by the name of the city alone, so the same places are found as before.
+    - A city saved by an older version gets its country when the settings are read, and keeps its zone and place.
+    - The line of a clock shows the country where it fits, else the town alone; pointing at it shows the whole name. The dashboard has the town only.
   - Nothing on the dashboard itself can be clicked.
 - The search for towns, the same for both clocks:
   - Only on Enter or "Find", with at most two requests, both to Open-Meteo: the towns, then what time it is there. A town whose time Windows has differently is left out, never shown with a wrong time.

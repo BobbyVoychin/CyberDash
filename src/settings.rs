@@ -3,6 +3,7 @@
 
 //! Keeps the settings in one plain text file. The file is not trusted: bad lines are ignored.
 
+use crate::cities::with_country;
 use crate::model::*;
 use crate::ui::canvas::Rgb;
 use std::fmt::Write;
@@ -200,7 +201,10 @@ fn internet(v: &str) -> Option<Internet> {
 /// "FLE Standard Time, Sofia, Bulgaria": the zone, then the name.
 fn town(v: &str) -> Option<Town> {
     let (zone, town) = pair(v)?;
-    Some(Town { name: name(town), zone: name(zone), spot: Spot::Unknown }).filter(|t| !t.name.is_empty())
+    let (zone, town) = (name(zone), name(town));
+    // before 1.6.5 a city out of the list of Windows had no country
+    let town = if zone.is_empty() { town } else { with_country(&town, &zone) };
+    Some(Town { name: town, zone, spot: Spot::Unknown }).filter(|t| !t.name.is_empty())
 }
 
 /// "51.5, -0.1, London, England": from before 1.6.1.
@@ -276,6 +280,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_city_saved_without_its_country_gets_it() {
+        let s = parse("first-clock = GMT Standard Time, London\nfirst-clock-place = 51.5, -0.1\nsecond-clock = Mountain Standard Time (Mexico), La Paz");
+        assert_eq!(s.town, Some(Town { name: "London, United Kingdom".into(), zone: "GMT Standard Time".into(), spot: Spot::At(51.5, -0.1) }));
+        assert!(!s.town.as_ref().unwrap().is_lost(), "nothing to look up again");
+        assert_eq!(s.second.as_ref().unwrap().name, "La Paz, Mexico");
+        assert_eq!(parse(&write(&s)), s);
+        for whole in ["London, Ontario, Canada", "Fiji", "Londres"] {
+            assert_eq!(parse(&format!("first-clock = GMT Standard Time, {whole}")).town.unwrap().name, whole);
+        }
+    }
+
+    #[test]
     fn everything_survives_a_round_trip() {
         let mut s = Settings { theme: Theme::Custom, span: Span::Hour, size: 137, clear: 40, on_top: true, met_helper: true, ..Default::default() };
         s.place = Some((-1200, 35));
@@ -325,7 +341,7 @@ mod tests {
         };
         let s = parse(BOTH);
         assert_eq!(s.town, Some(Town { name: "London, England".into(), zone: String::new(), spot: Spot::At(51.5, -0.1) }));
-        assert_eq!(s.second, Some(Town { name: "Sofia".into(), zone: "FLE Standard Time".into(), spot: Spot::At(42.7, 23.3) }));
+        assert_eq!(s.second, Some(Town { name: "Sofia, Bulgaria".into(), zone: "FLE Standard Time".into(), spot: Spot::At(42.7, 23.3) }));
         assert_eq!(s.matching_mode(&[Section::Clock, Section::Second, Section::Cpu]), Some(Mode::Player));
         for (more, want) in [
             ("", ([1, 1, 1, 1], [1, 1])),

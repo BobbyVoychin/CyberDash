@@ -25,6 +25,8 @@ const NOTE: f32 = X + W - 69.0;
 const HAT_OFF: &str = "off: Tinfoil hat";
 /// While the answer to a search is on its way.
 pub const LOOKING: &str = "Looking...";
+/// Under the big cities out of the list of the operating system.
+const OTHERS: &str = "Not the one? Click Find for more.";
 pub const HAT_SAYS: &str = "CyberDash sends nothing over the network";
 
 pub struct Menu {
@@ -768,7 +770,8 @@ impl Page<'_, '_> {
     /// The town of a clock, at the right side of its line. A click turns it into a box to type in, in
     /// the same place.
     fn place(&mut self, s: Section, label: &str, y: f32, typing: bool, dim: f32) {
-        let name = self.s.town(s).map(|t| t.name.clone());
+        let town = self.s.town(s);
+        let name = town.map(|t| t.name.clone());
         let action = Action::TownBox(s);
         let what = if s == Section::Clock { "Town of the clock" } else { "Town of the second clock" };
         let say = name.as_ref().map_or(format!("{what}, not set"), |n| format!("{what}, now {n}"));
@@ -788,11 +791,13 @@ impl Page<'_, '_> {
             return;
         }
         let pointed = self.m.hover.as_ref() == Some(&action);
-        let short = name.as_ref().map_or("Set town", |n| n.split(',').next().unwrap_or(n));
         let mut area = Area::new(NOTE - 80.0, y + 3.5, 80.0, 24.0);
         if let Some(c) = &mut self.c {
             let room = NOTE - 30.0 - (X + 35.0 + c.width(label, Regular, 13.5) + 10.0);
-            let short = c.art.fonts.fit(short, Regular, 12.0, room);
+            // with its country, or alone where that does not fit
+            let whole = town.map_or("Set town".into(), Town::in_country);
+            let fits = c.width(&whole, Regular, 12.0) <= room;
+            let short = c.art.fonts.fit(if fits { &whole } else { town.map_or("", Town::short) }, Regular, 12.0, room);
             let w = c.width(&short, Regular, 12.0) + 30.0;
             area = Area::new(NOTE - w, area.y, w, area.h);
             c.fill(area, 8.0, Rgb(0xffffff).alpha(if pointed { 0.16 } else { 0.06 }));
@@ -835,7 +840,9 @@ impl Page<'_, '_> {
         if s == Section::Clock && self.s.town.is_some() && self.m.typed.is_empty() {
             rows.push((Action::NoTown, "No town: the time of this PC", ""));
         }
-        let note = self.m.note;
+        // Enter takes the first of the big cities, so it has to say how to get to the others
+        let big = self.m.towns.first().is_some_and(|(t, _)| t.spot == Spot::Unknown);
+        let note = if big && !self.s.hat { OTHERS } else { self.m.note };
         let lines = rows.len() + !note.is_empty() as usize;
         if lines == 0 {
             return 0.0;
@@ -844,7 +851,7 @@ impl Page<'_, '_> {
         if let Some(c) = &mut self.c {
             back(c, area);
         }
-        self.text(note, NAME + 9.0, y + 9.0, 12.0, Regular, SOFT);
+        self.text(note, NAME + 9.0, y + 9.0 + rows.len() as f32 * 25.0, 12.0, Regular, SOFT);
         // what lies under it cannot be clicked, nor reached with the keyboard
         self.widgets.retain(|w| w.area.y >= area.y + area.h || w.area.y + w.area.h <= area.y || w.area.x + w.area.w <= area.x);
         let first = self.widgets.len();
@@ -1279,6 +1286,22 @@ mod tests {
         m.focus = Some(Action::TownBox(Section::Second));
         m.draw(&mut art, &s, &now, 1.0, 5000.0);
         assert!(m.find(&Action::NoTown).is_none(), "the second clock has its switch");
+    }
+
+    #[test]
+    fn big_cities_say_how_to_find_the_others() {
+        let (mut m, s, now, mut art) = (Menu::new(false), Settings::default(), Readings::default(), Art::new());
+        let clock = Section::Clock;
+        // with a third line the box over the menu reaches the line of the RAM
+        let mut under = |spot, hat| {
+            (m.focus, m.typed_for, m.typed) = (Some(Action::TownBox(clock)), Some(clock), "sof".into());
+            m.towns = vec![(Town { spot, ..sofia().0 }, "UTC+2".into()); 2];
+            m.draw(&mut art, &Settings { hat, ..s.clone() }, &now, 1.0, 5000.0);
+            m.find(&Action::Section(Section::Ram)).is_none()
+        };
+        assert!(!under(Spot::At(42.7, 23.3), false), "after Find these are all");
+        assert!(under(Spot::Unknown, false));
+        assert!(!under(Spot::Unknown, true), "with the hat on there is no Find");
     }
 
     #[test]

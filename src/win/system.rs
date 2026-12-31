@@ -3,6 +3,7 @@
 
 //! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
 
+use crate::cities::with_country;
 use crate::model::{Choice, Section, Settings, Spot, Town};
 use crate::readings::{Clock, ShortDate, Time, utc};
 use crate::win::store;
@@ -226,7 +227,7 @@ pub fn cities() -> Vec<Choice> {
         }
         let shown = text(&shown);
         let from = utc(ahead(&z).unwrap_or_default());
-        let new = |c: &str| (Town { name: c.into(), zone: id.clone(), spot: Spot::Unknown }, from.clone());
+        let new = |c: &str| (Town { name: with_country(c, &id), zone: id.clone(), spot: Spot::Unknown }, from.clone());
         let names = shown.split_once(") ").map_or(shown.as_str(), |p| p.1);
         all.extend(names.split(',').map(str::trim).filter(|c| !c.is_empty()).map(new));
         let more: &[&str] = match id.as_str() {
@@ -305,7 +306,7 @@ pub fn find_cities(all: &[Choice], typed: &str) -> Vec<Choice> {
         return Vec::new();
     }
     let starts = |z: &&Choice| z.0.name.to_lowercase().starts_with(&typed);
-    let holds = |z: &&Choice| !starts(z) && z.0.name.to_lowercase().contains(&typed);
+    let holds = |z: &&Choice| !starts(z) && z.0.short().to_lowercase().contains(&typed);
     all.iter().filter(starts).chain(all.iter().filter(holds)).take(5).cloned().collect()
 }
 
@@ -469,7 +470,7 @@ mod tests {
     fn windows_knows_the_time_in_sofia() {
         let all = cities();
         let found = find_cities(&all, "sof");
-        assert_eq!(found[0].0.name, "Sofia");
+        assert_eq!(found[0].0.name, "Sofia, Bulgaria");
         let mut c = Clocks::default();
         let both = c.read([Some("GMT Standard Time"), Some(&found[0].0.zone)]);
         let (london, sofia) = (both.time.clone(), both.second.clone().unwrap());
@@ -501,6 +502,47 @@ mod tests {
         }
         assert!(!is_same_zone("", "") && !is_same_zone("No/Where", "FLE Standard Time"));
         assert!(!find_cities(&all, "new york").is_empty());
+    }
+
+    #[test]
+    fn every_city_of_windows_has_its_country() {
+        let all = cities();
+        // another language has other names, which stand alone
+        if !["Athens", "Cairo", "Warsaw"].iter().all(|c| all.iter().any(|(t, _)| t.short() == *c)) {
+            return;
+        }
+        // countries and islands of their own, and what is no place at all
+        let own = [
+            "Cabo Verde Is.",
+            "Central America",
+            "Fiji",
+            "Greenland",
+            "Guam",
+            "Haiti",
+            "Hong Kong",
+            "International Date Line West",
+            "Kuwait",
+            "Mid-Atlantic - Old",
+            "New Caledonia",
+            "Norfolk Island",
+            "Saint Pierre and Miquelon",
+            "Samoa",
+            "Singapore",
+            "Solomon Is.",
+            "Turks and Caicos",
+            "West Central Africa",
+        ];
+        let is_known = |name: &str| name.contains(',') || own.contains(&name) || name.contains(" Time");
+        let missing: Vec<_> = all.iter().map(|(t, _)| t.name.as_str()).filter(|n| !is_known(n)).collect();
+        assert!(missing.is_empty(), "add the country of these to src/cities.rs: {missing:?}");
+        // the name alone is what is looked up for the weather, as before there were countries
+        for (t, _) in &all {
+            assert_eq!(with_country(t.short(), &t.zone), t.name);
+        }
+        let list = |typed: &str| find_cities(&all, typed).into_iter().map(|c| c.0.name).collect::<Vec<_>>();
+        assert_eq!(list("London")[0], "London, United Kingdom");
+        assert_eq!(list("la paz"), ["La Paz, Bolivia", "La Paz, Mexico"]);
+        assert!(list("London, C").is_empty() && list("kingdom").is_empty(), "the country alone finds nothing");
     }
 
     #[test]

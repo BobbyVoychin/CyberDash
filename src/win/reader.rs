@@ -186,7 +186,7 @@ fn complete(town: Town) -> Option<Town> {
         let all = towns(&town.name, weather::language(&town.name, &languages()))?;
         return Some(all.into_iter().map(|c| c.0).find(|t| t.spot == town.spot).map_or(town.clone(), |t| Town { zone: t.zone, ..town }));
     }
-    let city = weather::searched(&town.name);
+    let city = weather::searched(town.short());
     let answer = web::get(weather::TOWN_HOST, &weather::town_path(city, weather::language(city, &languages())))?;
     let spot = weather::read_spot(&answer, city, |world| is_same_zone(world, &town.zone))?;
     Some(Town { spot, ..town })
