@@ -345,7 +345,7 @@ Settled 31 December 2026:
   - In it: the change, the tests, the check script once, and one review of the change beside the tests. Real faults are fixed and tested again, then it is installed and looked at once. One round, nothing outside the change; small remarks wait for the release.
   - A real fault in security or data is never put off, also when it takes longer.
   - Before a release only: docs, pictures, the test of the installer, timing, rare cases and the run on GitHub.
-  - Still to do before 1.6.10 is released: the test of the installer on GitHub, with the start-up task made, run and removed; a start on battery; a task made while CyberDash runs as admin; an account that is no admin at all; a real sign-in.
+  - Not tried yet with the start-up task of 1.6.10: a laptop on battery, an account that is no admin at all, and a taskbar, screen or network that comes late. The run on GitHub makes the task, starts CyberDash with it and removes it.
 - **Checks** (31 December 2026): `checks\after-change.ps1` runs once for every local build, before the install, about a minute beside the tests. Nothing is installed when it fails. With `-Full` it runs once before a release, goes online as well, and tries the installer and the package for the Store.
   - It looks at style, all tests, new doors (`checks/doors.txt` lists what was approved; a line goes in by hand, and the commit says why) and odd behaviour: copies on a desktop nobody sees, where everything in the menu is pressed.
   - A failure is fixed at its cause, with a test that fails without the fix. A check is never made easier to get through it. No new kind of check unless a real fault got through.
