@@ -34,7 +34,19 @@ Start-Process $exe
 Start-Sleep 5
 Check 'it runs after the update' ((Running).Count -eq 1)
 
-New-Item $run -Force | Out-Null
+# before 1.6.10 the start-up entry was the only way
+function Task { $s = New-Object -ComObject Schedule.Service; $s.Connect(); @($s.GetFolder('\').GetTasks(1) | Where-Object Name -like 'CyberDash start *') }
+if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
+Set-ItemProperty $run CyberDash "`"$exe`""
+Start-Process $exe '--quit' -Wait
+Start-Process $exe
+Start-Sleep 10
+Check 'the start-up entry became a task' (@(Task).Count -eq 1 -and $null -eq (Get-ItemProperty $run).CyberDash)
+Check 'the task has ordinary rights and no end' (@(Task)[0].Definition.Principal.RunLevel -eq 0 -and @(Task)[0].Definition.Settings.ExecutionTimeLimit -eq 'PT0S')
+Start-Process $exe '--quit' -Wait
+$null = @(Task)[0].Run($null)
+Start-Sleep 5
+Check 'the task starts it' ((Running).Count -eq 1)
 Set-ItemProperty $run CyberDash "`"$exe`""
 New-Item $approved -Force | Out-Null
 Set-ItemProperty $approved CyberDash ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0))
@@ -43,6 +55,7 @@ Start-Sleep 3
 Check 'the uninstaller ends well' ($p.ExitCode -eq 0)
 Check 'it no longer runs' ((Running).Count -eq 0)
 Check 'the program is gone' (-not (Test-Path $exe))
+Check 'the start-up task is gone' (@(Task).Count -eq 0)
 Check 'the start-up entry is gone' ($null -eq (Get-ItemProperty $run).CyberDash -and $null -eq (Get-ItemProperty $approved).CyberDash)
 Check 'no driver came with it' (-not (Get-Service CyberDashHelper, PawnIO -ErrorAction SilentlyContinue))
 

@@ -107,6 +107,8 @@ foreach ($name in 'junk', 'long', 'extreme') {
     if (-not $copies[$name].WaitForExit(8000)) { throw "$name does not end when it is closed" }
 }
 Say 'ok' 'strange settings: the menu opens and they end when they are closed'
+# the dashboard shows before everything is read, and the graphics card comes last; a PC without one never has it
+for ($i = 0; $i -lt 40 -and (Items 'hat' 'CyberDash')['Section(Gpu)'].Cached.Name -notmatch '%'; $i++) { Start-Sleep -Milliseconds 500 }
 $quiet = Uses 'hat'; $quietAt = Get-Date
 
 # everything in the menu, a few times over

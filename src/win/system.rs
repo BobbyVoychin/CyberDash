@@ -1,14 +1,13 @@
 // Copyright (C) 2026 Bobby Voychin
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Small jobs that ask Windows itself: folders, time zones, starting with the computer, the clipboard.
+//! Small jobs that ask Windows itself: folders, time zones, the clipboard.
 
 use crate::cities::with_country;
 use crate::model::{Choice, Section, Settings, Spot, Town};
 use crate::readings::{Clock, ShortDate, Time, utc};
 use crate::win::store;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -61,7 +60,7 @@ pub fn file_id(file: &Path) -> u64 {
     name.bytes().fold(0xcbf2_9ce4_8422_2325, |id, b| (id ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
-fn text(v: &[u16]) -> String {
+pub fn text(v: &[u16]) -> String {
     String::from_utf16_lossy(&v[..v.iter().position(|c| *c == 0).unwrap_or(v.len())])
 }
 
@@ -125,10 +124,36 @@ fn write_short_date(locale: PCWSTR, at: &SYSTEMTIME) -> ShortDate {
 const USER: PCWSTR = PCWSTR::null();
 
 fn time_zones() -> impl Iterator<Item = DYNAMIC_TIME_ZONE_INFORMATION> {
-    (0..1000).map_while(|i| {
-        let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
-        (unsafe { EnumDynamicTimeZoneInformation(i, &mut z) } == 0).then_some(z)
-    })
+    (0..1000).map_while(zone_at)
+}
+
+fn zone_at(i: u32) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
+    let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
+    (unsafe { EnumDynamicTimeZoneInformation(i, &mut z) } == 0).then_some(z)
+}
+
+/// Windows has them in the order of the alphabet, so about ten looks find one. Reading all of them
+/// takes a tenth of a second, and the first picture waits for this.
+fn quick_zone(id: &str) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
+    let wanted = id.to_uppercase();
+    let (mut from, mut to) = (0, 1024);
+    while from < to {
+        let middle = (from + to) / 2;
+        let Some(z) = zone_at(middle) else {
+            to = middle;
+            continue;
+        };
+        match text(&z.TimeZoneKeyName).to_uppercase().cmp(&wanted) {
+            std::cmp::Ordering::Less => from = middle + 1,
+            std::cmp::Ordering::Equal => return Some(z),
+            std::cmp::Ordering::Greater => to = middle,
+        }
+    }
+    None
+}
+
+fn time_zone(id: &str) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
+    if id.is_empty() { None } else { quick_zone(id).or_else(|| time_zones().find(|z| text(&z.TimeZoneKeyName) == id)) }
 }
 
 /// The time in a zone, or on this PC.
@@ -172,7 +197,7 @@ impl Clocks {
         for ((id, zone), want) in self.0.iter_mut().zip(zones) {
             if id != want.unwrap_or_default() {
                 *id = want.unwrap_or_default().to_string();
-                *zone = time_zones().find(|z| text(&z.TimeZoneKeyName) == *id);
+                *zone = time_zone(id);
             }
         }
         let utc = unsafe { GetSystemTime() };
@@ -310,64 +335,6 @@ pub fn find_cities(all: &[Choice], typed: &str) -> Vec<Choice> {
     all.iter().filter(starts).chain(all.iter().filter(holds)).take(5).cloned().collect()
 }
 
-const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-/// Where Task Manager notes that the user switched a start-up app off.
-const APPROVED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
-const NAME: PCWSTR = w!("CyberDash");
-
-pub fn starts_with_computer() -> bool {
-    if store::package().is_some() {
-        return store::starts_with_computer();
-    }
-    unsafe {
-        let mut command = [0u16; 1024];
-        let mut size = size_of_val(&command) as u32;
-        let set = RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, Some(command.as_mut_ptr() as _), Some(&mut size)) == ERROR_SUCCESS;
-        // an entry for a copy that was moved or replaced would start nothing
-        let ours = own_command().is_some_and(|c| c.eq_ignore_ascii_case(&text(&command)));
-        let mut state = [0u8; 12];
-        let mut size = 12;
-        let noted = RegGetValueW(HKEY_CURRENT_USER, APPROVED, NAME, RRF_RT_REG_BINARY, None, Some(state.as_mut_ptr() as _), Some(&mut size));
-        set && ours && !(noted == ERROR_SUCCESS && state[0] & 1 == 1)
-    }
-}
-
-/// The settings file this copy was started with, when it is not the usual one.
-pub static OWN_SETTINGS: OnceLock<PathBuf> = OnceLock::new();
-
-/// What Windows has to start.
-fn own_command() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    Some(command(&exe, OWN_SETTINGS.get().map(PathBuf::as_path)))
-}
-
-fn command(exe: &Path, settings: Option<&Path>) -> String {
-    let settings = settings.map_or(String::new(), |s| format!(" --settings \"{}\"", s.display()));
-    format!("\"{}\"{settings}", exe.display())
-}
-
-/// For this user only, so no admin rights are needed. Returns whether it worked.
-pub fn start_with_computer(on: bool) -> bool {
-    if store::package().is_some() {
-        let done = store::start_with_computer(on);
-        if on && !done {
-            // switched off in Task Manager or Windows Settings: only the user can undo that
-            open("ms-settings:startupapps");
-        }
-        return done;
-    }
-    unsafe {
-        if !on {
-            return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND);
-        }
-        // Windows starts nothing longer than this
-        let Some(command) = own_command().filter(|c| c.encode_utf16().count() <= 260) else { return false };
-        let command: Vec<u16> = command.encode_utf16().chain([0]).collect();
-        _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, NAME);
-        RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(command.as_ptr() as _), command.len() as u32 * 2) == ERROR_SUCCESS
-    }
-}
-
 /// "Windows 11 Pro 26H2, 64-bit"
 pub fn windows_name() -> String {
     const KEY: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
@@ -413,7 +380,7 @@ pub fn open_text(file: &Path) {
     }
 }
 
-fn open(what: &str) {
+pub fn open(what: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) };
 }
 
@@ -465,6 +432,16 @@ pub fn paste() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_zone_is_found_quickly() {
+        let all: Vec<_> = time_zones().map(|z| text(&z.TimeZoneKeyName)).collect();
+        assert!(all.len() > 100);
+        for id in all {
+            assert_eq!(quick_zone(&id).map(|z| text(&z.TimeZoneKeyName)), Some(id));
+        }
+        assert!(time_zone("").is_none() && time_zone("Nowhere Standard Time").is_none());
+    }
 
     #[test]
     fn windows_knows_the_time_in_sofia() {
@@ -583,13 +560,6 @@ mod tests {
             let same = |a: &str, b: &str| a.to_lowercase().replace('.', "") == b.to_lowercase().replace('.', "");
             assert!(same(&a, first) && same(&b, last), "{a} {b}");
         }
-    }
-
-    #[test]
-    fn windows_starts_this_copy_with_its_own_settings() {
-        let exe = Path::new(r"C:\Some Folder\CyberDash.exe");
-        assert_eq!(command(exe, None), r#""C:\Some Folder\CyberDash.exe""#);
-        assert_eq!(command(exe, Some(Path::new(r"D:\My files\try.txt"))), r#""C:\Some Folder\CyberDash.exe" --settings "D:\My files\try.txt""#);
     }
 
     #[test]

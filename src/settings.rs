@@ -109,6 +109,13 @@ pub fn parse(text: &str) -> Settings {
                     if !name(value).is_empty() && s.vpns.len() < Internet::NETWORKS {
                         s.vpns.insert(id, name(value));
                     }
+                } else if key == "seen" {
+                    // only clocks
+                    s.seen.get_or_insert_default();
+                } else if let Some(section) = key.strip_prefix("seen.").and_then(Section::from_key) {
+                    let known = pair(value).and_then(|(kind, has)| Some(Seen { section, kind: kind.parse().ok()?, has: has.parse().ok()? }));
+                    let all = s.seen.get_or_insert_default();
+                    all.extend(known.filter(|_| all.len() < Seen::MOST && all.iter().all(|v| v.section != section)));
                 } else if let Some(section) = key.strip_prefix("hide.").and_then(Section::from_key) {
                     hidden.push((section, value.to_string()));
                 }
@@ -202,6 +209,12 @@ pub fn write(s: &Settings) -> String {
             words.push(WITH_IP);
         }
         line(&format!("hide.{}", section.key()), &words.join(" "));
+    }
+    if s.seen.as_ref().is_some_and(Vec::is_empty) {
+        line("seen", "nothing");
+    }
+    for v in s.seen.iter().flatten() {
+        line(&format!("seen.{}", v.section.key()), &format!("{}, {}", v.kind, v.has));
     }
     t
 }
@@ -326,6 +339,9 @@ mod tests {
         s.toggle_detail(Section::Clock, part::SKY);
         s.toggle_detail(Section::Second, part::THERE);
         s.custom.insert(Section::Drive('D'), Rgb(0x00ff7f));
+        s.seen = Some(vec![]);
+        assert_eq!(parse(&write(&s)), s, "only clocks");
+        s.seen = Some([Section::Cpu, Section::Drive('D'), Section::Drive('C'), Section::Net].map(|section| Seen { section, kind: 2, has: 0x30f0 }).to_vec());
         s.toggle_detail(Section::Cpu, part::GRAPH);
         s.toggle_section(Section::Drive('C'));
         s.toggle_section(Section::Extra('G'));

@@ -5,7 +5,8 @@
 //! the whole app, so each reader has to give an answer or refuse, quickly and without much memory.
 
 use crate::json::Json;
-use crate::model::{Internet, SIZES, Spot};
+use crate::model::{Internet, SIZES, Seen, Spot};
+use crate::readings::Readings;
 use crate::settings;
 use crate::weather::{language, read_hours, read_public_ip, read_spot, read_towns, read_weather};
 use std::time::Instant;
@@ -13,7 +14,7 @@ use std::time::Instant;
 const FORECAST: &str = r#"{"current":{"temperature_2m":5.6,"weather_code":3,"is_day":0},"daily":{"time":["2026-12-30","2026-12-31","2027-01-01","2027-01-02"],"weather_code":[3,61,2,0],"temperature_2m_max":[7,8.2,7.4,5],"temperature_2m_min":[3,4,1.6,-0.4]}}"#;
 const TOWNS: &str = r#"{"results":[{"name":"Sofia","latitude":42.69751,"longitude":23.32415,"country":"България","admin1":"\u0421\ud83d\ude00","feature_code":"PPLC","timezone":"Europe/Sofia"}],"utc_offset_seconds":7200}"#;
 const ADDRESS: &str = "fl=1\nh=1.1.1.1\nip=203.0.113.24\nts=1.5\n";
-const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\nfirst-clock = W. Europe Standard Time, Zürich\nfirst-clock-place = 47.4, 8.5\nsecond-clock = FLE Standard Time, Sofia\nsecond-clock-place = 42.7, 23.3\nhide.second-clock = weather\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\nhide.adapter-0000abce = link with-public-ip\nlast-main-network = abce\n";
+const SETTINGS: &str = "tinfoil-hat = no\nmode = Nightmare\ntheme = Custom\ngraphs = 60\nsize = 120\nadapter = 0000abcd, Wi-Fi\ninternet.0000abcd = 500, 50, 540, 0\ntransparency = 40\nplace = -5, 9\nfirst-clock = W. Europe Standard Time, Zürich\nfirst-clock-place = 47.4, 8.5\nsecond-clock = FLE Standard Time, Sofia\nsecond-clock-place = 42.7, 23.3\nhide.second-clock = weather\ncolour.cpu = #00ff7f\nhide.drive-c = all graph\nhide.adapter-0000abce = link with-public-ip\nlast-main-network = abce\nseen.cpu = 0, 28912\nseen.gpu-3 = 0, 65535\nseen.drive-c = 1, 8432\nseen.other-drive-e = 9, 16\nseen.network = 0, 24800\nseen.adapter-0000abce = 255, 1\n";
 const RELEASE: &str = r#"{"url":"https://example.com","tag_name":"v1.7.0","draft":false,"assets":[{"name":"a.exe","size":1}],"body":"a\r\nb"}"#;
 /// As written before 1.6.1.
 const OLD: &str = "tinfoil-hat = no\nmode = Noob\ntown = 47.4, 8.5, Zürich\nzone = FLE Standard Time, Sofia\nzone-place = 42.7, 23.3\nhide.clock = there\nhide.weather = now days\n";
@@ -105,6 +106,13 @@ fn read_all(text: &str) {
     assert!(s.internet.values().all(|v| v.speed().iter().all(|n| (1..=Internet::MOST).contains(n))));
     assert!(s.town.iter().chain(&s.second).all(|t| is_plain(&t.name) && (t.zone.is_empty() || is_plain(&t.zone))));
     assert!(s.adapter.iter().all(|a| is_plain(&a.1)) && s.vpns.values().all(|v| is_plain(v)) && s.vpns.len() <= Internet::NETWORKS);
+    if let Some(seen) = &s.seen {
+        assert!(seen.len() <= Seen::MOST);
+        let mut start = Readings::default();
+        start.expect(seen);
+        // a few rows, whatever the file says
+        assert!(start.sections().len() <= 3 * Seen::MOST && (0.0..=10_000.0).contains(&crate::ui::dash::height(&s, &start)));
+    }
     // what was understood is written and read back the same
     assert_eq!(settings::parse(&settings::write(&s)), s);
 }

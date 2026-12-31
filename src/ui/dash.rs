@@ -49,6 +49,20 @@ pub fn height(s: &Settings, now: &Readings) -> f32 {
     Dash { c: None, s, now, swell: 1.0, hints: Vec::new(), words: Vec::new(), look: s.look() }.rows()
 }
 
+/// What is on the dashboard now, to be remembered for the next start.
+pub fn seen(s: &Settings, now: &Readings) -> Vec<Seen> {
+    let rows = Dash { c: None, s, now, swell: 1.0, hints: Vec::new(), words: Vec::new(), look: s.look() }.hardware();
+    let one = |r: Row| Seen {
+        section: r.section,
+        kind: now.drive(r.section).map(|d| d.kind as u8).or(now.adapter(r.section).map(|n| n.link as u8)).unwrap_or(0),
+        has: r.cells.iter().zip(part::FIRST..).filter(|(c, _)| c.is_some()).fold(0, |v, (_, d)| v | 1 << d)
+            | if r.temperature.is_some() { Seen::TEMPERATURE } else { 0 }
+            | if r.bar { Seen::BAR } else { 0 }
+            | if r.graph.is_empty() { 0 } else { Seen::GRAPH },
+    };
+    rows.into_iter().take(Seen::MOST).map(one).collect()
+}
+
 /// `swell` is how bright the alarm around a hot section is; 1 is its steady light.
 pub fn draw(art: &mut Art, s: &Settings, now: &Readings, scale: f32, swell: f32) -> Picture {
     let h = height(s, now);
@@ -166,6 +180,8 @@ struct Row {
     graph: &'static str,
     /// Goes under the icon.
     temperature: Option<Temperature>,
+    /// Just after the start: it had one the last time.
+    warm: bool,
     cells: Vec<Option<Cell>>,
 }
 
@@ -538,7 +554,9 @@ impl<'a> Dash<'a> {
             let mut bar = true;
             let mut note = None;
             let mut temperature = None;
-            let (figure, percent, graph, cells) = match section {
+            let expected = n.expected(section);
+            let waits = expected.is_some_and(|e| e.1);
+            let (figure, percent, mut graph, mut cells) = match section {
                 Section::Cpu => (
                     n.cpu.ghz.map_or(Figure::None, |v| {
                         // the highest speed only if the PC knows a sensible one
@@ -611,7 +629,7 @@ impl<'a> Dash<'a> {
                 Section::Drive(_) | Section::Extra(_) => {
                     let Some(d) = n.drive(section) else { continue };
                     // an empty card reader or a share that does not answer
-                    if section.is_extra() && d.full().is_none() && !d.paused {
+                    if section.is_extra() && d.full().is_none() && !d.paused && expected.is_none() {
                         continue;
                     }
                     temperature = d.temperature;
@@ -649,7 +667,7 @@ impl<'a> Dash<'a> {
                     let link = net.speed.filter(|v| *v > 0).map(r::link);
                     // nobody knows how much a tunnel or a made-up adapter could carry
                     bar = net.link.is_physical() || net.link == r::Link::None;
-                    if net.link == r::Link::Vpn {
+                    if net.link == r::Link::Vpn && !waits {
                         note = Some(match net.state {
                             State::Online => (
                                 "connected",
@@ -700,7 +718,20 @@ impl<'a> Dash<'a> {
                 }
                 _ => continue,
             };
-            rows.push(Row { section, icon, about, name, figure, percent, share, note, bar, graph, temperature, cells });
+            let mut warm = false;
+            if let Some((seen, _)) = expected {
+                for (cell, d) in cells.iter_mut().zip(part::FIRST..) {
+                    if cell.is_none() && seen.has & 1 << d != 0 {
+                        *cell = Some(Cell::Empty);
+                    }
+                }
+                warm = seen.has & Seen::TEMPERATURE != 0;
+                if waits {
+                    bar = seen.has & Seen::BAR != 0;
+                    graph = if seen.has & Seen::GRAPH != 0 { graph } else { "" };
+                }
+            }
+            rows.push(Row { section, icon, about, name, figure, percent, share, note, bar, graph, temperature, warm, cells });
         }
         rows
     }
@@ -720,7 +751,8 @@ impl<'a> Dash<'a> {
             self.c = Some(c);
             self.alarm(y, bottom);
         }
-        let x = if icon || temperature.is_some() { INSET } else { LEFT };
+        let warm = temperature.is_some() || row.warm && self.on(s, part::TEMPERATURE);
+        let x = if icon || warm { INSET } else { LEFT };
         if icon && let Some(c) = &mut self.c {
             match fried {
                 true => c.icon(Icon::Flame, LEFT, y + 1.0, 22.0, HEAT),
@@ -785,6 +817,8 @@ impl<'a> Dash<'a> {
         if let Some(t) = temperature {
             self.temperature(t, under);
             words.push(told(&t));
+        }
+        if warm {
             under += 24.0;
         }
         let bottom = bottom.max(under);
@@ -1027,6 +1061,73 @@ mod tests {
         let left = (edge..w - edge).find(drawn).expect("something is there");
         let right = (edge..w - edge).rev().find(drawn).expect("something is there");
         (left as f32 / scale, (right + 1) as f32 / scale)
+    }
+
+    /// The size at the start, before anything is read, is the size with all numbers.
+    #[test]
+    fn nothing_jumps_when_the_numbers_come() {
+        let warm = || Some(Temperature::new(50.0, r::Limits::CHIP, None));
+        let top = |name: &str| Some((name.to_string(), "9%".to_string()));
+        let gpu = r::Gpu {
+            used: Some(12.0),
+            memory_gb: Some(1.3),
+            total_gb: Some(8.0),
+            temperature: warm(),
+            top: top("Game"),
+            name: Some("Radeon".into()),
+            ..Default::default()
+        };
+        let disk = |letter, kind| r::Drive { letter, kind, active: Some(2.0), read: Some(3.0), free: 5, size: 9, temperature: warm(), ..Default::default() };
+        let net = |id, link| r::Net {
+            id,
+            link,
+            title: "Some adapter".into(),
+            down: Some(1.0),
+            speed: Some(1_000_000),
+            private_ip: Some("192.168.1.2".into()),
+            ..Default::default()
+        };
+        let now = Readings {
+            clock: clock_at(r::Time::new("10:24", ""), "Wed", "30 Dec", false).clock,
+            cpu: r::Cpu { used: Some(20.0), helper: true, temperature: warm(), top: top("Browser"), cores: Some((8, 16)), ..Default::default() },
+            ram: r::Ram { used: Some(50.0), used_gb: 8.0, total_gb: 16.0, free_gb: 8.0, top: top("Browser"), ..Default::default() },
+            cards: vec![r::Gpu { temperature: None, ..gpu.clone() }],
+            gpu,
+            drives: vec![disk('C', r::Kind::Nvme), disk('E', r::Kind::Flash), r::Drive { temperature: None, ..disk('D', r::Kind::HardDisk) }],
+            net: net(7, r::Link::Wifi),
+            adapters: vec![net(8, r::Link::Vpn), net(9, r::Link::Ethernet)],
+            whole: true,
+            ..Default::default()
+        };
+        for mode in Mode::ALL {
+            let mut s = Settings::default();
+            s.set_mode(mode, &now.sections());
+            for part in now.sections().into_iter().filter(|p| !s.has(*p)).collect::<Vec<_>>() {
+                s.toggle_section(part);
+            }
+            s.seen = Some(seen(&s, &now));
+            let s = crate::settings::parse(&crate::settings::write(&s));
+            let last = s.seen.as_deref().unwrap();
+            assert!(last.len() >= 8, "{mode:?}: {last:?}");
+            let mut start = Readings { clock: now.clock.clone(), ..Default::default() };
+            start.expect(last);
+            assert_eq!(height(&s, &start), height(&s, &now), "{mode:?}, nothing read");
+            // one after the other, as they come
+            (start.cpu, start.ram) = (r::Cpu { temperature: None, top: None, ..now.cpu.clone() }, now.ram.clone());
+            assert_eq!(height(&s, &start), height(&s, &now), "{mode:?}, a part of it");
+            (start.drives, start.net, start.adapters) = (now.drives.clone(), r::Net { private_ip: None, ..now.net.clone() }, now.adapters.clone());
+            assert_eq!(height(&s, &start), height(&s, &now), "{mode:?}, no graphics yet");
+            // everything was read once, but the size of a stick comes later and the VPN is still starting
+            start = now.clone();
+            (start.drives[1].free, start.drives[1].size) = (0, 0);
+            start.adapters.remove(0);
+            start.expect(last);
+            assert_eq!((height(&s, &start), start.sections()), (height(&s, &now), now.sections()), "{mode:?}, slow ones");
+            let mut all = now.clone();
+            all.expect(last);
+            assert_eq!(height(&s, &all), height(&s, &now), "{mode:?}, everything");
+            draw(&mut Art::new(), &s, &start, 1.0, 1.0);
+        }
     }
 
     fn clock_at(time: r::Time, weekday: &str, day: &str, weekday_last: bool) -> Readings {

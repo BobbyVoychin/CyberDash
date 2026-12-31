@@ -40,6 +40,8 @@ function Complete-Part($part) {
 function Get-Traces {
     $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
     foreach ($k in "$run\Run", "$run\Explorer\StartupApproved\Run") { if (Test-Path $k) { (Get-Item $k).Property | ForEach-Object { "starts with the PC: $_" } } }
+    $tasks = New-Object -ComObject Schedule.Service; $tasks.Connect()
+    $tasks.GetFolder('\').GetTasks(1) | Where-Object Name -like 'CyberDash*' | ForEach-Object { "starts with the PC: task $($_.Name)" }
     foreach ($place in 'Desktop', 'Programs', 'Startup') { Get-ChildItem ([Environment]::GetFolderPath($place)) -Filter *.lnk -Recurse | ForEach-Object { "shortcut: $($_.FullName)" } }
     foreach ($place in "$env:APPDATA\CyberDash", "$env:LOCALAPPDATA\Programs") { Get-ChildItem $place -ErrorAction SilentlyContinue | Where-Object Name -ne 'settings.new' | ForEach-Object { "file: $($_.FullName)" } }
     Get-Process | Where-Object { $_.Path -like "$root\target\*" -and $_.Path -notlike '*\build\*' } | ForEach-Object { "still runs: $($_.Path)" }

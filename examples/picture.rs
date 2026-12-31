@@ -533,6 +533,11 @@ fn main() {
     let mut fresh = Readings { weather: None, ..sample(false) };
     fresh.cpu.temperature = None;
     save("first-start", &Settings::first_start(), &fresh, 2.0);
+    let mut again = base.clone();
+    again.set_mode(Mode::Nightmare, &sections);
+    let mut start = Readings { clock: calm.clock.clone(), ..Default::default() };
+    start.expect(&dash::seen(&again, &calm));
+    save("just-started", &again, &start, 1.0);
     let mut empty = base.clone();
     sections.iter().for_each(|s| empty.toggle_section(*s));
     save("empty", &empty, &calm, 1.0);

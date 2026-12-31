@@ -70,7 +70,7 @@ static NEWS: Mutex<Option<(StoreContext, Vec<StorePackageUpdate>)>> = Mutex::new
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Runs it on a thread of its own and stops waiting for it after a while.
-fn within<T: Send + 'static>(time: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub fn within<T: Send + 'static>(time: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tell, answer) = mpsc::channel();
     std::thread::Builder::new().name("store".into()).spawn(move || tell.send(f())).ok()?;
     answer.recv_timeout(time).ok()

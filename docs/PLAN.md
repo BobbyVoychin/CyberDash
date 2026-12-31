@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.9
+# CyberDash: plan for version 1.6.10
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -181,6 +181,17 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
 - Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
 - Option to start with the computer, off by default, for the current user only (no admin rights).
+  - **A task of the Task Scheduler instead of a start-up entry** (31 December 2026, 1.6.10). Windows waits about 20 seconds with the entries, then starts them one by one and gives each up to 30 seconds. Behind nine others CyberDash started 141 seconds after the sign-in. A task at sign-in does not wait in that queue. No admin rights are needed for it: tried on Windows 11.
+  - Made through COM (`src/win/startup.rs`), no other program. Ordinary rights, no password, no delay, also on battery, no time limit, normal priority, one copy at a time. The name holds the number of the user, because all users of a PC share one list.
+  - An entry from before becomes a task at the next start, but only when it is on and starts this very copy. Switched off in Task Manager, it stays off. The task is made and checked first, then the entry goes, so there are never both. Where Windows refuses the task, the entry stays the way.
+  - The tick in the menu shows what is true now: off when the task was switched off or deleted elsewhere, or starts another copy. A copy with `--settings` has a task of its own and leaves the usual one alone.
+  - The uninstaller takes away the tasks that start its own copy (`CyberDash.exe --forget-start`); an update keeps them.
+  - Turned down: asking for admin rights, `schtasks` or PowerShell, a delay. Reopen if: antivirus programs take a task worse than an entry.
+- **The picture comes before the numbers** (31 December 2026, 1.6.10). It was shown only after everything was read once, and the first look at the graphics card alone takes over a second.
+  - Now the window comes with the clock and empty places, and nothing is read before that. The clock, CPU and RAM come first, then drives, network and at the end the graphics card.
+  - Nothing jumps: the settings file keeps, as numbers, which sections and details were there the last time (`seen.` lines), and their places are kept for the first minute. The very first start does not know them, so it waits for the numbers, at most 2 seconds.
+  - Measured from the start of the program to the first picture: quiet PC 1.4 seconds before, 0.08 now; 20 busy programs beside it 2.2 before, 0.2 to 0.3 now.
+- **Starting before Windows is ready** (1.6.10): the icon by the clock is tried again for two minutes, away from the window, and once more when the taskbar comes; the dashboard goes back under the other windows each second of the first minute; its own screen may come later; weather and public IP that failed are asked again as soon as the connection is back.
 - About window: version, when it was made, "Check for updates", "Developed by Bobby Voychin", system, the support address, copyright and licence, links to the website, licence, settings file and weather source, and a Copy details button.
 - Help and ideas: "Get help" and "Suggest a feature" open the user's own email program with a message to `cyberdash@voychin.pro`, holding only the app version, Windows version and mode. The app sends nothing itself. The address can be copied.
 - Rounded corners. Ubuntu font, bundled with its licence.
@@ -310,7 +321,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   - Switched off in Task Manager, Windows lets no app switch its start back on. CyberDash then opens the page of Windows Settings where the user can.
 - Until the page in the Store is there, the ordinary installer stays the way to get CyberDash. After that: decide whether it stays.
 - Windows installer: Inno Setup, `installer/cyberdash.iss`, built on GitHub. For the current user only, so no admin rights. Windows 11 only, since Windows 10 is not tested.
-  It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up entry and asks whether to delete the settings.
+  It closes a running CyberDash first (`CyberDash.exe --quit`). Every copy that runs from the same file is closed, and no other. Uninstalling removes the start-up task or entry and asks whether to delete the settings.
 - `SECURITY.md` says in plain words what is read, where temperatures come from, what goes online, why a warning may appear, and how to check a download. Keep it true with every change.
 - Somebody may get the installer without this page. So `installer/READ-ME.txt` goes beside it, with its checksum filled in by the build. Always pass on both files.
 - The pictures in the README are drawn by the app's own code with made-up numbers: `cargo run --example picture -- docs/pictures readme`.
@@ -353,7 +364,7 @@ GNU GPL, version 3 only, copyright Bobby Voychin, since 30 December 2026. Before
 - Call it "free and open source".
 
 ## Small choices made while building (30 December 2026)
-- Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing. One copy runs for each settings file: starting it again opens the menu of the one that runs. "Start with the computer" keeps the file it was switched on with, and there is only one such entry, for the copy that switched it on last (30 December 2026).
+- Settings file: `%APPDATA%\CyberDash\settings.txt`, plain text, one setting a line. Unknown or broken lines are ignored. `--settings <file>` uses another file, for testing. One copy runs for each settings file: starting it again opens the menu of the one that runs. "Start with the computer" keeps the file it was switched on with.
 - Starting CyberDash a second time opens the menu of the running one.
 - Drives take turns with the drive colours of the theme. Network turns red at 90%, like everything else.
 - When the two details of a line do not fit, the longer one is shortened. Pointing at it shows all of it.
@@ -384,10 +395,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7. 11. A speed test that does not flatter, for each network, 1.6.8. 12. It says when Cloudflare refuses, and uses less, 1.6.9.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5. 9. More than one GPU, 1.6.6. 10. One line for all networks, each with its own public IP, 1.6.7. 11. A speed test that does not flatter, for each network, 1.6.8. 12. It says when Cloudflare refuses, and uses less, 1.6.9. 13. There as soon as you sign in, 1.6.10.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.9.
+Not built yet, and nothing here holds up 1.6.10.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.

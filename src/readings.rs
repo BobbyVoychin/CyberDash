@@ -3,7 +3,7 @@
 
 //! The numbers on the dashboard, and the short history behind the graphs.
 
-use crate::model::{Section, Span};
+use crate::model::{Section, Seen, Span};
 use crate::ui::icons::Icon;
 use std::collections::HashMap;
 
@@ -150,6 +150,22 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub const ALL: [Kind; 13] = [
+        Kind::Unknown,
+        Kind::Ssd,
+        Kind::Nvme,
+        Kind::HardDisk,
+        Kind::ExternalSsd,
+        Kind::ExternalHardDisk,
+        Kind::External,
+        Kind::Flash,
+        Kind::Card,
+        Kind::Disc,
+        Kind::Network,
+        Kind::Cloud,
+        Kind::Virtual,
+    ];
+
     pub fn word(self) -> &'static str {
         match self {
             Kind::Unknown => "Drive",
@@ -239,6 +255,9 @@ pub enum Link {
 }
 
 impl Link {
+    pub const ALL: [Link; 10] =
+        [Link::Wifi, Link::Ethernet, Link::Mobile, Link::Phone, Link::Vpn, Link::Bluetooth, Link::Machine, Link::Bridge, Link::Virtual, Link::None];
+
     /// With hardware of its own, so it has a real speed and leads to a network outside this PC.
     pub fn is_physical(self) -> bool {
         !matches!(self, Link::Vpn | Link::Machine | Link::Bridge | Link::Virtual | Link::None)
@@ -552,9 +571,52 @@ pub struct Readings {
     pub automatic: u128,
     /// The VPN that carries what this PC sends to the internet.
     pub vpn_in_use: Option<u128>,
+    /// Everything was read at least once.
+    pub whole: bool,
+    /// What was there the last time, only just after the start and only for drawing.
+    pub expected: Vec<Seen>,
 }
 
 impl Readings {
+    /// Keeps the places of what is not read yet, so that nothing jumps when the numbers come.
+    pub fn expect(&mut self, seen: &[Seen]) {
+        self.expected = seen.to_vec();
+        let (drives, nets) = (self.drives.len(), self.adapters.len());
+        for v in seen {
+            let link = Link::ALL.get(v.kind as usize).copied().unwrap_or_default();
+            match v.section {
+                // cards before it may be hidden
+                Section::Card(n) if n as usize <= Seen::MOST => self.cards.resize_with(self.cards.len().max(n as usize - 1), Gpu::default),
+                Section::Drive(letter) | Section::Extra(letter) if self.drives.iter().all(|d| d.letter != letter) => {
+                    self.drives.push(Drive { letter, kind: Kind::ALL.get(v.kind as usize).copied().unwrap_or_default(), ..Drive::default() });
+                }
+                Section::Net if self.net.id == 0 => self.net.link = link,
+                Section::Adapter(id) if self.network(id).is_none() => self.adapters.push(Net { id, link, ..Net::default() }),
+                _ => {}
+            }
+        }
+        let place = |s: Section| seen.iter().position(|v| v.section == s);
+        if self.drives.len() > drives {
+            self.drives.sort_by_key(|d| place(d.section()));
+        }
+        if self.adapters.len() > nets {
+            self.adapters.sort_by_key(|n| place(Section::Adapter(n.id)));
+        }
+    }
+
+    /// What this section had the last time, and whether nothing is known of it yet now.
+    pub fn expected(&self, s: Section) -> Option<(Seen, bool)> {
+        let seen = *self.expected.iter().find(|v| v.section == s)?;
+        let known = match s {
+            Section::Cpu => self.cpu.used.is_some(),
+            Section::Ram => self.ram.used.is_some(),
+            Section::Drive(_) | Section::Extra(_) => self.drive(s).is_some_and(|d| d.size > 0 || d.paused),
+            Section::Net | Section::Adapter(_) => self.adapter(s).is_some_and(|n| !n.title.is_empty()),
+            _ => self.graphics(s).is_some_and(|g| g.name.is_some()),
+        };
+        Some((seen, !known))
+    }
+
     /// True when the clocks are those of other towns than the ones chosen now. Weather of another
     /// place goes at once: it never stands under the name of the new town.
     pub fn leave_old_towns(&mut self, s: &crate::model::Settings) -> bool {

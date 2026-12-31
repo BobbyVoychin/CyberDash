@@ -442,6 +442,25 @@ pub fn plain(text: &str) -> String {
     text.chars().filter(|c| !odd(*c)).take(LONGEST_NAME).collect()
 }
 
+/// What a section had on the dashboard the last time. With it the next start has its size at once,
+/// before anything is read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Seen {
+    pub section: Section,
+    /// Of a drive or a network, as a number.
+    pub kind: u8,
+    /// One bit for each detail, as in `part`, and for the three below.
+    pub has: u16,
+}
+
+impl Seen {
+    pub const TEMPERATURE: u16 = 1 << 12;
+    pub const BAR: u16 = 1 << 13;
+    pub const GRAPH: u16 = 1 << 14;
+    /// More than fit on any screen.
+    pub const MOST: usize = 60;
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub mode: Mode,
@@ -478,6 +497,8 @@ pub struct Settings {
     /// The helper for the CPU temperature was found once, and the temperature shown because of it.
     pub met_helper: bool,
     pub shown: BTreeMap<Section, Shown>,
+    /// The hardware on the dashboard the last time, in its order. None before the first time.
+    pub seen: Option<Vec<Seen>>,
 }
 
 impl Default for Settings {
@@ -503,6 +524,7 @@ impl Default for Settings {
             place: None,
             met_helper: false,
             shown: BTreeMap::new(),
+            seen: None,
         }
     }
 }

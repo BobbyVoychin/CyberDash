@@ -10,6 +10,7 @@ mod panel;
 mod reader;
 mod speedtest;
 mod spoken;
+mod startup;
 mod store;
 mod surface;
 mod system;
@@ -28,7 +29,7 @@ use reader::{Reader, Want};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use surface::Surface;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetErrorMode};
@@ -74,6 +75,9 @@ const CLASS: PCWSTR = w!("CyberDash");
 const SETTINGS_ID: PCWSTR = w!("CyberDash settings");
 /// Space kept to the edge of the screen on the first start.
 const EDGE: i32 = 24;
+/// After a start a place is kept this long for what was on the dashboard the last time: the network
+/// and the helper for the temperature may still be starting too.
+const SETTLED: Duration = Duration::from_secs(60);
 /// Percent. Below this the text cannot be read, so on a very small screen it may take more room.
 const SMALLEST: u16 = 60;
 
@@ -140,6 +144,8 @@ fn quit_the_running_ones() {
 }
 
 pub fn run() {
+    // a file with the name of a Windows part, put beside the .exe, is never loaded
+    _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
     let mut path = None;
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
@@ -147,11 +153,12 @@ pub fn run() {
             path = args.next().map(PathBuf::from);
         } else if a == "--quit" {
             return quit_the_running_ones();
+        } else if a == "--forget-start" {
+            // the uninstaller asks for this
+            return startup::forget();
         }
     }
     unsafe {
-        // a file with the name of a Windows part, put beside the .exe, is never loaded
-        _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         // or Windows may ask for a disc when it is asked about an empty drive
         SetErrorMode(SEM_FAILCRITICALERRORS);
         let usual = system::settings_path();
@@ -170,7 +177,7 @@ pub fn run() {
             _ = RegisterApplicationRestart(None, RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT);
         }
         if !is_usual {
-            _ = system::OWN_SETTINGS.set(path.clone());
+            _ = startup::OWN_SETTINGS.set(path.clone());
         }
         let Ok(module) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW {
@@ -280,6 +287,8 @@ struct App {
     cities: Vec<crate::model::Choice>,
     tray: tray::Tray,
     covered: bool,
+    /// Until everything had time to come, see `SETTLED`.
+    settling: Option<Instant>,
 }
 
 impl App {
@@ -318,6 +327,7 @@ impl App {
             cities: Vec::new(),
             tray: tray::Tray::new(dash),
             covered: false,
+            settling: Some(Instant::now() + SETTLED),
         }
     }
 
@@ -329,7 +339,15 @@ impl App {
     fn start(&mut self) {
         self.set_gate();
         self.tell_reader();
-        self.now = self.reader.first();
+        // The picture comes first, in the size it had the last time, and the readings after it. The very
+        // first time nobody knows that size.
+        let known = self.settings.seen.is_some();
+        if known {
+            self.now.leave_old_towns(&self.settings);
+            self.now.clock = self.clocks.of(&self.settings);
+        } else {
+            self.now = self.reader.first();
+        }
         let start = self.settings.place.unwrap_or_else(|| {
             let area = desktop::work_area((0, 0));
             (area.right - EDGE, area.top + EDGE)
@@ -340,11 +358,25 @@ impl App {
         self.draw();
         unsafe { _ = ShowWindow(self.dash, SW_SHOWNOACTIVATE) };
         self.layer();
+        if known {
+            self.reader.begin();
+        }
         self.tray.add();
         desktop::watch();
+        startup::move_over();
+    }
+
+    /// Notes what is on the dashboard, for the next start.
+    fn note_seen(&mut self) {
+        if self.settling.is_none() && self.now.whole && !self.covered {
+            let seen = Some(dash::seen(&self.settings, &self.now));
+            self.unsaved |= seen != self.settings.seen;
+            self.settings.seen = seen;
+        }
     }
 
     fn save(&mut self) {
+        self.note_seen();
         if std::mem::take(&mut self.unsaved) && settings::save(&self.path, &self.settings).is_err() {
             // something else holds the file or the disk is full: try again later
             self.unsaved = true;
@@ -366,14 +398,19 @@ impl App {
         let dpi = unsafe { GetDpiForWindow(self.dash) }.max(96) as f32 / 96.0;
         // never more than nine tenths of its screen, whatever size was chosen
         let area = desktop::work_area(self.settings.place.unwrap_or((0, 0)));
+        let mut waiting = None;
+        if let Some(seen) = self.settings.seen.as_ref().filter(|_| self.settling.is_some()) {
+            waiting.insert(self.now.clone()).expect(seen);
+        }
+        let now = waiting.as_ref().unwrap_or(&self.now);
         let fits = |room: i32, needs: f32| room as f32 * 0.9 / (needs * dpi) * 100.0;
-        let most = fits(area.bottom - area.top, dash::height(&self.settings, &self.now)).min(fits(area.right - area.left, dash::WIDTH));
+        let most = fits(area.bottom - area.top, dash::height(&self.settings, now)).min(fits(area.right - area.left, dash::WIDTH));
         self.largest = (most as u16).clamp(SMALLEST, *SIZES.end());
         self.scale = dpi * self.settings.size.min(self.largest) as f32 / 100.0;
         let picture = {
             let part = self.alarm.map_or(0.0, |a| a.elapsed().as_secs_f32() / SWELL);
             let swell = if part < SWELLS { 1.0 + (part * std::f32::consts::PI).sin().powi(2) } else { 1.0 };
-            dash::draw(&mut self.art, &self.settings, &self.now, self.scale, swell)
+            dash::draw(&mut self.art, &self.settings, now, self.scale, swell)
         };
         self.hints = picture.hints;
         let old = std::mem::replace(&mut self.size, (picture.pixmap.width() as i32, picture.pixmap.height() as i32));
@@ -522,7 +559,12 @@ impl App {
             WM_ENDSESSION => self.save(),
             // nothing on the dashboard can be pressed or filled in
             WM_SPOKEN => drop(self.spoken.wishes()),
-            _ if msg == self.tray.restarted => self.tray.add(),
+            _ if msg == self.tray.restarted => {
+                self.tray.add();
+                // the desktop came with it, and the room without the taskbar is another
+                self.layer();
+                self.draw();
+            }
             _ => return None,
         }
         Some(LRESULT(0))
@@ -536,6 +578,14 @@ impl App {
             self.tell_reader();
         }
         let mut now = self.reader.latest();
+        let settled = self.settling.is_some_and(|t| t <= Instant::now()) && now.whole;
+        if settled {
+            self.settling = None;
+        } else if self.settling.is_some() && !self.settings.on_top && self.held.is_none() && self.tip.is_none() && self.menu.is_none() && self.dialog.is_none()
+        {
+            // the desktop may have come after CyberDash and lie over it
+            self.layer();
+        }
         self.correct_speed(&now);
         let vpns = now.adapters.iter().filter(|a| a.link == Link::Vpn).map(|a| (a.id, a.title.as_str()));
         if self.settings.keep_vpns(vpns) {
@@ -574,8 +624,11 @@ impl App {
             self.alarm = Some(Instant::now());
             unsafe { SetTimer(Some(self.dash), TIMER_ALARM, 100, None) };
         }
-        if !covered && (!same || uncovered) && self.held.is_none() {
+        if !covered && (!same || uncovered || settled) && self.held.is_none() {
             self.draw();
+        }
+        if self.settling.is_none() && !covered && (settled || self.settings.seen.is_none()) {
+            self.save();
         }
         if menu_changes {
             self.draw_menu();

@@ -177,7 +177,7 @@ impl App {
     /// Opens beside the dashboard, or at a point such as the icon beside the clock.
     pub fn open_menu(&mut self, at: Option<(i32, i32)>) {
         self.close_menu();
-        let menu = Menu::new(system::starts_with_computer());
+        let menu = Menu::new(startup::is_on());
         self.menu = Panel::new(Kind::Menu(Box::new(menu)), at.unwrap_or(self.at), w!("CyberDash menu"), WS_EX_TOPMOST);
         if let Some(p) = &mut self.menu {
             p.beside = at.is_none();
@@ -577,7 +577,7 @@ impl App {
                 self.reader.find_town(name, language);
             }
             After::StartWithComputer(on) => {
-                if !system::start_with_computer(on) {
+                if !startup::set(on) {
                     m.start_with_computer = !on;
                 }
             }

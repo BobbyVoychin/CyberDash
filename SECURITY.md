@@ -97,11 +97,13 @@ Tested on 30 December 2026: ten minutes in Nightmare with everything switched on
 
 One text file with your settings: `%APPDATA%\CyberDash\settings.txt`. You can open and read it.
 It holds the towns of both clocks with their time zones and rounded places, the internet speed you gave beside the number Windows uses for that network (not its name), the names of adapters and VPNs you picked, and the number Windows uses for the adapter that was in use last. Until you have chosen something for the first time, one line says so, and nothing goes online.
-If you choose "Start with the computer", also one start-up entry for your user, which Task Manager shows.
+It also notes which sections and details were on the dashboard the last time, as numbers, so that it has its size at once at the next start.
 
-The CyberDash of the Microsoft Store uses the settings of an installed one, if there are any. Else its file is in its own folder, `%LOCALAPPDATA%\Packages`, and it starts with the computer through a task of its own instead of the entry. Windows removes both with the app.
+If you choose "Start with the computer", also one task in the Task Scheduler of Windows, from version 1.6.10 on. It is called "CyberDash start" with the number Windows gives your user, and does one thing: it starts this program when you sign in. It is for you only, has ordinary rights and holds no password. The start-up list of Task Manager does not show it: switch it on and off in the menu of CyberDash. An entry of an older version becomes such a task; one you had switched off stays off. Only where Windows refuses the task is there a start-up entry as before, which Task Manager shows.
 
-To remove everything: Windows Settings, Apps, CyberDash, Uninstall. The installed one asks whether to delete your settings too. Remove **CyberDash CPU temperature** in the same list, if you have it.
+The CyberDash of the Microsoft Store uses the settings of an installed one, if there are any. Else its file is in its own folder, `%LOCALAPPDATA%\Packages`, and it starts with the computer through a start-up task of its package instead, which Task Manager shows. Windows removes both with the app.
+
+To remove everything: Windows Settings, Apps, CyberDash, Uninstall. That takes the start-up task away as well. The installed one asks whether to delete your settings too. Remove **CyberDash CPU temperature** in the same list, if you have it.
 
 ## How it is kept safe
 
@@ -131,17 +133,17 @@ On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the tw
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.9-windows.exe
+Get-FileHash .\CyberDash-1.6.10-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.9-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way, and open it straight after: it gets admin rights, and until then any program of yours could change a file in your downloads.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.10-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way, and open it straight after: it gets admin rights, and until then any program of yours could change a file in your downloads.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 For a file that GitHub built after this repository became public, [GitHub's own tool](https://cli.github.com) can also check that it was built from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.9-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.10-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 Versions built before that have no such proof, 1.6.1 and 1.6.2 among them. The tool then finds nothing, and the checksum is the way to check.

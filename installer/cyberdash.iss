@@ -1,4 +1,4 @@
-; Builds the Windows installer with Inno Setup 6: iscc /DVersion=1.6.9 installer\cyberdash.iss
+; Builds the Windows installer with Inno Setup 6: iscc /DVersion=1.6.10 installer\cyberdash.iss
 ; For the current user only, so it does not ask for admin rights. It holds no driver: the CPU
 ; temperature is an installer of its own, temperature.iss.
 
@@ -14,7 +14,7 @@
 #endif
 
 #ifndef Version
-  #error Give the version, such as /DVersion=1.6.9
+  #error Give the version, such as /DVersion=1.6.10
 #endif
 
 [Setup]
@@ -63,6 +63,8 @@ Filename: "{app}\CyberDash.exe"; Description: "Start CyberDash"; Flags: nowait p
 
 [UninstallRun]
 Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; RunOnceId: "Quit"
+; the task that starts it when the user signs in, only when it starts this copy
+Filename: "{app}\CyberDash.exe"; Parameters: "--forget-start"; RunOnceId: "Start"
 
 [Code]
 const

@@ -17,7 +17,7 @@ mod ram;
 use super::system::{CLOCKS, Clocks, ahead_of_utc, is_same_zone, languages, zone_of};
 use super::{WM_READINGS, WM_TOWNS, WM_UPDATE, store, web};
 use crate::model::*;
-use crate::readings::{Heat, Readings, Weather, gigabytes};
+use crate::readings::{Heat, Readings, State, Weather, gigabytes};
 use crate::update::{self, Update};
 use crate::weather;
 use net::Road;
@@ -105,12 +105,17 @@ impl Reader {
         Reader(shared)
     }
 
-    /// Starts reading and waits a moment for the first numbers.
-    pub fn first(&self) -> Readings {
+    /// Starts reading.
+    pub fn begin(&self) {
         let shared = self.0.clone();
         _ = std::thread::Builder::new().name("readings".into()).stack_size(256 * 1024).spawn(move || work(&shared));
-        let (now, _) =
-            self.0.wake.wait_timeout_while(open(&self.0.now), Duration::from_secs(2), |n| n.clock.date.is_empty()).unwrap_or_else(|e| e.into_inner());
+    }
+
+    /// Starts reading and waits a moment for the first numbers, where nobody knows yet what the
+    /// dashboard will look like.
+    pub fn first(&self) -> Readings {
+        self.begin();
+        let (now, _) = self.0.wake.wait_timeout_while(open(&self.0.now), Duration::from_secs(2), |n| !n.whole).unwrap_or_else(|e| e.into_inner());
         now.clone()
     }
 
@@ -225,6 +230,15 @@ struct Due {
     tries: u32,
 }
 
+impl Due {
+    /// The internet is back, as some seconds after the PC started: what failed is asked again now.
+    fn soon(&mut self) {
+        if self.tries > 0 {
+            (self.next, self.tries) = (None, 0);
+        }
+    }
+}
+
 /// How often to ask, how much longer an answer is kept when the next one fails, and how long to
 /// wait after the second failure in a row. After the first it is a minute.
 #[derive(Clone, Copy)]
@@ -308,6 +322,7 @@ fn work(shared: &Shared) {
     let mut heat = Heat::default();
     let mut fitted = None;
     let mut tick = 0u32;
+    let mut was_online = true;
     let mut next = Instant::now();
     loop {
         let want = open(&shared.want).clone();
@@ -323,9 +338,26 @@ fn work(shared: &Shared) {
                 new.ram.kind = fitted.get_or_insert_with(ram::fitted).clone();
             }
         }
-        gpu.read(&want, &mut new);
+        // On a PC that is just starting each of these can take seconds, so what is there is shown
+        // already. The graphics take the longest and come last.
+        let so_far = |new: &Readings| {
+            if !new.whole {
+                *open(&shared.now) = new.clone();
+                shared.tell(WM_READINGS);
+            }
+        };
+        so_far(&new);
         drives.read(&want, &mut new.drives);
+        so_far(&new);
         net.read(&want, &mut new);
+        so_far(&new);
+        let online = new.net.state == State::Online && new.net.id != 0;
+        if online && !std::mem::replace(&mut was_online, online) {
+            let own = own_ips.values_mut().map(|v| &mut v.1);
+            [&mut weather_due, &mut ip_due].into_iter().chain(&mut lost_due).chain(own).for_each(Due::soon);
+        }
+        was_online = online;
+        gpu.read(&want, &mut new);
         let top = |s| want.part(s, part::FIRST) || want.part(s, part::THIRD);
         if new.sections().into_iter().any(|s| matches!(s, Section::Cpu | Section::Ram | Section::Gpu | Section::Card(_)) && top(s))
             && (tick < 3 || tick.is_multiple_of(APPS_EVERY))
@@ -393,6 +425,7 @@ fn work(shared: &Shared) {
             n.public_ip = ip.filter(|a| a.0).map(|a| a.1);
         }
 
+        new.whole = true;
         new.fried = heat.add(&new, |s| want.part(s, part::TEMPERATURE));
         remember(&want, &mut new);
         *open(&shared.now) = new;

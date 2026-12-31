@@ -119,7 +119,10 @@ calls cyberdash.exe: Windows.Networking.Sockets.StreamSocket
 calls cyberdash.exe: Windows.Services.Store.StoreContext
 calls cyberdash.exe: Windows.Storage.Streams.DataReader
 calls cyberdash.exe: Windows.Storage.Streams.DataWriter
+calls cyberdash.exe: advapi32.dll ConvertSidToStringSidW
 calls cyberdash.exe: advapi32.dll EnumDynamicTimeZoneInformation
+calls cyberdash.exe: advapi32.dll GetTokenInformation
+calls cyberdash.exe: advapi32.dll OpenProcessToken
 calls cyberdash.exe: advapi32.dll RegDeleteKeyValueW
 calls cyberdash.exe: advapi32.dll RegGetValueW
 calls cyberdash.exe: advapi32.dll RegSetKeyValueW
@@ -257,6 +260,7 @@ calls cyberdash.exe: kernel32.dll LeaveCriticalSection
 calls cyberdash.exe: kernel32.dll LoadLibraryA
 calls cyberdash.exe: kernel32.dll LoadLibraryExA
 calls cyberdash.exe: kernel32.dll LoadLibraryExW
+calls cyberdash.exe: kernel32.dll LocalFree
 calls cyberdash.exe: kernel32.dll MapViewOfFile
 calls cyberdash.exe: kernel32.dll MoveFileExW
 calls cyberdash.exe: kernel32.dll MultiByteToWideChar
@@ -508,6 +512,7 @@ rights installer/cyberdash.iss: AppPublisherURL=https://github.com/BobbyVoychin/
 rights installer/cyberdash.iss: AppSupportURL=https://github.com/BobbyVoychin/CyberDash/issues
 rights installer/cyberdash.iss: Exec(ExpandConstant('{app}\CyberDash.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
 rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Description: "Start CyberDash"; Flags: nowait postinstall skipifsilent
+rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Parameters: "--forget-start"; RunOnceId: "Start"
 rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; Description: "Start CyberDash"; Flags: nowait postinstall skipifsilent
 rights installer/cyberdash.iss: Filename: "{app}\CyberDash.exe"; Parameters: "--quit"; RunOnceId: "Quit"
 rights installer/cyberdash.iss: Name: "{autoprograms}\{#Name}"; Filename: "{app}\CyberDash.exe"
@@ -569,6 +574,7 @@ text src/win/helper.rs: Global\CyberDash.CpuTemperature
 text src/win/helper.rs: Global\CyberDash.Wake
 text src/win/helper.rs: IntelMSR.bin
 text src/win/helper.rs: \\?\GLOBALROOT\Device\PawnIO
+text src/win/mod.rs: --forget-start
 text src/win/mod.rs: --quit
 text src/win/mod.rs: --settings
 text src/win/mod.rs: Local\CyberDash
@@ -587,22 +593,40 @@ text src/win/reader/net.rs: 2001:7fd::1
 text src/win/reader/net.rs: 2606:4700:4700::1111
 text src/win/reader/net.rs: 2620:fe::fe
 text src/win/reader/net.rs: 9.9.9.9
+text src/win/startup.rs: <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>Starts CyberDash when you sign in. Switch it on and off in the menu of CyberDash, under Settings.</Description></RegistrationInfo>
+<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
+<Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings>
+<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+<IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+<Enabled>true</Enabled>
+<RunOnlyIfIdle>false</RunOnlyIfIdle>
+<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+<Priority>5</Priority>
+</Settings>
+<Actions Context="Author"><Exec><Command>"{exe}"</Command><Arguments>{rest}</Arguments></Exec></Actions>
+</Task>
+text src/win/startup.rs: D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{user})
+text src/win/startup.rs: Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+text src/win/startup.rs: Software\Microsoft\Windows\CurrentVersion\Run
+text src/win/startup.rs: \
+text src/win/startup.rs: ms-settings:startupapps
 text src/win/store.rs: settings.txt
 text src/win/system.rs: SOFTWARE\Microsoft\Windows NT\CurrentVersion
 text src/win/system.rs: SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{id}
-text src/win/system.rs: Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
-text src/win/system.rs: Software\Microsoft\Windows\CurrentVersion\Run
 text src/win/system.rs: \\?\
 text src/win/system.rs: \\?\UNC\
 text src/win/system.rs: https://
 text src/win/system.rs: icu.dll
 text src/win/system.rs: mailto:
-text src/win/system.rs: ms-settings:startupapps
 text src/win/system.rs: settings.txt
 unsafe src/win/desktop.rs: 11
 unsafe src/win/helper.rs: 12
 unsafe src/win/letters.rs: 5
-unsafe src/win/mod.rs: 31
+unsafe src/win/mod.rs: 32
 unsafe src/win/panel.rs: 10
 unsafe src/win/reader.rs: 2
 unsafe src/win/reader/apps.rs: 3
@@ -616,8 +640,9 @@ unsafe src/win/reader/net.rs: 23
 unsafe src/win/reader/ram.rs: 2
 unsafe src/win/speedtest.rs: 1
 unsafe src/win/spoken.rs: 8
+unsafe src/win/startup.rs: 18
 unsafe src/win/store.rs: 2
 unsafe src/win/surface.rs: 4
-unsafe src/win/system.rs: 20
-unsafe src/win/tray.rs: 3
+unsafe src/win/system.rs: 18
+unsafe src/win/tray.rs: 4
 unsafe src/win/web.rs: 10
