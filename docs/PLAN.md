@@ -341,7 +341,12 @@ Settled 31 December 2026:
   - A published version, which is the default: "Updated 31 Dec 2026", the day of its commit, taken from git by `build.rs`. Without git there is no date.
   - The checks stop when the program on GitHub calls itself a local version, or has no day. The installers and the package for the Store are made after that.
 - Asked again only for a change of the privacy policy, new rights, a new service, or a failed check.
-- **Checks** (31 December 2026): `checks\after-change.ps1` runs after every change and before every install, about a minute beside the tests. Nothing is installed when it fails. With `-Full` it runs once before a release, goes online as well, and tries the installer and the package for the Store.
+- **A local build takes 15 to 20 minutes** from the wish to installed, 30 for risky parts: network, start-up, installer, helper, updates, unsafe code (31 December 2026).
+  - In it: the change, the tests, the check script once, and one review of the change beside the tests. Real faults are fixed and tested again, then it is installed and looked at once. One round, nothing outside the change; small remarks wait for the release.
+  - A real fault in security or data is never put off, also when it takes longer.
+  - Before a release only: docs, pictures, the test of the installer, timing, rare cases and the run on GitHub.
+  - Still to do before 1.6.10 is released: the test of the installer on GitHub, with the start-up task made, run and removed; a start on battery; a task made while CyberDash runs as admin; an account that is no admin at all; a real sign-in.
+- **Checks** (31 December 2026): `checks\after-change.ps1` runs once for every local build, before the install, about a minute beside the tests. Nothing is installed when it fails. With `-Full` it runs once before a release, goes online as well, and tries the installer and the package for the Store.
   - It looks at style, all tests, new doors (`checks/doors.txt` lists what was approved; a line goes in by hand, and the commit says why) and odd behaviour: copies on a desktop nobody sees, where everything in the menu is pressed.
   - A failure is fixed at its cause, with a test that fails without the fix. A check is never made easier to get through it. No new kind of check unless a real fault got through.
   - A change to the network, files read from outside, the helper, the installer, updates or unsafe code is also read once more for what somebody could misuse, the change only.
