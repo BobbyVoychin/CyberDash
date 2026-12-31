@@ -482,6 +482,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// What somebody new sees. The default has another mode: that is for a file without a clear one.
+    pub fn first_start() -> Self {
+        Settings { mode: Mode::Noob, ..Self::default() }
+    }
+
     /// A section not seen before, such as a new drive, starts as the mode has it.
     pub fn section(&self, s: Section) -> Shown {
         self.shown.get(&s).copied().unwrap_or(Shown { off: s.is_extra(), hidden: self.mode.hides(s) })

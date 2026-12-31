@@ -131,17 +131,17 @@ On 30 December 2026, 4 of about 70 scanners on VirusTotal flagged each of the tw
 Compare the SHA-256 checksum of your file with the right one. If they differ, do not open the file.
 
 ```powershell
-Get-FileHash .\CyberDash-1.6.4-windows.exe
+Get-FileHash .\CyberDash-1.6.5-windows.exe
 ```
 
-The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.4-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
+The right one is in the `.sha256` file on the [release page](https://github.com/BobbyVoychin/CyberDash/releases), and in the text file `CyberDash-1.6.5-READ-ME.txt` beside the installers. Check the file for the CPU temperature the same way.
 
 **Got it from somebody?** Use the text file that came with the installer. If you are not sure who sent you the two, ask for the checksum at cyberdash@voychin.pro: whoever changes one file can change the other.
 
 For a file that GitHub built after this repository became public, [GitHub's own tool](https://cli.github.com) can also check that it was built from this code:
 
 ```powershell
-gh attestation verify .\CyberDash-1.6.4-windows.exe --repo BobbyVoychin/CyberDash
+gh attestation verify .\CyberDash-1.6.5-windows.exe --repo BobbyVoychin/CyberDash
 ```
 
 Versions built before that have no such proof, 1.6.1 and 1.6.2 among them. The tool then finds nothing, and the checksum is the way to check.

@@ -19,7 +19,7 @@ pub fn load(path: &Path) -> Settings {
         let mut data = Vec::new();
         match std::fs::File::open(path).and_then(|f| f.take(MOST_BYTES).read_to_end(&mut data)) {
             Ok(_) => return parse(&decode(&data)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::first_start(),
             // a virus scanner or a backup may hold the file for a moment
             Err(_) if round < 2 => std::thread::sleep(std::time::Duration::from_millis(150)),
             // keep what is there, since the next change writes a new file
@@ -381,7 +381,14 @@ mod tests {
 
     #[test]
     fn a_missing_file_gives_the_first_start() {
-        assert_eq!(load(Path::new("no such file")), Settings::default());
+        let new = load(Path::new("no such file"));
+        assert_eq!((new.mode, new.hat), (Mode::Noob, false));
+        assert_eq!(Settings { mode: Mode::default(), ..new.clone() }, Settings::default());
+        assert_eq!(parse(&write(&new)), new);
+        // whoever has a file keeps the mode it always gave, also an empty, old or damaged one
+        for file in ["", "mode =", "mode = Expert", "size = 90", "\u{fffd}\u{fffd}", "hide.cpu = temp"] {
+            assert_eq!(parse(file).mode, Mode::Player, "{file}");
+        }
     }
 
     #[test]

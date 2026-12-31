@@ -478,7 +478,9 @@ fn main() {
         save(&format!("theme-{}", theme.title().to_lowercase()), &Settings { theme, ..base.clone() }, &calm, 1.0);
     }
     save("clear", &Settings { clear: 90, ..base.clone() }, &calm, 1.0);
-    save("first-start", &Settings::default(), &Readings { weather: None, ..sample(false) }, 1.0);
+    let mut fresh = Readings { weather: None, ..sample(false) };
+    fresh.cpu.temperature = None;
+    save("first-start", &Settings::first_start(), &fresh, 2.0);
     let mut empty = base.clone();
     sections.iter().for_each(|s| empty.toggle_section(*s));
     save("empty", &empty, &calm, 1.0);

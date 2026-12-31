@@ -221,9 +221,12 @@ impl<'a> Dash<'a> {
         let beside = weather_now && !days && clock && !second;
         // and so do the next days, with the weather now under the date
         let up = days && !second && self.on(Section::Clock, part::TIME);
+        // With nothing beside it the clock stands in the middle. What is ticked decides, not what has
+        // arrived, so it does not jump while the weather loads or fails.
+        let alone = !second && !beside && !up;
         if clock {
             let top = y;
-            y = self.clock(y, beside, if up { DAYS - 1.0 } else { RIGHT });
+            y = self.clock(y, beside, alone, if up { DAYS - 1.0 } else { RIGHT });
             if up {
                 y = self.weather_up(top, y, weather_now);
             }
@@ -324,8 +327,9 @@ impl<'a> Dash<'a> {
         w
     }
 
-    /// The clocks and the date. The first clock ends before `limit`.
-    fn clock(&mut self, y: f32, beside: bool, limit: f32) -> f32 {
+    /// The clocks and the date. The first clock ends before `limit`, or stands in the middle.
+    fn clock(&mut self, y: f32, beside: bool, alone: bool, limit: f32) -> f32 {
+        let start = |wide: f32| if alone { (LEFT + RIGHT - wide) / 2.0 } else { LEFT };
         let (text, muted) = (self.look.text, self.look.muted);
         let second = self.s.has(Section::Second);
         // its icon and degrees have some room above them, so it may start a little higher
@@ -340,6 +344,9 @@ impl<'a> Dash<'a> {
         if time && let Some(c) = &mut self.c {
             let top = text_top(y + h - 36.0, 36.0, 36.0);
             let t = &now.time;
+            let small = if noon.is_empty() { 0.0 } else { c.width(&noon, Regular, 10.0) + 3.0 };
+            let from = start(c.width(&t.digits, Light, 36.0) + small);
+            end = from;
             // AM and PM are small, on the same line as the big digits
             let half = |c: &mut Canvas, x| c.text(&noon, x, on_line(top + 34.0, 10.0), 10.0, Regular, muted);
             if t.half_first && !noon.is_empty() {
@@ -350,7 +357,7 @@ impl<'a> Dash<'a> {
                 end = half(c, end + 3.0);
             }
             if let Some(town) = self.s.town.as_ref().filter(|t| !t.zone.is_empty()) {
-                self.hint(Area::new(LEFT, y + h - 36.0, end - LEFT, 36.0), format!("Time in {}", town.name));
+                self.hint(Area::new(from, y + h - 36.0, end - from, 36.0), format!("Time in {}", town.name));
             }
         }
         if beside {
@@ -397,10 +404,11 @@ impl<'a> Dash<'a> {
         let wide = width(weekday, Medium) + 6.0;
         let day = self.fit(&now.short.day, Regular, 13.0, limit - LEFT - wide);
         let long = width(&day, Regular);
-        let (a, b) = if now.short.weekday_last { (LEFT + long + 6.0, LEFT) } else { (LEFT, LEFT + wide) };
+        let from = start(wide + long);
+        let (a, b) = if now.short.weekday_last { (from + long + 6.0, from) } else { (from, from + wide) };
         self.text(weekday, a, top, 13.0, Medium, text);
         self.text(&day, b, top, 13.0, Regular, muted);
-        self.hint(Area::new(LEFT, y + h + gap, wide + long, 16.9), now.full_date());
+        self.hint(Area::new(from, y + h + gap, wide + long, 16.9), now.full_date());
         y + h + gap + 16.9
     }
 
@@ -997,6 +1005,101 @@ mod tests {
         assert_eq!(there_place(110.0, 40.0, 20.0), Some((210.0, true)));
         assert_eq!(there_place(150.0, 68.0, 20.0), Some((233.0, false)), "the icon alone");
         assert_eq!(there_place(170.0, 68.0, 20.0), None, "never over the big time");
+    }
+
+    /// The first and last column with something drawn, between these heights, at normal size.
+    fn ink(p: &Picture, scale: f32, top: f32, bottom: f32) -> (f32, f32) {
+        let (w, back) = (p.pixmap.width() as usize, p.pixmap.pixels()[(20.0 * scale) as usize * (p.pixmap.width() as usize + 1)]);
+        let rows = (top * scale) as usize..(bottom * scale) as usize;
+        let edge = (8.0 * scale) as usize;
+        let drawn = |x: &usize| rows.clone().any(|y| p.pixmap.pixels()[y * w + x] != back);
+        let left = (edge..w - edge).find(drawn).expect("something is there");
+        let right = (edge..w - edge).rev().find(drawn).expect("something is there");
+        (left as f32 / scale, (right + 1) as f32 / scale)
+    }
+
+    fn clock_at(time: r::Time, weekday: &str, day: &str, weekday_last: bool) -> Readings {
+        let short = r::ShortDate { weekday: weekday.into(), day: day.into(), weekday_last };
+        Readings {
+            clock: r::Clock { time, short, date: "30 December 2026".into(), second: Some(r::Time::new("02:24", "")), ..Default::default() },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_clock_alone_stands_in_the_middle() {
+        let mut art = Art::new();
+        let half_first = r::Time { digits: "12:24".into(), half: "오후".into(), half_first: true };
+        let times = [r::Time::new("00:24", ""), r::Time::new("1:11 PM", "PM"), r::Time::new("12:24 AM", "AM"), half_first];
+        let dates = [("Wed", "30 Dec", false), ("Wed,", "Dec 30", false), ("чт", "31 декември", false), ("(Mi)", "30. Dez.", true)];
+        for (mode, scale) in Mode::ALL.into_iter().zip([0.8, 1.0, 1.5, 2.0]) {
+            let mut s = Settings { mode, ..Settings::default() };
+            for (time, (weekday, day, last)) in times.iter().zip(dates) {
+                let now = clock_at(time.clone(), weekday, day, last);
+                for hidden in [None, Some(part::TIME), Some(part::DATE)] {
+                    hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
+                    let seen = draw(&mut art, &s, &now, scale, 1.0);
+                    let lines: &[(f32, f32)] = match hidden {
+                        None => &[(14.0, 50.0), (53.0, 69.0)],
+                        Some(part::DATE) => &[(14.0, 50.0)],
+                        Some(_) => &[(14.0, 31.0)],
+                    };
+                    for (top, bottom) in lines {
+                        let (left, right) = ink(&seen, scale, *top, *bottom);
+                        assert!(((left + right) / 2.0 - WIDTH / 2.0).abs() < 2.5, "{mode:?} {time:?} {day} without {hidden:?}: {left} to {right}");
+                        assert!(left > LEFT && right < RIGHT);
+                    }
+                    hidden.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_clock_in_the_middle_does_not_wobble() {
+        let art = Art::new();
+        let wide: Vec<_> = ('0'..='9').map(|d| art.fonts.width(&d.to_string(), Light, 36.0)).collect();
+        assert!(wide.iter().all(|w| *w == wide[0]), "every digit is as wide as the others: {wide:?}");
+    }
+
+    #[test]
+    fn the_clock_goes_left_for_what_is_beside_it() {
+        let mut art = Art::new();
+        let town = |name: &str, zone: &str| Some(Town { name: name.into(), zone: zone.into(), spot: Spot::At(51.5, -0.1) });
+        let mut base = Settings { town: town("London", "GMT Standard Time"), ..Settings::first_start() };
+        base.toggle_section(Section::Cpu);
+        let day = r::Day { weekday: 4, sky: r::Sky::Rain, high: 8.0, low: 4.0 };
+        let weather = r::Weather { now: 6.0, sky: r::Sky::Cloud, days: vec![day; 3] };
+        // where the parts one can point at start: the time and the date
+        let mut starts = |s: &Settings| {
+            let places = [None, Some(weather.clone())].map(|weather| {
+                let now = Readings { weather, ..clock_at(r::Time::new("00:24", ""), "Wed", "30 Dec", false) };
+                let hints = draw(&mut art, s, &now, 1.0, 1.0).hints;
+                let find = |t: &str| hints.iter().find(|h| h.text.contains(t)).map(|h| h.area.x);
+                (find("Time in"), find(&now.clock.full_date()))
+            });
+            assert_eq!(places[0], places[1], "it does not move when the weather arrives");
+            places[0]
+        };
+        let with = |details: &[u8]| {
+            let mut s = base.clone();
+            details.iter().for_each(|d| s.toggle_detail(Section::Clock, *d));
+            s
+        };
+        let middle = starts(&base);
+        assert!(middle.0.unwrap() > 60.0 && middle.1.unwrap() > 60.0);
+        let left = (Some(LEFT), Some(LEFT));
+        for details in [&[part::SKY][..], &[part::DAYS], &[part::SKY, part::DAYS]] {
+            assert_eq!(starts(&with(details)), left, "{details:?}");
+            // the hat takes the weather away for good, so the clock is alone
+            assert_eq!(starts(&Settings { hat: true, ..with(details) }), middle);
+        }
+        let mut two = base.clone();
+        two.set_town(Section::Second, town("Sofia", "FLE Standard Time"));
+        assert_eq!(starts(&two), left);
+        // without a time the days stand under the date, and nothing beside it
+        assert_eq!(starts(&with(&[part::TIME, part::DAYS])), (None, middle.1));
+        assert_eq!(starts(&with(&[part::TIME, part::SKY])), (None, Some(LEFT)));
     }
 
     #[test]

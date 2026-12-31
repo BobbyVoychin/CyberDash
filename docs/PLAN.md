@@ -1,4 +1,4 @@
-# CyberDash: plan for version 1.6.4
+# CyberDash: plan for version 1.6.5
 
 A small, very light system dashboard for the Windows desktop. The first release is 1.6.1; 1.6.0 was built but never released.
 
@@ -20,6 +20,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 
 - Drives: how full one is matters, how busy it is hardly ever does, so space used is the big number. Activity is always written with its word ("29% active"), and its small bar never turns red, because busy is normal.
 - The temperature of CPU, GPU and drives goes **under the icon**, the number and its word. Without a reading the place stays empty and nothing else moves.
+- **A clock alone stands in the middle** (31 December 2026), in every mode, with the date in the middle under it. As soon as something stands beside it, such as a second clock or the weather, it goes to the left as before.
+  - What is ticked decides, not what has arrived: while the weather loads or fails its place is kept, so the clock does not jump. With the tinfoil hat on there is no weather, so the clock is in the middle. The same for a town whose place is not certain.
+  - The next days without a time stand under the date, so the date is in the middle.
+  - All digits are equally wide, so the clock stays where it is while they change. It moves a little only when the hour gets another digit.
 - Left out on purpose: RAM slots, the name of a graphics card that has a speed to show (pointing at the icon says it), swap, and top apps for drives and network, which Windows gives only with admin rights.
 - Read and write are spelled out ("read 120 write 45 MB/s"); down and up use arrows. Numbers are bright. The first word or arrow has the colour of the solid graph line, the second the paler colour of the dashed one.
   Speeds are always in MB/s, everywhere: "read 7400 write 45 MB/s", "read 120 write 0.4 MB/s". The unit never changes, so any two speeds compare at a glance. One decimal below 10; anything above zero but under 0.1 is "<0.1", never zero.
@@ -27,11 +31,11 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 - Ten tick boxes for CPU, GPU and drives: icon, main number, bar, live figure, graph, temperature, and the four in the two lines. RAM and network have nine, without a temperature.
 - Four ready-made modes, each adding to the one before:
   - **Noob**: icon, main number, bar and live figure. Time and date. The weather now and the next 3 days, where the weather is on (the days since 30 December 2026).
-  - **Player** (the default): adds the temperature and the first line.
+  - **Player**: adds the temperature and the first line.
   - **Tryhard**: adds the history graphs.
   - **Nightmare**: adds the second line.
   - No mode switches the weather or the second clock on: the one goes online, the other needs a town. They stay as the user left them.
-  - The first start opens in Player. After that the app opens as the user left it.
+  - **The first start opens in Noob** (31 December 2026, before that Player), only when there is no settings file. After that the app opens as the user left it. A file without a clear mode, because it is old or damaged, still gives Player, so nobody who has one changes mode.
   - In Noob and Player no history is kept, because hidden items are not measured. Graphs start filling when they are switched on.
   Ticking single details after that is fine; the menu then says "your own mix".
 - **Time and date are written the way Windows is set**, never our own way: 12 or 24 hours, AM and PM, the language, order and commas of the date, the short names of days and months. No setting of ours for it.
@@ -278,6 +282,13 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   The app never checks by itself, and never downloads or starts anything. Without an answer it says "Could not check. Try again or write to us". Reopen if: many people stay on a version with a security hole.
 - Later: Microsoft Store, which signs the app and updates it. On Mac (set aside) the app says when a new version is out (off when weather is off).
 
+## Routine
+Settled 31 December 2026:
+- Each change is built and installed on the owner's PC first, over the copy there. Nothing is pushed.
+- "Push to GitHub" from the owner is one yes for all of it: the next version number, the checks, the release, `main`, the same version on that PC, and the update for the Microsoft Store.
+- Asked again only for a change of the privacy policy, new rights, a new service, or a failed check.
+- The Store takes one version at a time and checks each. The package for it is the one GitHub built, never one from a PC.
+
 ## Licence
 GNU GPL, version 3 only, copyright Bobby Voychin, since 30 December 2026. Before that, in development, it was PolyForm Noncommercial.
 - Why: anyone may use, study, change and share CyberDash, businesses too, and whoever shares a changed version shares its code as well.
@@ -324,10 +335,10 @@ On Windows 11, 8 cores and 16 threads, 30 December 2026, over 60 seconds, with o
 - CPU temperature on Windows and drive temperature behind some RAID drivers: see Temperatures.
 
 ## Order
-1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4.
+1. Windows app. 2. Measure it. 3. Checks and installer. 4. README guide and release 1.6.1. 5. The package for the Store and the CPU temperature on its own, 1.6.2. 6. Last corrections before the Store, 1.6.3. 7. What a first install on a laptop showed, 1.6.4. 8. A calmer first start, 1.6.5.
 
 ## Later
-Not built yet, and nothing here holds up 1.6.4.
+Not built yet, and nothing here holds up 1.6.5.
 - **CPU temperature limits that follow the model** (30 December 2026). Today every CPU and GPU has the same: Cosy from 60, Spicy from 80, Fried from 90. Some newer CPUs are made to run at about 95 degrees under full load, so normal heat would be called Fried.
   - Idea: take the CPU's own maximum and set Spicy and Fried a fixed distance below it. Model not known: keep 60, 80, 90.
   - Intel: the helper already reads the maximum, as Intel chips tell only how far below it they are (`src/heat.rs`), but does not pass it on. Passing it on changes the helper, so that update asks for admin rights once.
