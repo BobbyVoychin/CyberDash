@@ -362,14 +362,17 @@ fn work(shared: &Shared) {
             new.completed[i] = found.filter(|f| f.0).map(|f| f.1);
         }
         // asked again when the connection changes, since the address then changes too
-        let mut usual = None;
+        let (mut usual, mut usual_at) = (None, 0);
+        // a VPN that carries the traffic shows its address itself, or else the main network does
+        let shows = |s| want.settings.shows(s, part::FOURTH);
+        let below = !new.vpn_in_use.is_some_and(|id| new.net.id != id && shows(Section::Adapter(id)));
         for (n, main) in [(&mut new.net, true)].into_iter().chain(new.adapters.iter_mut().map(|n| (n, false))) {
             let section = if main { Section::Net } else { Section::Adapter(n.id) };
-            let road = if want.settings.shows(section, part::FOURTH) { net.road(n, main) } else { Road::Closed };
+            let road = if shows(section) { net.road(n, main && below) } else { Road::Closed };
             let mut key = None;
             match road {
                 Road::Closed => {}
-                Road::Usual(way) => usual = Some(way),
+                Road::Usual(way) => (usual, usual_at) = (Some(way), n.id),
                 Road::Own(way) => key = Some(way),
             }
             if key.is_none() && !own_ips.contains_key(&n.id) {
@@ -381,10 +384,12 @@ fn work(shared: &Shared) {
             n.public_ip = ip.filter(|a| a.0).map(|a| a.1);
         }
         own_ips.retain(|id, _| new.net.id == *id || new.adapters.iter().any(|n| n.id == *id));
-        let by_usual = usual.is_some();
-        let ip = shared.public_ip.read(&mut ip_due, usual, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get(IP_HOST, IP_PATH)?));
-        if by_usual {
-            new.net.public_ip = ip.filter(|a| a.0).map(|a| a.1);
+        let asked = usual.is_some();
+        let same_way = net.same_way();
+        // an answer that came as the way changed could be of the one or of the other
+        let ip = shared.public_ip.read(&mut ip_due, usual, PUBLIC_IP_EVERY, || weather::read_public_ip(&web::get(IP_HOST, IP_PATH)?).filter(|_| same_way()));
+        if let Some(n) = [&mut new.net].into_iter().chain(&mut new.adapters).find(|n| asked && n.id == usual_at) {
+            n.public_ip = ip.filter(|a| a.0).map(|a| a.1);
         }
 
         new.fried = heat.add(&new, |s| want.part(s, part::TEMPERATURE));

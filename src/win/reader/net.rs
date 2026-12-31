@@ -26,15 +26,33 @@ const ASK_EVERY: u32 = 15;
 /// Seconds Windows has to keep its way before one of two equally good networks takes over.
 const STEADY: u32 = 10;
 
+/// The fewest seconds between two signs that a VPN has moved, so that a PC where much changes does
+/// not ask for its public IP again and again.
+const SIGNS_EVERY: u32 = 30;
+
 /// Set by Windows, from a thread of its own.
 static CHANGED: AtomicBool = AtomicBool::new(true);
+/// The same for something that came or went: a VPN that changes its server often shows only that.
+static CAME_OR_WENT: AtomicBool = AtomicBool::new(false);
 
-extern "system" fn interface_changed(_: *const c_void, _: *const MIB_IPINTERFACE_ROW, _: MIB_NOTIFICATION_TYPE) {
+fn heard(what: MIB_NOTIFICATION_TYPE) {
     CHANGED.store(true, Relaxed);
+    if what == MibAddInstance || what == MibDeleteInstance {
+        CAME_OR_WENT.store(true, Relaxed);
+    }
 }
 
-extern "system" fn address_changed(_: *const c_void, _: *const MIB_UNICASTIPADDRESS_ROW, _: MIB_NOTIFICATION_TYPE) {
-    CHANGED.store(true, Relaxed);
+extern "system" fn interface_changed(_: *const c_void, _: *const MIB_IPINTERFACE_ROW, what: MIB_NOTIFICATION_TYPE) {
+    heard(what);
+}
+
+extern "system" fn address_changed(_: *const c_void, _: *const MIB_UNICASTIPADDRESS_ROW, what: MIB_NOTIFICATION_TYPE) {
+    heard(what);
+}
+
+/// Many a VPN keeps a route to its server beside the tunnel.
+extern "system" fn route_changed(_: *const c_void, _: *const MIB_IPFORWARD_ROW2, what: MIB_NOTIFICATION_TYPE) {
+    heard(what);
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -70,42 +88,63 @@ pub struct Net {
     reach: i32,
     metered: bool,
     tick: u32,
+    /// The look at which a sign that a VPN has moved counted last.
+    sign: Option<u32>,
     /// Goes up each time another connection or address is used.
     pub changes: u32,
 }
 
-/// An address on the internet, to see which way Windows would go there. Nothing is sent to it.
-fn outside() -> [SOCKADDR_INET; 2] {
-    let v4 = SOCKADDR_IN { sin_family: AF_INET, sin_addr: std::net::Ipv4Addr::new(1, 1, 1, 1).into(), ..Default::default() };
-    let v6 = std::net::Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111);
-    let v6 = SOCKADDR_IN6 { sin6_family: AF_INET6, sin6_addr: v6.into(), ..Default::default() };
-    [SOCKADDR_INET { Ipv4: v4 }, SOCKADDR_INET { Ipv6: v6 }]
+/// Addresses all over the internet, to see which way Windows would go there. Nothing is sent to
+/// them. The first is the one that says the public IP, the others are large public name servers. A
+/// VPN may carry only some addresses, or have one route for each half of them.
+const FAR: [&str; 4] = ["1.1.1.1", "9.9.9.9", "193.0.14.129", "198.41.0.4"];
+const FAR6: [&str; 4] = ["2606:4700:4700::1111", "2620:fe::fe", "2001:7fd::1", "2001:503:ba3e::2:30"];
+
+fn far(address: &str) -> SOCKADDR_INET {
+    match address.parse() {
+        Ok(std::net::IpAddr::V6(v6)) => SOCKADDR_INET { Ipv6: SOCKADDR_IN6 { sin6_family: AF_INET6, sin6_addr: v6.into(), ..Default::default() } },
+        Ok(std::net::IpAddr::V4(v4)) => SOCKADDR_INET { Ipv4: SOCKADDR_IN { sin_family: AF_INET, sin_addr: v4.into(), ..Default::default() } },
+        Err(_) => SOCKADDR_INET::default(),
+    }
 }
 
-/// The adapters Windows would use to reach the internet, over IPv4 and over IPv6.
+/// The adapters Windows would use to reach the internet: for each address far away, first over IPv4
+/// and then over IPv6.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
-struct Routes([Option<u32>; 2]);
+struct Routes([[Option<u32>; 4]; 2]);
 
 impl Routes {
     fn now() -> Self {
-        Routes(outside().map(|to| {
-            let mut index = 0;
-            (unsafe { GetBestInterfaceEx(&to as *const _ as _, &mut index) } == 0).then_some(index)
+        Routes([FAR, FAR6].map(|all| {
+            all.map(|to| {
+                let mut index = 0;
+                (unsafe { GetBestInterfaceEx(&far(to) as *const _ as _, &mut index) } == 0).then_some(index)
+            })
         }))
     }
 
+    /// The one most of it goes over.
     fn main(self) -> Option<u32> {
-        self.0[0].or(self.0[1])
+        let most = |all: [Option<u32>; 4]| all.into_iter().flatten().rev().max_by_key(|i| all.iter().filter(|a| **a == Some(*i)).count());
+        most(self.0[0]).or(most(self.0[1]))
+    }
+
+    /// The one that carries all of it, as far as can be seen. Only over IPv4, since that is how the
+    /// public IP is asked for.
+    fn carrier(self, all: &[Adapter]) -> Option<&Adapter> {
+        let first = self.0[0][0]?;
+        self.0[0].iter().all(|i| *i == Some(first)).then(|| all.iter().find(|a| a.index == first))?
     }
 
     /// Something may hide this PC from the internet, so nothing may go out beside it. That is a VPN,
     /// and also what cannot be told from one.
     fn are_hidden(self, all: &[Adapter]) -> bool {
-        self.0.iter().flatten().any(|i| all.iter().find(|a| a.index == *i).is_none_or(|a| matches!(a.link, Link::Vpn | Link::Virtual | Link::None)))
+        let hides = |i: &u32| all.iter().find(|a| a.index == *i).is_none_or(|a| matches!(a.link, Link::Vpn | Link::Virtual | Link::None));
+        self.0.iter().flatten().flatten().any(hides)
     }
 
-    fn vpn(self, all: &[Adapter]) -> bool {
-        all.iter().any(|a| a.link == Link::Vpn && Some(a.index) == self.main())
+    fn vpn(self, all: &[Adapter]) -> Option<u128> {
+        self.carrier(all).filter(|a| a.link == Link::Vpn).map(|a| a.id)
     }
 }
 
@@ -116,7 +155,7 @@ pub fn is_hidden() -> bool {
 
 /// What the way to the internet over this adapter costs; nothing when it has none.
 fn cost(row: &MIB_IF_ROW2) -> Option<u32> {
-    outside().iter().find_map(|to| {
+    [FAR[0], FAR6[0]].map(far).iter().find_map(|to| {
         let (mut route, mut from) = (MIB_IPFORWARD_ROW2::default(), SOCKADDR_INET::default());
         let mut own = MIB_IPINTERFACE_ROW { Family: unsafe { to.si_family }, InterfaceIndex: row.InterfaceIndex, ..Default::default() };
         unsafe {
@@ -323,11 +362,11 @@ pub enum Road {
     Own(String),
 }
 
-fn road(all: &[Adapter], routes: Routes, id: u128, main: bool, online: bool, changes: u32) -> Road {
-    let Some(a) = all.iter().find(|a| a.id == id).filter(|_| online) else { return Road::Closed };
-    let usual = Some(a.index) == routes.main() || routes.vpn(all);
-    match () {
-        _ if main && usual => Road::Usual(changes.to_string()),
+/// `below` is for the main network when a VPN on top of it has no place of its own for its address.
+fn road(all: &[Adapter], routes: Routes, id: u128, below: bool, changes: u32) -> Road {
+    let Some(a) = all.iter().find(|a| a.id == id) else { return Road::Closed };
+    match routes.carrier(all) {
+        Some(c) if c.id == id || below && c.link == Link::Vpn && a.link != Link::Vpn => Road::Usual(changes.to_string()),
         _ if routes.are_hidden(all) || !a.link.is_physical() || a.cost.is_none() => Road::Closed,
         _ => Road::Own(format!("{:?} {:?}", a.network, a.ip)),
     }
@@ -347,7 +386,15 @@ impl Net {
         new.automatic = used.or_else(|| choose(&self.adapters, tunnel)).map_or(0, |a| a.id);
         self.main = new.automatic;
         let address = [used, self.adapters.iter().find(|a| Some(a.index) == route)].map(|a| a.and_then(|a| a.ip.clone()));
-        if moved || address != self.used {
+        // a VPN can change its server, and with that the public IP, without another route or address
+        let vpn = routes.vpn(&self.adapters);
+        let rested = self.sign.is_none_or(|t| self.tick.wrapping_sub(t) >= SIGNS_EVERY);
+        let sign = vpn.is_some() && rested && CAME_OR_WENT.swap(false, Relaxed);
+        if vpn.is_none() {
+            CAME_OR_WENT.store(false, Relaxed);
+        }
+        if moved || sign || address != self.used {
+            self.sign = Some(self.tick);
             (self.used, self.changes) = (address, self.changes.wrapping_add(1));
         }
         let chosen = want.settings.adapter.as_ref();
@@ -365,7 +412,8 @@ impl Net {
         };
         let mut now = main.map_or_else(missing, |a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Net)));
         now.metered |= self.metered && now.id == new.automatic;
-        now.ip_of_vpn = routes.vpn(&self.adapters);
+        now.ip_of_vpn = vpn.is_some_and(|v| v != now.id);
+        new.vpn_in_use = vpn;
         let others = self.adapters.iter().filter(|a| Some(a.id) != id);
         let mut others: Vec<_> = others.map(|a| fill(a, before(a.id), state(a, tunnel, route), &mut self.last, want.main(Section::Adapter(a.id)))).collect();
         // some VPNs take their adapter away with them
@@ -386,10 +434,17 @@ impl Net {
         }
     }
 
-    /// The way to ask for the public IP of a network. While something hides this PC, such as a VPN,
-    /// nothing goes out beside it; the main network then shows what websites see.
-    pub fn road(&self, n: &readings::Net, main: bool) -> Road {
-        road(&self.adapters, self.routes, n.id, main, n.state == State::Online, self.changes)
+    /// The way to ask for the public IP of a network. The one that carries the traffic for the
+    /// internet shows what websites see, also when that is a VPN, and nothing goes out beside a VPN.
+    /// The main network shows the address of a VPN on top of it when that has no place of its own.
+    pub fn road(&self, n: &readings::Net, below: bool) -> Road {
+        if n.state == State::Online { road(&self.adapters, self.routes, n.id, below, self.changes) } else { Road::Closed }
+    }
+
+    /// Asked once an answer is there: whether Windows still goes the way it went before.
+    pub fn same_way(&self) -> impl FnOnce() -> bool + Send + use<> {
+        let before = self.routes;
+        move || Routes::now() == before
     }
 
     /// Looks at the adapters again when something changed.
@@ -399,10 +454,11 @@ impl Net {
         }
         if self.tick == 0 {
             // kept until the app ends
-            let (mut a, mut b) = (HANDLE::default(), HANDLE::default());
+            let (mut a, mut b, mut c) = (HANDLE::default(), HANDLE::default(), HANDLE::default());
             unsafe {
                 _ = NotifyIpInterfaceChange(AF_UNSPEC, Some(interface_changed), None, 0, &mut a);
                 _ = NotifyUnicastIpAddressChange(AF_UNSPEC, Some(address_changed), None, 0, &mut b);
+                _ = NotifyRouteChange2(AF_UNSPEC, Some(route_changed), std::ptr::null(), 0, &mut c);
             }
         }
         let mut ask = shown && self.tick.is_multiple_of(ASK_EVERY);
@@ -548,24 +604,24 @@ mod tests {
         let cable = costs(25, one(2, Link::Ethernet, true, true));
         let vpn = |link| costs(5, one(3, link, true, true));
         let all = [wifi, cable, one(4, Link::Machine, true, false), one(5, Link::Bridge, true, false), one(6, Link::Bluetooth, true, false)];
-        let go = |all: &[Adapter], v4: u32, v6: Option<u32>, id: u128, main: bool| match road(all, Routes([Some(v4), v6]), id, main, true, 7) {
+        let go = |all: &[Adapter], v4: u32, v6: Option<u32>, id: u128, main: bool| match road(all, over(v4, v6), id, main, 7) {
             Road::Closed => "nothing",
             Road::Usual(_) => "usual",
             Road::Own(_) => "own",
         };
         assert_eq!((go(&all, 2, None, 2, true), go(&all, 2, None, 1, false)), ("usual", "own"));
         // fixed to the Wi-Fi while the cable is in use: never the address of the cable
-        assert_eq!((go(&all, 2, None, 1, true), go(&all, 2, None, 2, false)), ("own", "own"));
+        assert_eq!((go(&all, 2, None, 1, true), go(&all, 2, None, 2, false)), ("own", "usual"));
         // made-up ones have none, and neither has one without a way to the internet
         assert_eq!([4, 5, 6, 8].map(|id| go(&all, 2, None, id, false)), ["nothing"; 4]);
         assert_eq!(go(&all, 2, None, 4, true), "nothing", "a virtual one that was chosen shows no address of another");
-        assert_eq!(road(&all, Routes([Some(2), None]), 1, false, false, 7), Road::Closed, "without internet");
         // while something hides this PC, nothing goes out beside it, over IPv6 neither
         for link in [Link::Vpn, Link::Virtual] {
             let hidden = [&all[..], &[vpn(link)]].concat();
-            for (v4, v6) in [(3, None), (3, Some(2)), (2, Some(3))] {
-                assert_eq!([1, 2, 3].map(|id| go(&hidden, v4, v6, id, false)), ["nothing"; 3], "{link:?} {v4} {v6:?}");
+            for (v4, v6) in [(3, None), (3, Some(2)), (3, Some(3))] {
+                assert_eq!([1, 2, 3].map(|id| go(&hidden, v4, v6, id, false)), ["nothing", "nothing", "usual"], "{link:?} {v6:?}");
             }
+            assert_eq!([1, 2, 3].map(|id| go(&hidden, 2, Some(3), id, false)), ["nothing", "usual", "nothing"], "{link:?}, only over IPv6");
         }
         // the main one shows what websites see
         let hidden = [&all[..], &[vpn(Link::Vpn)]].concat();
@@ -573,7 +629,46 @@ mod tests {
         // a VPN beside it that carries only its own network hides nothing
         assert_eq!((go(&hidden, 2, None, 1, false), go(&hidden, 2, None, 2, true)), ("own", "usual"));
         // an adapter that came a moment ago
-        assert!(Routes([Some(99), None]).are_hidden(&all) && !Routes([Some(2), None]).are_hidden(&all) && !Routes::default().are_hidden(&all));
+        assert!(over(99, None).are_hidden(&all) && !over(2, None).are_hidden(&all) && !Routes::default().are_hidden(&all));
+    }
+
+    fn over(v4: u32, v6: Option<u32>) -> Routes {
+        Routes([[Some(v4); 4], [v6; 4]])
+    }
+
+    #[test]
+    fn only_a_vpn_that_carries_everything_has_a_public_ip() {
+        let wifi = costs(50, one(1, Link::Wifi, true, true));
+        let vpn = |id| costs(5, one(id, Link::Vpn, true, true));
+        // Windscribe and Tailscale
+        let all = [wifi, vpn(3), vpn(4)];
+        let is = |routes: Routes, id: u128, below: bool| matches!(road(&all, routes, id, below, 0), Road::Usual(_));
+        let closed = |routes: Routes| [1, 3, 4].map(|id| road(&all, routes, id, true, 0)) == [Road::Closed, Road::Closed, Road::Closed];
+        // both on, everything over the first
+        let full = over(3, None);
+        assert!(is(full, 3, false) && !is(full, 4, false) && !is(full, 4, true), "a VPN never has that of another");
+        assert!(is(full, 1, true) && !is(full, 1, false), "the main one only while the VPN is not shown");
+        assert_eq!((full.vpn(&all), full.main()), (Some(3), Some(3)));
+        // Tailscale alone, for its own network, and then through an exit node
+        assert_eq!((over(1, None).vpn(&all), over(4, None).vpn(&all)), (None, Some(4)));
+        assert!(is(over(1, None), 1, true) && !is(over(1, None), 4, false) && is(over(4, None), 4, false));
+        // one that carries only some addresses, that of the question among them or not, and one with
+        // only one of the two half routes: whose address it would be is not clear, so there is none
+        for some in
+            [[Some(3), Some(1), Some(1), Some(1)], [Some(1), Some(1), Some(3), Some(1)], [Some(3), Some(3), Some(1), Some(1)], [Some(3), None, None, None]]
+        {
+            let split = Routes([some, [None; 4]]);
+            assert!(closed(split) && split.vpn(&all).is_none(), "{some:?}");
+        }
+        assert_eq!(Routes([[Some(3), Some(1), Some(1), Some(1)], [None; 4]]).main(), Some(1), "most of it");
+        // the addresses that are looked at lie in both halves
+        for all in [FAR, FAR6].map(|all| all.map(|a| a.parse::<std::net::IpAddr>().unwrap())) {
+            assert!(all.iter().all(|a| a.is_ipv4()) || all.iter().all(|a| a.is_ipv6()));
+        }
+        let high = |a: &&&str| a.parse::<std::net::Ipv4Addr>().unwrap().octets()[0] >= 128;
+        assert_eq!(FAR.iter().filter(high).count(), 2);
+        // a VPN that went away between two looks
+        assert!(over(1, None) != full && matches!(road(&all[..1], full, 1, true, 0), Road::Closed));
     }
 
     #[test]
@@ -654,6 +749,6 @@ mod tests {
         }
         let routes = Routes::now();
         let name = |i: Option<u32>| n.adapters.iter().find(|a| Some(a.index) == i).map(|a| &a.title);
-        println!("IPv4 over {:?}, IPv6 over {:?}, hidden {}", name(routes.0[0]), name(routes.0[1]), is_hidden());
+        println!("IPv4 over {:?}, IPv6 over {:?}, hidden {}", routes.0[0].map(name), routes.0[1].map(name), is_hidden());
     }
 }

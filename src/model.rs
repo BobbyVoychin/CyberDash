@@ -5,7 +5,7 @@
 
 use crate::ui::canvas::Rgb;
 use crate::ui::icons::Icon;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Section {
@@ -222,7 +222,8 @@ impl Mode {
     }
 
     /// Details this mode leaves out, one bit each. No mode switches on the weather or the public IP
-    /// of another network than the main one: they go online, so that is up to the user.
+    /// of another network than the main one: they go online, so that is up to the user. For that of
+    /// a VPN see `Settings::hides`.
     pub fn hides(self, s: Section) -> u16 {
         use part::*;
         let bit = |b: u8| 1u16 << b;
@@ -458,6 +459,8 @@ pub struct Settings {
     /// Names of the VPN adapters on the dashboard. Some are gone while the VPN is off, and are
     /// then still shown as disconnected.
     pub vpns: BTreeMap<u128, String>,
+    /// The adapters of this PC that are a VPN. Not saved.
+    pub tunnels: BTreeSet<u128>,
     /// The first start asked for the internet speed, and the user answered or skipped it.
     pub asked: bool,
     /// The tinfoil hat: CyberDash sends nothing over the network.
@@ -487,6 +490,7 @@ impl Default for Settings {
             last_main: 0,
             internet: BTreeMap::new(),
             vpns: BTreeMap::new(),
+            tunnels: BTreeSet::new(),
             asked: false,
             hat: false,
             clear: 15,
@@ -506,9 +510,20 @@ impl Settings {
         Settings { mode: Mode::Noob, ..Self::default() }
     }
 
+    /// What a mode leaves out of a section. The public IP of a VPN costs no request of its own, as
+    /// it is the one the main network would show, so Nightmare has it too.
+    pub fn hides(&self, mode: Mode, s: Section) -> u16 {
+        let free = matches!(s, Section::Adapter(id) if mode == Mode::Nightmare && self.is_vpn(id));
+        mode.hides(s) & !(if free { 1 << part::FOURTH } else { 0 })
+    }
+
+    pub fn is_vpn(&self, id: u128) -> bool {
+        self.tunnels.contains(&id) || self.vpns.contains_key(&id)
+    }
+
     /// A section not seen before, such as a new drive, starts as the mode has it.
     pub fn section(&self, s: Section) -> Shown {
-        self.shown.get(&s).copied().unwrap_or(Shown { off: s.is_extra(), hidden: self.mode.hides(s) })
+        self.shown.get(&s).copied().unwrap_or(Shown { off: s.is_extra(), hidden: self.hides(self.mode, s) })
     }
 
     /// The section is on and has something left in it.
@@ -569,7 +584,7 @@ impl Settings {
         } else {
             v.off = false;
             if Self::is_empty(s, v.hidden) {
-                v.hidden = self.mode.hides(s);
+                v.hidden = self.hides(self.mode, s);
             }
         }
         self.shown.insert(s, v);
@@ -595,7 +610,7 @@ impl Settings {
                 Section::Clock => 0,
                 _ => {
                     let own = self.leaves_alone(mode, s);
-                    mode.hides(s) & !own | hidden & own
+                    self.hides(mode, s) & !own | hidden & own
                 }
             };
             // an extra that is off is not kept in the settings
@@ -634,7 +649,7 @@ impl Settings {
             sections
                 .iter()
                 .filter(|s| s.is_hardware() && (!s.is_extra() || self.has(**s)))
-                .all(|&s| (self.section(s).hidden ^ m.hides(s)) & s.all() & !self.leaves_alone(*m, s) == 0)
+                .all(|&s| (self.section(s).hidden ^ self.hides(*m, s)) & s.all() & !self.leaves_alone(*m, s) == 0)
         })
     }
 
@@ -703,7 +718,9 @@ impl Settings {
     /// changed something.
     pub fn keep_vpns<'a>(&mut self, seen: impl Iterator<Item = (u128, &'a str)>) -> bool {
         let before = self.vpns.clone();
-        self.vpns.extend(seen.filter(|v| !v.1.is_empty()).map(|(id, name)| (id, name.to_string())));
+        let seen: Vec<_> = seen.collect();
+        self.tunnels = seen.iter().map(|v| v.0).collect();
+        self.vpns.extend(seen.into_iter().filter(|v| !v.1.is_empty()).map(|(id, name)| (id, name.to_string())));
         let shown = &self.shown;
         self.vpns.retain(|id, _| shown.get(&Section::Adapter(*id)).is_some_and(|v| !v.off));
         self.vpns != before
@@ -938,6 +955,19 @@ mod tests {
         }
         s.toggle_detail(Section::Adapter(7), part::FOURTH);
         assert!(s.shows(Section::Adapter(7), part::FOURTH));
+        // but a VPN shows it in Nightmare, as that is no request more
+        s.keep_vpns([(7, "Windscribe"), (8, "Tailscale")].into_iter());
+        for mode in Mode::ALL {
+            s.set_mode(mode, &all);
+            assert_eq!(s.shows(Section::Adapter(7), part::FOURTH), mode == Mode::Nightmare, "{mode:?}");
+            assert_eq!(s.matching_mode(&all), Some(mode));
+        }
+        s.toggle_section(Section::Adapter(8));
+        assert!(s.shows(Section::Adapter(8), part::FOURTH), "one that is added");
+        s.toggle_detail(Section::Adapter(8), part::FOURTH);
+        s.toggle_section(Section::Adapter(8));
+        s.toggle_section(Section::Adapter(8));
+        assert!(!s.shows(Section::Adapter(8), part::FOURTH), "unticked stays so");
         s.set_mode(Mode::Noob, &all);
         assert_eq!(s.count(Section::Extra('G')), 4);
     }

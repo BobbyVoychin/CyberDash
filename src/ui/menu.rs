@@ -645,8 +645,7 @@ impl Page<'_, '_> {
         let has_place = s == Section::Second || on && s == Section::Clock;
         let typing = has_place && self.m.placing() == Some(s);
         let note = if on {
-            let all = s.listed().filter(|d| self.now.offers(s, *d));
-            let (all, shown) = all.fold((0, 0), |(all, shown), d| (all + 1, shown + self.s.shows(s, d) as usize));
+            let (all, shown) = s.listed().fold((0, 0), |(all, shown), d| (all + 1, shown + self.s.shows(s, d) as usize));
             format!("{shown} of {all}")
         } else if network.is_some_and(|n| s.is_extra() && kind.is_empty() && n.state == State::Disconnected) {
             "not connected".into()
@@ -713,8 +712,7 @@ impl Page<'_, '_> {
 
     fn details(&mut self, s: Section, y: f32) -> f32 {
         let list = s.details();
-        let offered: Vec<u8> = s.listed().filter(|d| self.now.offers(s, *d)).collect();
-        let rows = offered.len().div_ceil(2) as f32;
+        let rows = list.len().div_ceil(2) as f32;
         let about = self.about_town(s);
         let h = 10.0 + rows * 24.25 + (rows - 1.0) + if about.is_empty() { 0.0 } else { 6.0 + 17.0 * about.len() as f32 };
         if let Some(c) = &mut self.c {
@@ -729,7 +727,7 @@ impl Page<'_, '_> {
             self.widgets.push(Widget::new(Action::TownInfo, Role::Text, about.join(" "), area));
         }
         let w = (W - 14.0) / 2.0;
-        for (i, detail) in offered.iter().copied().enumerate() {
+        for (i, detail) in s.listed().enumerate() {
             let label = list[detail as usize].1;
             let on = self.s.has_detail(s, detail);
             let area = Area::new(X + 5.0 + (i % 2) as f32 * (w + 4.0), y + 5.0 + (i / 2) as f32 * 25.25, w, 24.25);
@@ -756,15 +754,22 @@ impl Page<'_, '_> {
             c.text(label, area.x + 26.0, area.y + 5.0, 12.5, Regular, if on { BRIGHT } else { DIM });
         }
         let mut end = y + h + 8.0;
+        let vpn = self.now.vpn_in_use.map(Section::Adapter);
         let lines = match s {
             _ if self.s.hat && s.is_net() => ["Tinfoil hat is on: nothing is asked online, and", "the last line of the network is left out."],
-            Section::Net if self.s.wants_public_ip() && self.now.net.ip_of_vpn => {
+            Section::Net if self.s.wants_public_ip() && vpn.is_some_and(|v| self.s.shows(v, part::FOURTH)) => {
+                ["A VPN is on, and the public IP stands with it:", "that is what websites see. Asked once an hour."]
+            }
+            Section::Net if self.s.wants_public_ip() && vpn.is_some() && self.now.net.link != readings::Link::Vpn => {
                 ["A VPN is on, so the public IP is that of the VPN:", "what websites see. Asked once an hour."]
             }
             Section::Net if self.s.wants_public_ip() => ["The public IP is asked from Cloudflare once an", "hour. Untick it and nothing is asked."],
             Section::Net => ["The public IP is asked from Cloudflare, and", "never when it is off."],
-            Section::Adapter(_) if !offered.contains(&part::FOURTH) => return end,
-            Section::Adapter(_) if self.now.net.ip_of_vpn => ["A VPN is on, so the public IP of this network is", "not asked: that would go around the VPN."],
+            // these have one only while they are the way to the internet
+            Section::Adapter(_) if !self.now.adapter(s).is_some_and(|n| n.link.is_physical()) => {
+                ["The public IP shows while your internet traffic", "goes over this network. Asked from Cloudflare."]
+            }
+            Section::Adapter(_) if vpn.is_some() => ["A VPN is on, so the public IP of this network is", "not asked: that would go around the VPN."],
             Section::Adapter(_) => ["The public IP is asked from Cloudflare over this", "network when ticked, and never around a VPN."],
             _ => return end,
         };
@@ -1302,11 +1307,11 @@ mod tests {
         assert!(m.find(&Action::UseAdapter(None)).unwrap().checked == Some(true) && m.find(&Action::UseAdapter(Some(1))).is_some());
         assert_eq!(m.act(&Action::UseAdapter(Some(1)), &mut s, &now), After::Changed);
         assert_eq!(s.adapter, Some((1, "Wi-Fi".into())));
-        // only those that lead out of this PC can have a public IP
-        for (id, has) in [(1, true), (3, false), (4, true), (5, false)] {
+        // all can have a public IP: a VPN or a virtual one while it is the way to the internet
+        for id in [1, 3, 4, 5] {
             m.open = Some(Section::Adapter(id));
             m.draw(&mut art, &s, &now, 1.0, 5000.0);
-            assert_eq!(m.find(&Action::Detail(Section::Adapter(id), part::FOURTH)).is_some(), has, "{id}");
+            assert!(m.find(&Action::Detail(Section::Adapter(id), part::FOURTH)).is_some(), "{id}");
         }
         // the only network of a PC needs no list
         let one = Readings { adapters: Vec::new(), ..now };

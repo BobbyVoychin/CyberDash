@@ -121,10 +121,15 @@ pub fn parse(text: &str) -> Settings {
         |t: Option<Town>, spot| t.map(|t| if t.spot == Spot::Unknown { Town { spot, ..t } } else { t }).filter(|t| !t.zone.is_empty() || t.place().is_some());
     s.town = with(s.town.take(), spots[0]);
     s.second = with(s.second.take(), spots[1]).filter(|t| !t.zone.is_empty());
+    // before 1.6.7 only the main network had a public IP, so another one has it only when the file
+    // says so, or when it is a VPN: that shows what the main one showed until then
+    let as_before = s.mode == Mode::Nightmare && !hidden.iter().any(|(at, v)| *at == Section::Net && v.split_whitespace().any(|w| w == "public" || w == "all"));
     for (section, value) in hidden {
         let mut v = Shown::default();
-        // before 1.6.7 only the main network had a public IP, so it is only there when the file says so
-        if matches!(section, Section::Adapter(_)) && !value.split_whitespace().any(|w| w == WITH_IP) {
+        if let Section::Adapter(id) = section
+            && !value.split_whitespace().any(|w| w == WITH_IP)
+            && !(as_before && s.is_vpn(id))
+        {
             v.hidden = 1 << part::FOURTH;
         }
         for word in value.split_whitespace() {
@@ -186,7 +191,8 @@ pub fn write(s: &Settings) -> String {
     for (section, v) in &s.shown {
         let mut words: Vec<&str> = if v.off { vec!["all"] } else { vec![] };
         let own_ip = |i: usize| matches!(section, Section::Adapter(_)) && i == part::FOURTH as usize;
-        words.extend(section.details().iter().enumerate().filter(|(i, _)| v.hidden & 1 << i != 0 && !own_ip(*i)).map(|(_, d)| d.0));
+        let is_vpn = matches!(section, Section::Adapter(id) if s.is_vpn(*id));
+        words.extend(section.details().iter().enumerate().filter(|(i, _)| v.hidden & 1 << i != 0 && (is_vpn || !own_ip(*i))).map(|(_, d)| d.0));
         if own_ip(part::FOURTH as usize) && v.hidden & 1 << part::FOURTH == 0 {
             words.push(WITH_IP);
         }
@@ -342,6 +348,15 @@ mod tests {
         // as versions before 1.6.7 wrote it
         assert!(!shows("") && !shows("graph link"));
         assert!(shows("with-public-ip") && shows("graph with-public-ip"));
+        // the main network showed that of a VPN, so in Nightmare it now stands at the VPN
+        let vpn = |lines: &str| {
+            let s = parse(&format!("tinfoil-hat = no\nvpn.7 = Windscribe\n{lines}"));
+            assert_eq!(parse(&write(&s)), s, "{lines}");
+            s.shows(Section::Adapter(7), part::FOURTH)
+        };
+        assert!(vpn("mode = Nightmare\nhide.adapter-7 =") && !vpn("mode = Player\nhide.adapter-7 ="));
+        assert!(!vpn("mode = Nightmare\nhide.network = public\nhide.adapter-7 =") && !vpn("mode = Nightmare\nhide.adapter-7 = public"));
+        assert!(vpn("mode = Player\nhide.adapter-7 = with-public-ip"));
         // switched off and on again, it is as it was
         let mut s = parse("tinfoil-hat = no\nhide.adapter-7 = with-public-ip");
         s.toggle_section(Section::Adapter(7));

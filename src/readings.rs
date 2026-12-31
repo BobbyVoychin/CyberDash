@@ -308,7 +308,7 @@ pub struct Net {
     pub public_ip: Option<String>,
     /// What this PC sends to the internet goes over it, also when a VPN lies on top.
     pub in_use: bool,
-    /// The public IP is that of a VPN, which is what websites see.
+    /// The public IP is that of a VPN on top of it, which is what websites see.
     pub ip_of_vpn: bool,
 }
 
@@ -537,6 +537,8 @@ pub struct Readings {
     pub fried: Vec<Section>,
     /// The network "Automatic" takes as the main one.
     pub automatic: u128,
+    /// The VPN that carries what this PC sends to the internet.
+    pub vpn_in_use: Option<u128>,
 }
 
 impl Readings {
@@ -593,13 +595,6 @@ impl Readings {
         let used = [&self.net].into_iter().chain(&self.adapters).find(|n| n.in_use);
         let own = self.network(main).and_then(|n| Some((n.network?, n.in_use || used.is_none())));
         own.or_else(|| Some((used?.network?, true)))
-    }
-
-    /// Whether this PC has this detail at all: only a network that leads out of it has a public IP
-    /// of its own.
-    pub fn offers(&self, s: Section, detail: u8) -> bool {
-        let own_ip = matches!(s, Section::Adapter(_)) && detail == crate::model::part::FOURTH;
-        !own_ip || self.adapter(s).is_some_and(|n| n.link.is_physical())
     }
 
     pub fn drive(&self, s: Section) -> Option<&Drive> {
