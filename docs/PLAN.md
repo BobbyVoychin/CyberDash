@@ -144,7 +144,7 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
   It starts from the colours of the theme in use, and is remembered when switching to another theme and back. No red among the ready colours, because red means 90% or more.
 - Lives in the tray by the clock on Windows and in the menu bar on Mac, with no taskbar button. The icon opens the same menu, plus Quit.
 - Option to start with the computer, off by default, for the current user only (no admin rights).
-- About window: version, date, "Check for updates", "Developed by Bobby Voychin", system, the support address, copyright and licence, links to the website, licence, settings file and weather source, and a Copy details button.
+- About window: version, when it was made, "Check for updates", "Developed by Bobby Voychin", system, the support address, copyright and licence, links to the website, licence, settings file and weather source, and a Copy details button.
 - Help and ideas: "Get help" and "Suggest a feature" open the user's own email program with a message to `cyberdash@voychin.pro`, holding only the app version, Windows version and mode. The app sends nothing itself. The address can be copied.
 - Rounded corners. Ubuntu font, bundled with its licence.
 
@@ -286,6 +286,10 @@ Logo: `assets/logo.svg`, with `logo.ico` and `logo.png` made from it.
 Settled 31 December 2026:
 - Each change is built and installed on the owner's PC first, over the copy there. Nothing is pushed.
 - "Push to GitHub" from the owner is one yes for all of it: the next version number, the checks, the release, `main`, the same version on that PC, and the update for the Microsoft Store.
+- To tell these copies apart, About says when each was made (31 December 2026), and "Copy details" too:
+  - A copy built to try out: "Local version, updated 31 Dec 2026, 00:35". It is one only when `CYBERDASH_LOCAL` holds that time while building, new for each build. No workflow sets it.
+  - A published version, which is the default: "Updated 31 Dec 2026", the day of its commit, taken from git by `build.rs`. Without git there is no date.
+  - The checks stop when the program on GitHub calls itself a local version, or has no day. The installers and the package for the Store are made after that.
 - Asked again only for a change of the privacy policy, new rights, a new service, or a failed check.
 - The Store takes one version at a time and checks each. The package for it is the one GitHub built, never one from a PC.
 

@@ -43,6 +43,12 @@ jobs:
         run: cargo test --locked
       - name: Build
         run: cargo build --release --locked
+      # before the installer and the package for the Store are made from it, so a release needs this too
+      - name: A published version, with its day
+        run: |
+          $program = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("target\release\cyberdash.exe"))
+          if ($program.Contains('Local version')) { throw 'This was built to try out on one PC, not to publish' }
+          if ($program -cnotmatch 'Updated \d{1,2} [A-Z][a-z]{2} \d{4}') { throw 'The About window would not say when this version was made' }
       - name: Installer
         run: |
           installer\fetch.ps1

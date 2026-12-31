@@ -14,7 +14,8 @@ pub const HEIGHT: f32 = 367.6;
 pub const MARGIN: f32 = super::menu::MARGIN;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const DATE: &str = "31 December 2026";
+/// When this copy was made, from `build.rs`. Empty when that is not known.
+pub const UPDATED: &str = env!("CYBERDASH_UPDATED");
 pub const WEBSITE: &str = "https://github.com/BobbyVoychin/CyberDash";
 pub const RELEASES: &str = "https://github.com/BobbyVoychin/CyberDash/releases/latest";
 pub const LICENCE: &str = "https://github.com/BobbyVoychin/CyberDash/blob/main/LICENSE";
@@ -28,7 +29,8 @@ const LINK: Rgb = Rgb(0x42c6eb);
 
 /// Program version and system only: never names, addresses or networks.
 pub fn details(system: &str) -> String {
-    format!("CyberDash {VERSION} (64-bit)\r\n{DATE}\r\n{system}")
+    let version = format!("CyberDash {VERSION} (64-bit)");
+    [&version, UPDATED, system].into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\r\n")
 }
 
 /// A link that starts an email in the user's own program. It holds the version, the system and the
@@ -55,8 +57,9 @@ pub fn draw(art: &mut Art, system: &str, hat: bool, update: Update, hover_on: Op
     c.offset = (MARGIN, MARGIN);
     logo(&mut c, 23.0, 23.0, 56.0);
     c.text(&format!("CyberDash {VERSION} (64-bit)"), 95.0, 22.0, 19.0, Medium, BRIGHT);
-    c.text(DATE, 95.0, 48.7, 14.0, Regular, Rgb(0xb9b3d6));
-    c.text("Developed by Bobby Voychin", 95.0, 68.9, 14.0, Regular, Rgb(0xb9b3d6));
+    for (i, line) in [UPDATED, "Developed by Bobby Voychin"].into_iter().filter(|l| !l.is_empty()).enumerate() {
+        c.text(line, 95.0, 48.7 + i as f32 * 20.2, 14.0, Regular, Rgb(0xb9b3d6));
+    }
     let (news, press) = match update {
         _ if hat => ("off: Tinfoil hat".into(), None),
         Update::NotAsked => ("Check for updates".into(), Some(Action::CheckUpdate)),
@@ -136,9 +139,15 @@ pub fn logo(c: &mut Canvas, x: f32, y: f32, size: f32) {
     c.curve(&[(x + 262.0 * k, y + 256.0 * k), (x + 400.0 * k, y + 256.0 * k)], Rgb(0xffffff).into(), 50.0 * k, None, None);
 }
 
+/// Belongs to the build, so only its tests are here.
+#[cfg(test)]
+#[path = "../../updated.rs"]
+mod updated;
+
 #[cfg(test)]
 mod tests {
     use super::super::widgets::all_differ;
+    use super::updated::line;
     use crate::update::Update;
 
     #[test]
@@ -168,7 +177,20 @@ mod tests {
     #[test]
     fn copied_details_hold_nothing_private() {
         let d = super::details("Windows 11 Pro 26H2, 64-bit");
-        assert_eq!(d, "CyberDash 1.6.5 (64-bit)\r\n31 December 2026\r\nWindows 11 Pro 26H2, 64-bit");
+        let updated = if super::UPDATED.is_empty() { String::new() } else { format!("{}\r\n", super::UPDATED) };
+        assert_eq!(d, format!("CyberDash 1.6.5 (64-bit)\r\n{updated}Windows 11 Pro 26H2, 64-bit"));
+    }
+
+    #[test]
+    fn only_a_local_copy_says_so() {
+        assert_eq!(line(Some("31 Dec 2026, 00:35"), Some("2026-12-30")), "Local version, updated 31 Dec 2026, 00:35");
+        assert_eq!(line(None, Some("2026-12-31\n")), "Updated 31 Dec 2026");
+        assert_eq!(line(Some(" "), Some("2027-01-04")), "Updated 4 Jan 2027");
+        for unknown in [None, Some(""), Some("today"), Some("2026-13-01"), Some("2026-00-01")] {
+            assert_eq!(line(None, unknown), "");
+        }
+        let long = super::Art::new().fonts.width(&line(Some("30 Mar 2026, 00:00"), None), super::Regular, 14.0);
+        assert!(95.0 + long < super::WIDTH - 23.0, "it fits beside the logo");
     }
 
     #[test]
