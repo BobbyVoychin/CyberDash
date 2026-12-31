@@ -486,6 +486,9 @@ rights .github/workflows/checks.yml: - uses: actions/download-artifact@9000827cc
 rights .github/workflows/checks.yml: - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 rights .github/workflows/checks.yml: contents: read
 rights .github/workflows/checks.yml: permissions:
+rights .github/workflows/main.yml: contents: read
+rights .github/workflows/main.yml: permissions:
+rights .github/workflows/main.yml: uses: ./.github/workflows/checks.yml
 rights .github/workflows/release.yml: - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
 rights .github/workflows/release.yml: - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 rights .github/workflows/release.yml: - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

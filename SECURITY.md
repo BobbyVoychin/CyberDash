@@ -109,7 +109,7 @@ To remove everything: Windows Settings, Apps, CyberDash, Uninstall. The installe
 - Few outside libraries, all listed in [THIRD-PARTY.md](THIRD-PARTY.md), at fixed versions.
 - Answers from the internet and the settings file are treated as untrusted: limited in size and read strictly. Tests feed them spoiled, cut off, random and oversized data.
 - Only sites with a valid certificate are believed, and an answer that points to another site is not followed.
-- Every change is built and tested on GitHub. Libraries are checked for known holes on every change and once a week.
+- Every release is built and tested on GitHub before it can be published. Libraries are checked for known holes then too, and once a week.
 - System parts are loaded only from the Windows folder, so a planted file beside the program is ignored.
 
 ## Why you may see a warning

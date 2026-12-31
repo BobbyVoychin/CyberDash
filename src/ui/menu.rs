@@ -658,10 +658,8 @@ impl Page<'_, '_> {
         // choosing a town is also how the second clock is switched on
         let has_place = s == Section::Second || on && s == Section::Clock;
         let typing = has_place && self.m.placing() == Some(s);
-        let mut whole = false;
         let note = if on {
             let (all, shown) = s.listed().fold((0, 0), |(all, shown), d| (all + 1, shown + self.s.shows(s, d) as usize));
-            whole = shown == all;
             format!("{shown} of {all}")
         } else if network.is_some_and(|n| s.is_extra() && kind.is_empty() && n.state == State::Disconnected) {
             "not connected".into()
@@ -677,12 +675,10 @@ impl Page<'_, '_> {
             "hidden".into()
         };
         let heard = if main { format!("main, {note}") } else { note.clone() };
-        // a number only says something when a part is hidden
-        let note = if whole { "" } else { &note };
         let go = Area::new(X, y + 1.5, W - 42.0, 28.0);
         let say = if kind.is_empty() || label == kind { format!("{label}, {heard}") } else { format!("{label}, {kind}, {heard}") };
         let dim = if on { 1.0 } else { 0.5 };
-        let shown = if has_place { [if typing { "" } else { &label }, "", ""] } else { [label.as_str(), note, if main { "Main" } else { "" }] };
+        let shown = if has_place { [if typing { "" } else { &label }, "", ""] } else { [label.as_str(), &note, if main { "Main" } else { "" }] };
         self.opens(Action::Open(s), (icon, spectrum(s).alpha(dim)), shown, say, (dim, open), go);
         if has_place {
             self.place(s, &label, y, typing, dim);
