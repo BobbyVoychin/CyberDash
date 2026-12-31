@@ -80,8 +80,9 @@ pub struct Gpu {
 /// Which apps used the shown card since the last look at them.
 #[derive(Default)]
 struct Busy {
-    /// Added up over the seconds, by process: with little to draw, most apps use nothing in any one second.
-    used: HashMap<u32, f32>,
+    /// Added up over the seconds, by process and part of the card: with little to draw, most apps use
+    /// nothing in any one second.
+    used: HashMap<(u32, String), f32>,
     seconds: u32,
     /// The apps shown last.
     shown: Vec<String>,
@@ -93,8 +94,19 @@ impl Busy {
     /// used the card the longest so far.
     fn two(&mut self, name: impl Fn(u32) -> Option<String>, runs: impl Fn(&str) -> bool, longest: impl FnOnce() -> Vec<String>) -> [Option<(String, f32)>; 2] {
         let seconds = std::mem::take(&mut self.seconds).max(1) as f64;
-        let used = self.used.drain().filter_map(|(id, v)| Some((name(id)?, v as f64 / seconds)));
-        let mut all: Vec<_> = two_most(used).into_iter().flatten().map(|(n, v)| (n, (v as f32).min(100.0))).collect();
+        // like the card itself, an app counts with its busiest part, so it never has more than the card
+        let mut parts: HashMap<(String, String), f64> = HashMap::new();
+        for ((id, engine), v) in self.used.drain() {
+            if let Some(app) = name(id) {
+                *parts.entry((app, engine)).or_default() += v as f64 / seconds;
+            }
+        }
+        let mut used: HashMap<String, f64> = HashMap::new();
+        for ((app, _), v) in parts {
+            let most = used.entry(app).or_default();
+            *most = most.max(v);
+        }
+        let mut all: Vec<_> = two_most(used.into_iter()).into_iter().flatten().map(|(n, v)| (n, (v as f32).min(100.0))).collect();
         if all.len() < 2 {
             let shown = std::mem::take(&mut self.shown).into_iter().filter(|app| runs(app)).collect();
             for app in [shown, longest()].concat() {
@@ -171,14 +183,14 @@ impl Gpu {
         }
         // The use of a card is that of its busiest part, as in Task Manager.
         let mut engines: HashMap<(usize, String), f32> = HashMap::new();
-        let mut by_process: HashMap<(usize, u32), f32> = HashMap::new();
+        let mut by_process: HashMap<(usize, u32, String), f32> = HashMap::new();
         let cards = &self.cards;
         c.each(0, |name, v| {
             let Some((pid, luid, engine)) = parts(name) else { return };
             let Some(card) = cards.iter().position(|c| c.luid == luid) else { return };
             if v > 0.0 {
                 *engines.entry((card, engine.to_string())).or_default() += v as f32;
-                *by_process.entry((card, pid)).or_default() += v as f32;
+                *by_process.entry((card, pid, engine.to_string())).or_default() += v as f32;
             }
         });
         let used = |card: usize| engines.iter().filter(|((c, _), _)| *c == card).map(|(_, v)| *v).fold(0.0, f32::max).min(100.0);
@@ -187,8 +199,8 @@ impl Gpu {
             (self.shown, self.busy) = (best, Busy::default());
         }
         self.busy.seconds += 1;
-        for ((_, id), v) in by_process.into_iter().filter(|((c, _), _)| *c == best) {
-            *self.busy.used.entry(id).or_default() += v;
+        for ((_, id, engine), v) in by_process.into_iter().filter(|((c, ..), _)| *c == best) {
+            *self.busy.used.entry((id, engine)).or_default() += v;
         }
         out.used = Some(used(best));
 
@@ -296,7 +308,7 @@ mod tests {
         let mut look = |seconds: &[&[(u32, f32)]], open: &[&str], longest: &[&str]| {
             for second in seconds {
                 busy.seconds += 1;
-                second.iter().for_each(|(id, v)| *busy.used.entry(*id).or_default() += v);
+                second.iter().for_each(|(id, v)| *busy.used.entry((*id, "3D".into())).or_default() += v);
             }
             busy.two(name, |app| open.contains(&app), || longest.iter().map(|n| n.to_string()).collect())
         };
@@ -311,6 +323,17 @@ mod tests {
         assert_eq!(look(&[&[(9, 5.0), (3, 1.0)]], &open, &[]), [app("Teams", 1.0), None], "a process without a name");
         assert_eq!(look(&[&[]], &[], &["Edge", "Teams"]), [app("Edge", 0.0), app("Teams", 0.0)], "right after the start of a quiet PC");
         assert_eq!(look(&[&[(3, 1.0)]], &[], &["Teams", "Edge"]), [app("Teams", 1.0), app("Edge", 0.0)], "never the same one twice");
+    }
+
+    #[test]
+    fn an_app_never_has_more_than_the_card() {
+        let mut busy = Busy { seconds: 1, ..Busy::default() };
+        // two processes of one app draw, and one of them plays a video too
+        for (id, engine, v) in [(1, "3D", 20.0), (2, "3D", 10.0), (1, "Video", 25.0), (3, "Copy", 28.0)] {
+            busy.used.insert((id, engine.into()), v);
+        }
+        let two = busy.two(|id| Some(if id == 3 { "Teams" } else { "Edge" }.into()), |_| true, Vec::new);
+        assert_eq!(two, [Some(("Edge".into(), 30.0)), Some(("Teams".into(), 28.0))]);
     }
 
     #[test]
@@ -353,6 +376,7 @@ mod tests {
                 gpu.busy = Busy::default();
             }
             let two = gpu.top(&apps);
+            assert!(two.iter().flatten().all(|(_, v)| *v <= 100.0));
             println!("quiet {quiet}: {two:?}");
             assert!(two.iter().all(Option::is_some));
         }
